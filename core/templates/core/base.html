@@ -1,0 +1,52 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  <meta name="description" content="Dormer PMS — Property operations management for hostels and guesthouses.">
+  <title>{% block title %}The Dormer Community PMS{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="{% static 'core/css/app.css' %}">
+  <link rel="stylesheet" href="{% static 'core/css/design-system.css' %}">
+</head>
+<body>
+  {% include "core/partials/loading.html" %}
+  {% if request.user.is_authenticated %}
+    <div class="app-shell" id="appShell">
+      {% include "core/partials/sidebar.html" %}
+      <div class="sidebar-backdrop" data-sidebar-backdrop></div>
+      <div class="workspace">
+        {% include "core/partials/topbar.html" %}
+        {% if messages %}
+          <section class="messages" aria-label="Messages">
+            {% for message in messages %}
+              <p class="message {{ message.tags }}">{{ message }}</p>
+            {% endfor %}
+          </section>
+        {% endif %}
+        <main class="content">
+  {% else %}
+    <main class="public-content">
+  {% endif %}
+          {% block content %}{% endblock %}
+        </main>
+  {% if request.user.is_authenticated %}
+      </div>
+      <nav class="bottom-nav" aria-label="Mobile operations">
+        <a href="{% url 'core:home' %}"><i data-lucide="layout-dashboard"></i><span>Home</span></a>
+        <a href="{% url 'reception:dashboard' %}"><i data-lucide="clipboard-check"></i><span>Verify</span></a>
+        <a href="{% url 'properties:rooms_beds' %}"><i data-lucide="bed-double"></i><span>Beds</span></a>
+        <a href="{% url 'inventory:dashboard' %}"><i data-lucide="package-open"></i><span>Stock</span></a>
+        <a href="{% url 'finance:dashboard' %}"><i data-lucide="wallet-cards"></i><span>Money</span></a>
+      </nav>
+      <a class="fab-action" href="{% url 'reception:dashboard' %}" aria-label="Quick reception actions"><i data-lucide="scan-line"></i></a>
+    </div>
+  {% endif %}
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+  <script src="{% static 'core/js/app.js' %}"></script>
+</body>
+</html>

@@ -1,0 +1,61 @@
+{% extends "core/base.html" %}
+{% block title %}Stay - {{ stay.guest.name }}{% endblock %}
+{% block content %}
+<section class="verify-hero premium-card">
+  <div class="guest-identity">
+    <span class="avatar large">{{ stay.guest.name|first }}</span>
+    <div>
+      <p class="section-kicker">Active stay</p>
+      <h1>{{ stay.guest.name }}</h1>
+      <p>{{ stay.guest.mobile_number }} / {{ stay.bed.room.name|default:"No room" }} / {{ stay.get_payment_status_display }}</p>
+    </div>
+  </div>
+  <span class="risk-meter">{{ stay.get_status_display }}</span>
+</section>
+
+<section class="dashboard-grid">
+  <article class="premium-card">
+    <div class="card-head"><h2>Stay Details</h2><span>{{ stay.check_in_date }} - {{ stay.checkout_date }}</span></div>
+    <dl class="detail-list">
+      <dt>Bed</dt><dd>{% if stay.bed %}{{ stay.bed.room.name }} / {{ stay.bed.label }}{% else %}Unassigned{% endif %}</dd>
+      <dt>Payment</dt><dd>{{ stay.get_payment_status_display }}</dd>
+      <dt>Purpose</dt><dd>{{ stay.purpose_of_visit }}</dd>
+      <dt>Approved</dt><dd>{{ stay.approved_at|default:"Pending" }}</dd>
+    </dl>
+  </article>
+
+  <article class="premium-card">
+    <div class="card-head"><h2>Checkout</h2><span>Payment must be paid/refunded</span></div>
+    <form method="post" action="{% url 'reception:checkout' stay.pk %}" class="form-card">
+      {% csrf_token %}
+      {{ checkout_form.as_p }}
+      <button class="button primary" type="submit"><i data-lucide="log-out"></i> Checkout guest</button>
+    </form>
+  </article>
+
+  <article class="premium-card">
+    <div class="card-head"><h2>Room / Bed Change</h2><span>Current bed moves to cleaning</span></div>
+    <form method="post" action="{% url 'reception:change_room' stay.pk %}" class="form-card">
+      {% csrf_token %}
+      {{ room_change_form.as_p }}
+      <button class="button gold" type="submit"><i data-lucide="repeat-2"></i> Change room</button>
+    </form>
+  </article>
+
+  <article class="premium-card">
+    <div class="card-head"><h2>Notes & Issues</h2><span>Reception operational notes</span></div>
+    <form method="post" action="{% url 'reception:add_stay_note' stay.pk %}" class="form-card">
+      {% csrf_token %}
+      {{ note_form.as_p }}
+      <button class="button primary" type="submit"><i data-lucide="notebook-pen"></i> Add note</button>
+    </form>
+    <div class="activity-feed premium-feed">
+      {% for note in notes %}
+        <article><span class="feed-icon"><i data-lucide="notebook-tabs"></i></span><div><strong>{{ note.get_note_type_display }}</strong><p>{{ note.body }}</p></div><time>{{ note.created_at|time:"H:i" }}</time></article>
+      {% empty %}
+        <p class="empty">No stay notes yet.</p>
+      {% endfor %}
+    </div>
+  </article>
+</section>
+{% endblock %}

@@ -1,0 +1,17 @@
+{% extends "core/base.html" %}
+{% block title %}{{ title }} - The Dormer Community{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Integrations</p>
+    <h1>{{ title }}</h1>
+  </div>
+</section>
+<section class="premium-card">
+  <form method="post" class="form-card">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit"><i data-lucide="save"></i> Save</button>
+  </form>
+</section>
+{% endblock %}

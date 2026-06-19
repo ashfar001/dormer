@@ -1,0 +1,20 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Staff Login - The Dormer Community{% endblock %}
+{% block content %}
+<section class="login-screen">
+  <div class="login-card">
+    <img class="login-logo" src="{% static 'resources/logo.png' %}" alt="The Dormer Community">
+    <div class="login-copy">
+      <p class="section-kicker">Reception Console</p>
+      <h1>Welcome back</h1>
+      <p>Sign in to manage check-ins, guests, rooms, inventory, and daily operations.</p>
+    </div>
+    <form method="post" class="form-card">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button class="button primary" type="submit"><i data-lucide="log-in"></i> Login</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

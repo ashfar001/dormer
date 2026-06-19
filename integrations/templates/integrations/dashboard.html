@@ -1,0 +1,89 @@
+{% extends "core/base.html" %}
+{% block title %}Integrations - The Dormer Community{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Phase 3</p>
+    <h1>Integrations & Smart Operations</h1>
+    <p>OTA readiness, WhatsApp-style notifications, dynamic pricing, and AI report insight scaffolding.</p>
+  </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'integrations:add_template' %}"><i data-lucide="message-square-plus"></i> Template</a>
+    <a class="button gold compact" href="{% url 'integrations:add_rate_rule' %}"><i data-lucide="indian-rupee"></i> Rate rule</a>
+    <a class="button primary compact" href="{% url 'integrations:add_channel' %}"><i data-lucide="plug-zap"></i> Channel</a>
+  </div>
+</section>
+
+<section class="premium-kpis">
+  <article class="premium-card kpi"><span class="kpi-icon blue"><i data-lucide="plug"></i></span><small>Channels</small><strong>{{ channels|length }}</strong><em>configured</em></article>
+  <article class="premium-card kpi"><span class="kpi-icon gold"><i data-lucide="calendar-check"></i></span><small>Channel Reservations</small><strong>{{ reservations|length }}</strong><em>incoming queue</em></article>
+  <article class="premium-card kpi"><span class="kpi-icon green"><i data-lucide="send"></i></span><small>Notifications</small><strong>{{ notifications|length }}</strong><em>latest logs</em></article>
+  <article class="premium-card kpi"><span class="kpi-icon violet"><i data-lucide="sparkles"></i></span><small>AI Insights</small><strong>{{ insights|length }}</strong><em>draft reports</em></article>
+</section>
+
+<section class="dashboard-grid">
+  <article class="premium-card">
+    <div class="card-head"><h2>Channel Integrations</h2><a href="{% url 'integrations:add_channel' %}">Add</a></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table integration-ledger">
+        <thead>
+          <tr><th>Channel</th><th>Provider</th><th>Status</th><th>Sync</th><th>Last sync</th></tr>
+        </thead>
+        <tbody>
+      {% for channel in channels %}
+          <tr>
+            <td><strong>{{ channel.display_name }}</strong></td>
+            <td>{{ channel.get_provider_display }}</td>
+            <td><b class="status-badge {% if channel.status == 'active' %}good-status{% else %}warn{% endif %}">{{ channel.get_status_display }}</b></td>
+            <td>{{ channel.sync_enabled|yesno:"Enabled,Disabled" }}</td>
+            <td>{{ channel.last_sync_at|default:"Not synced" }}</td>
+          </tr>
+      {% empty %}
+          <tr><td colspan="5"><p class="empty">No channel integrations configured.</p></td></tr>
+      {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+
+  <article class="premium-card">
+    <div class="card-head"><h2>Sync Health</h2><span>Latest imports/exports</span></div>
+    <div class="activity-feed premium-feed">
+      {% for log in sync_logs %}
+        <article><span class="feed-icon"><i data-lucide="refresh-cw"></i></span><div><strong>{{ log.integration.display_name }}</strong><p>{{ log.get_direction_display }} / {{ log.message }}</p></div><time>{{ log.created_at|time:"H:i" }}</time></article>
+      {% empty %}
+        <article><span class="feed-icon"><i data-lucide="refresh-cw"></i></span><div><strong>No sync logs yet</strong><p>External APIs are not called until credentials are configured.</p></div><time>Ready</time></article>
+      {% endfor %}
+    </div>
+  </article>
+
+  <article class="premium-card">
+    <div class="card-head"><h2>Dynamic Pricing Rules</h2><a href="{% url 'integrations:add_rate_rule' %}">Add</a></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table rate-ledger">
+        <thead>
+          <tr><th>Rule</th><th>Room</th><th>Dates</th><th>Base</th><th>Adj.</th></tr>
+        </thead>
+        <tbody>
+      {% for rule in rate_rules %}
+          <tr><td>{{ rule.name }}</td><td>{{ rule.get_room_gender_display|default:"All" }}</td><td>{{ rule.date_from|date:"d M" }} - {{ rule.date_to|date:"d M, Y" }}</td><td class="number-cell">₹{{ rule.base_price }}</td><td class="number-cell">{{ rule.adjustment_value }}</td></tr>
+      {% empty %}
+          <tr><td colspan="5"><p class="empty">No dynamic pricing rules.</p></td></tr>
+      {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+
+  <article class="premium-card">
+    <div class="card-head"><h2>Notifications & AI Notes</h2><a href="{% url 'integrations:log_notification' %}">Log</a></div>
+    <div class="activity-feed premium-feed">
+      {% for notification in notifications %}
+        <article><span class="feed-icon"><i data-lucide="message-circle"></i></span><div><strong>{{ notification.recipient }}</strong><p>{{ notification.get_channel_display }} / {{ notification.get_status_display }}</p></div><time>{{ notification.created_at|time:"H:i" }}</time></article>
+      {% empty %}
+        <article><span class="feed-icon"><i data-lucide="message-circle"></i></span><div><strong>No notifications logged</strong><p>Use templates for WhatsApp/SMS/email workflows.</p></div><time>Ready</time></article>
+      {% endfor %}
+    </div>
+  </article>
+</section>
+{% endblock %}

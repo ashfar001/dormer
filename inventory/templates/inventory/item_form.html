@@ -1,0 +1,12 @@
+{% extends "core/base.html" %}
+{% block title %}Add Product - Convenience Inventory{% endblock %}
+{% block content %}
+<section class="screen-header"><div><p class="section-kicker">Convenience Inventory</p><h1>Add Product</h1><p>Use this only for consumable, retail, and guest convenience products.</p></div></section>
+<section class="panel">
+  <form method="post" enctype="multipart/form-data" class="form-card">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">Save product</button>
+  </form>
+</section>
+{% endblock %}

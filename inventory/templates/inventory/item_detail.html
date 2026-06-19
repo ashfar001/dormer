@@ -1,0 +1,155 @@
+{% extends "core/base.html" %}
+{% block title %}{{ item.name }} - Product Inventory{% endblock %}
+{% block content %}
+<section class="inventory-item-profile convenience-inventory">
+  <header class="guest-profile-header">
+    <a class="back-link" href="{% url 'inventory:dashboard' %}"><i data-lucide="arrow-left"></i> Inventory</a>
+    <div>
+      <p class="section-kicker">Product Detail</p>
+      <h1>{{ item.name }}</h1>
+      <p>{{ item.get_category_display }} / {{ item.current_stock }} {{ item.unit }} in stock / reorder at {{ item.low_stock_threshold }} {{ item.unit }}</p>
+    </div>
+    <div class="inventory-header-actions">
+      <a class="button ghost compact" href="{% url 'inventory:edit_item' item.pk %}">Edit Product</a>
+      <a class="button ghost compact" href="{% url 'inventory:add_transaction' %}?type=stock_in&item={{ item.pk }}">Stock In</a>
+      <a class="button ghost compact" href="{% url 'inventory:add_transaction' %}?type=stock_out&item={{ item.pk }}">Stock Out</a>
+      <form method="post" action="{% url 'inventory:archive_item' item.pk %}">
+        {% csrf_token %}
+        <button class="button ghost compact" type="submit">Archive Product</button>
+      </form>
+      <form method="post" action="{% url 'inventory:delete_item' item.pk %}">
+        {% csrf_token %}
+        <button class="button ghost compact" type="submit">Delete Product</button>
+      </form>
+    </div>
+  </header>
+
+  <section class="inventory-profile-grid">
+    <aside class="inventory-profile-card product-profile-card">
+      <div class="product-photo-panel">
+        <img src="{{ item.pos_image_url }}" alt="{{ item.name }}" loading="lazy" onerror="this.onerror=null;this.src='/static/resources/products/generic.png';">
+      </div>
+      <div class="item-barcode-block">
+        <i data-lucide="barcode"></i>
+        <strong>{{ item.barcode|default:"Barcode not generated" }}</strong>
+        <span>SKU {{ item.sku|default:"pending" }}</span>
+      </div>
+      <dl>
+        <div><dt>Current Stock</dt><dd>{{ item.current_stock }} {{ item.unit }}</dd></div>
+        <div><dt>Minimum Stock</dt><dd>{{ item.low_stock_threshold }} {{ item.unit }}</dd></div>
+        <div><dt>Purchase Price</dt><dd>₹{{ item.purchase_price }}</dd></div>
+        <div><dt>Selling Price</dt><dd>₹{{ item.selling_price }}</dd></div>
+        <div><dt>Supplier</dt><dd>{{ item.supplier.name|default:"Not assigned" }}</dd></div>
+        <div><dt>Expiry Date</dt><dd>{{ item.expiry_date|date:"d M Y"|default:"-" }}</dd></div>
+        <div><dt>Sales Count</dt><dd>{{ total_sales }} {{ item.unit }}</dd></div>
+        <div><dt>Stock Status</dt><dd>{% if item.is_archived %}Archived{% elif item.current_stock <= 0 %}Out of stock{% elif item.is_low_stock %}Low stock{% else %}Healthy stock{% endif %}</dd></div>
+      </dl>
+      <div class="inventory-label-actions">
+        <a class="button ghost compact" href="{% url 'inventory:barcode_label' item.pk %}" target="_blank">Print Barcode</a>
+        <a class="button ghost compact" href="{% url 'inventory:generate_barcode' item.pk %}">Generate Barcode</a>
+        <a class="button ghost compact" href="{% url 'inventory:barcode_label' item.pk %}" target="_blank">Download Label</a>
+        <form method="post" action="{% url 'inventory:archive_item' item.pk %}">
+          {% csrf_token %}
+          <button class="button ghost compact" type="submit">Archive Product</button>
+        </form>
+      </div>
+    </aside>
+
+    <main class="inventory-profile-main">
+      <section class="inventory-profile-metrics">
+        <article><small>Total Stock In</small><strong>{{ stock_in_total }}</strong><span>{{ item.unit }}</span></article>
+        <article><small>Total Stock Out</small><strong>{{ stock_out_total }}</strong><span>{{ item.unit }}</span></article>
+        <article><small>Sales Today</small><strong>{{ today_sales }}</strong><span>{{ item.unit }}</span></article>
+        <article><small>Monthly Sales</small><strong>{{ monthly_sales }}</strong><span>{{ item.unit }}</span></article>
+        <article><small>Total Sales</small><strong>{{ total_sales }}</strong><span>{{ item.unit }}</span></article>
+        <article><small>Reorder Recommendation</small><strong>{% if item.is_low_stock %}Refill now{% else %}Healthy{% endif %}</strong><span>based on minimum stock</span></article>
+      </section>
+
+      <article class="inventory-panel">
+        <div class="inventory-card-head"><h2>Stock Movement History</h2><a href="{% url 'inventory:add_transaction' %}">Move stock</a></div>
+        <div class="movement-list profile">
+          {% for tx in transactions %}
+            <article>
+              <span class="movement-type">{{ tx.get_movement_type_display }}</span>
+              <b>{{ tx.quantity }} {{ item.unit }}</b>
+              <span>{{ tx.supplier.name|default:"No supplier" }}</span>
+              <span>{{ tx.created_by.get_username|default:"System" }}</span>
+              <time>{{ tx.created_at|date:"d M H:i" }}</time>
+            </article>
+          {% empty %}
+            <p class="command-empty">No stock movement history for this product.</p>
+          {% endfor %}
+        </div>
+      </article>
+
+      <article class="inventory-panel">
+        <div class="inventory-card-head"><h2>Purchase History</h2></div>
+        <div class="movement-list profile">
+          {% for tx in purchases %}
+            <article>
+              <span class="movement-type">Purchase</span>
+              <b>{{ tx.quantity }} {{ item.unit }}</b>
+              <span>{{ tx.supplier.name|default:item.supplier.name|default:"Supplier not assigned" }}</span>
+              <span>{{ tx.notes|default:"Stock replenishment" }}</span>
+              <time>{{ tx.created_at|date:"d M Y" }}</time>
+            </article>
+          {% empty %}
+            <p class="command-empty">No purchase records yet.</p>
+          {% endfor %}
+        </div>
+      </article>
+
+      <article class="inventory-panel">
+        <div class="inventory-card-head"><h2>Sales History</h2><a href="{% url 'inventory:guest_purchase' %}">New sale</a></div>
+        <div class="movement-list profile">
+          {% for tx in sales %}
+            <article>
+              <span class="movement-type">Sale</span>
+              <b>{{ tx.quantity }} {{ item.unit }}</b>
+              <span>{{ tx.guest.name|default:"Walk-in counter" }}</span>
+              <span>{{ tx.payment.reference|default:"Inventory sale" }}</span>
+              <time>{{ tx.created_at|date:"d M H:i" }}</time>
+            </article>
+          {% empty %}
+            <p class="command-empty">No sales recorded for this product.</p>
+          {% endfor %}
+        </div>
+      </article>
+
+      <article class="inventory-panel">
+        <div class="inventory-card-head"><h2>Guest Purchase History</h2><a href="{% url 'inventory:guest_purchase' %}">Open POS</a></div>
+        <div class="movement-list profile">
+          {% for line in guest_purchase_items %}
+            <article>
+              <span class="movement-type">{{ line.purchase.bill_number }}</span>
+              <b>{{ line.quantity }} {{ item.unit }}</b>
+              <span>{{ line.purchase.guest.name|default:"Walk-in" }}</span>
+              <span>₹{{ line.total_price }}</span>
+              <time>{{ line.purchase.created_at|date:"d M H:i" }}</time>
+            </article>
+          {% empty %}
+            <p class="command-empty">No guest bills include this product yet.</p>
+          {% endfor %}
+        </div>
+      </article>
+    </main>
+
+    <aside class="inventory-profile-card">
+      <div class="inventory-card-head"><h2>Supplier Details</h2></div>
+      <div class="inventory-value-list">
+        <span><b>Supplier</b><strong>{{ item.supplier.name|default:"Not assigned" }}</strong></span>
+        <span><b>Phone</b><strong>{{ item.supplier.phone|default:"-" }}</strong></span>
+        <span><b>Products Supplied</b><strong>{% if item.supplier %}{{ item.supplier.products.count }}{% else %}0{% endif %}</strong></span>
+        <span><b>Property</b><strong>{{ item.property.name }}</strong></span>
+      </div>
+      <div class="inventory-card-head"><h2>Consumption Trends</h2></div>
+      <div class="inventory-signal-list">
+        <span>Fast Moving <b>{% if weekly_out %}Active{% else %}No recent sales{% endif %}</b></span>
+        <span>Slow Moving <b>{% if weekly_out %}Watch{% else %}Yes{% endif %}</b></span>
+        <span>Forecast <b>{% if item.is_low_stock %}Reorder today{% else %}Within threshold{% endif %}</b></span>
+        <span>Report <b>Export</b></span>
+      </div>
+    </aside>
+  </section>
+</section>
+{% endblock %}

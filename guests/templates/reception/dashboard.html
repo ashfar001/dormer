@@ -1,0 +1,93 @@
+{% extends "core/base.html" %}
+{% block title %}Verification Queue - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header" data-live-region data-poll-url="{% url 'reception:queue_status' %}">
+  <div>
+    <p class="section-kicker">Reception workflow <span class="live-indicator"><i></i>Live</span></p>
+    <h1>Verification Queue</h1>
+    <p>Review arrivals in order, confirm identity, capture live photo, then assign an available bed.</p>
+  </div>
+  <div class="header-actions">
+    <a class="button primary compact" href="{% url 'inventory:guest_purchase' %}" id="reception-pos"><i data-lucide="shopping-cart"></i> Guest Purchase</a>
+    <form class="inline-filter">
+      <input placeholder="Filter by guest, phone, ID">
+      <button class="button compact ghost" type="button"><i data-lucide="sliders-horizontal"></i> Filter</button>
+    </form>
+  </div>
+</section>
+
+<section class="enterprise-stats">
+  <article class="warn"><small>Pending Guests</small><strong data-live-key="pending_count">{{ sessions|length }}</strong><span>waiting for review</span></article>
+  <article><small>Approved Today</small><strong>--</strong><span>from audit trail</span></article>
+  <article class="danger"><small>Rejected Today</small><strong>--</strong><span>from audit trail</span></article>
+  <article><small>Available Beds</small><strong data-live-key="available_beds_count">-</strong><span>ready for assignment</span></article>
+</section>
+
+<section class="split-workspace reception-workspace enterprise-grid">
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>Pending Reception Approval</h2>
+        <p>Process guests in arrival order</p>
+      </div>
+      <span class="count-chip"><span data-live-key="pending_count">{{ sessions|length }}</span> waiting</span>
+    </div>
+    <div class="pms-table-wrap">
+      <table class="pms-table reception-ledger">
+        <thead>
+          <tr>
+            <th>Guest</th>
+            <th>Mobile</th>
+            <th>Submission Time</th>
+            <th>ID Status</th>
+            <th>Live Photo</th>
+            <th>Room Assignment</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+      {% for session in sessions %}
+        <tr>
+          <td><span class="guest-cell"><span class="avatar">{{ session.guest.name|first|default:"G" }}</span><strong>{{ session.guest.name|default:"Guest pending" }}</strong></span></td>
+          <td class="mono-cell">{{ session.mobile_number }}</td>
+          <td>{{ session.created_at|date:"d M H:i" }}</td>
+          <td><b class="status-badge {% if session.documents.exists %}good-status{% else %}warn{% endif %}">ID {{ session.documents.exists|yesno:"Uploaded,Missing" }}</b></td>
+          <td><b class="status-badge {% if session.live_photos.exists %}good-status{% else %}warn{% endif %}">Photo {{ session.live_photos.exists|yesno:"Captured,Pending" }}</b></td>
+          <td>{{ session.room_preference|default:"Assign during review" }}</td>
+          <td><b class="status-badge warn">{{ session.verification_status }}</b></td>
+          <td><a class="button primary compact" href="{% url 'reception:checkin_detail' session.pk %}">Review</a></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="8"><p class="empty">No pending check-ins. New QR submissions appear here immediately after ID upload.</p></td></tr>
+      {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <aside class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>Bed Snapshot</h2>
+        <p>Quick availability while assigning</p>
+      </div>
+    </div>
+    <div class="bed-legend">
+      <span><i class="bed-dot available"></i>Available</span>
+      <span><i class="bed-dot occupied"></i>Occupied</span>
+      <span><i class="bed-dot cleaning"></i>Cleaning</span>
+    </div>
+    <div class="bed-map compact-map">
+      {% for bed in beds %}
+        <span class="bed-cell {{ bed.status }}">
+          <b>{{ bed.room.name }}</b>
+          <small>{{ bed.label }}</small>
+        </span>
+      {% empty %}
+        <p class="empty">No beds configured.</p>
+      {% endfor %}
+    </div>
+  </aside>
+</section>
+{% endblock %}

@@ -1,0 +1,33 @@
+{% extends "core/base.html" %}
+{% block title %}Active Stays - The Dormer Community{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">During Stay</p>
+    <h1>Active Stays</h1>
+    <p>Manage room changes, payments, notes, guest issues, and checkout.</p>
+  </div>
+</section>
+<section class="premium-card">
+  <div class="pms-table-wrap">
+    <table class="pms-table stay-ledger">
+      <thead>
+        <tr><th>Guest</th><th>Room / Bed</th><th>Dates</th><th>Payment</th><th>Action</th></tr>
+      </thead>
+      <tbody>
+    {% for stay in stays %}
+        <tr>
+          <td><span class="guest-cell"><span class="avatar">{{ stay.guest.name|first }}</span><strong>{{ stay.guest.name }}</strong></span></td>
+          <td>{% if stay.bed %}{{ stay.bed.room.name }} / {{ stay.bed.label }}{% else %}Unassigned{% endif %}</td>
+          <td>{{ stay.check_in_date|date:"d M" }} - {{ stay.checkout_date|date:"d M, Y" }}</td>
+          <td><b class="status-badge {% if stay.payment_status == 'paid' %}good-status{% else %}warn{% endif %}">{{ stay.get_payment_status_display }}</b></td>
+          <td><a class="review-button" href="{% url 'reception:stay_detail' stay.pk %}">Manage</a></td>
+        </tr>
+    {% empty %}
+        <tr><td colspan="5"><p class="empty">No active stays.</p></td></tr>
+    {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

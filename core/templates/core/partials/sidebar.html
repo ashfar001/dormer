@@ -1,0 +1,46 @@
+{% load static %}
+{% with ns=request.resolver_match.namespace name=request.resolver_match.url_name %}
+<aside class="sidebar" id="sidebar">
+  <div class="side-brand">
+    <a class="side-logo" href="{% url 'core:home' %}">
+      <img src="{% static 'resources/logo.png' %}" alt="The Dormer Community">
+    </a>
+    <button class="icon-button sidebar-toggle" type="button" data-toggle-sidebar aria-label="Collapse sidebar">
+      <i data-lucide="panel-left-close"></i>
+    </button>
+  </div>
+  <div class="side-property-select">
+    <span>Active property</span>
+    <strong>{{ current_property.name|default:"All properties" }}</strong>
+    <i data-lucide="chevrons-up-down"></i>
+  </div>
+  <nav class="side-nav" aria-label="Operations">
+    <p>Operations</p>
+    <a title="Dashboard" class="{% if ns == 'core' and name == 'home' %}active{% endif %}" {% if ns == 'core' and name == 'home' %}aria-current="page"{% endif %} href="{% url 'core:home' %}"><i data-lucide="layout-dashboard"></i><b>Dashboard</b></a>
+    <a title="Reception" class="{% if ns == 'reception' and name == 'dashboard' or ns == 'reception' and name == 'checkin_detail' %}active{% endif %}" {% if ns == 'reception' and name == 'dashboard' or ns == 'reception' and name == 'checkin_detail' %}aria-current="page"{% endif %} href="{% url 'reception:dashboard' %}"><i data-lucide="clipboard-check"></i><b>Reception</b>{% if pending_reception_count %}<span class="nav-badge">{{ pending_reception_count }}</span>{% endif %}</a>
+    <a title="Guests" class="{% if ns == 'reception' and name == 'guest_register' or ns == 'reception' and name == 'guest_profile' %}active{% endif %}" {% if ns == 'reception' and name == 'guest_register' or ns == 'reception' and name == 'guest_profile' %}aria-current="page"{% endif %} href="{% url 'reception:guest_register' %}"><i data-lucide="users-round"></i><b>Guests</b></a>
+    <a title="Bookings" class="{% if ns == 'bookings' %}active{% endif %}" {% if ns == 'bookings' %}aria-current="page"{% endif %} href="{% url 'bookings:dashboard' %}"><i data-lucide="calendar-days"></i><b>Bookings</b></a>
+    <a title="QR Check-in" class="{% if ns == 'reception' and name == 'desk_qr' %}active{% endif %}" {% if ns == 'reception' and name == 'desk_qr' %}aria-current="page"{% endif %} href="{% url 'reception:desk_qr' %}"><i data-lucide="qr-code"></i><b>QR Check-in</b></a>
+    <p>Property</p>
+    <a title="Rooms & Beds" class="{% if ns == 'properties' %}active{% endif %}" {% if ns == 'properties' %}aria-current="page"{% endif %} href="{% url 'properties:rooms_beds' %}"><i data-lucide="bed-double"></i><b>Rooms & Beds</b></a>
+    <a title="Housekeeping" class="{% if ns == 'core' and name == 'housekeeping' %}active{% endif %}" {% if ns == 'core' and name == 'housekeeping' %}aria-current="page"{% endif %} href="{% url 'core:housekeeping' %}"><i data-lucide="sparkles"></i><b>Housekeeping</b></a>
+    <a title="Maintenance" class="{% if ns == 'core' and name == 'maintenance' %}active{% endif %}" {% if ns == 'core' and name == 'maintenance' %}aria-current="page"{% endif %} href="{% url 'core:maintenance' %}"><i data-lucide="wrench"></i><b>Maintenance</b></a>
+    <a title="Inventory" class="{% if ns == 'inventory' %}active{% endif %}" {% if ns == 'inventory' %}aria-current="page"{% endif %} href="{% url 'inventory:dashboard' %}"><i data-lucide="package-open"></i><b>Inventory</b></a>
+    <p>Management</p>
+    <a title="Accounts" class="{% if ns == 'finance' %}active{% endif %}" {% if ns == 'finance' %}aria-current="page"{% endif %} href="{% url 'finance:dashboard' %}"><i data-lucide="wallet-cards"></i><b>Accounts</b></a>
+    <a title="Reports" class="{% if ns == 'reports' %}active{% endif %}" {% if ns == 'reports' %}aria-current="page"{% endif %} href="{% url 'reports:dashboard' %}"><i data-lucide="chart-column"></i><b>Reports</b></a>
+    <a title="Audit Logs" class="{% if ns == 'core' and name == 'audit_logs' %}active{% endif %}" {% if ns == 'core' and name == 'audit_logs' %}aria-current="page"{% endif %} href="{% url 'core:audit_logs' %}"><i data-lucide="shield-check"></i><b>Audit Logs</b></a>
+    <a title="Staff" class="{% if ns == 'core' and name == 'staff' %}active{% endif %}" {% if ns == 'core' and name == 'staff' %}aria-current="page"{% endif %} href="{% url 'core:staff' %}"><i data-lucide="user-cog"></i><b>Staff</b></a>
+    <a title="Settings" class="{% if ns == 'core' and name == 'settings' %}active{% endif %}" {% if ns == 'core' and name == 'settings' %}aria-current="page"{% endif %} href="{% url 'core:settings' %}"><i data-lucide="settings"></i><b>Settings</b></a>
+  </nav>
+  <div class="sidebar-bottom">
+    <div class="sidebar-profile">
+      <div class="avatar-img"><i data-lucide="user-round"></i></div>
+      <div>
+        <strong>{{ request.user.get_username }}</strong>
+        <span>{{ request.user.staff_profile.get_role_display|default:"Receptionist" }}</span>
+      </div>
+    </div>
+  </div>
+</aside>
+{% endwith %}

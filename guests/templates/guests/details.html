@@ -1,0 +1,20 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Guest Details - The Dormer Community{% endblock %}
+{% block content %}
+<section class="onboarding-shell wide">
+  <img class="onboarding-logo" src="{% static 'resources/logo.png' %}" alt="The Dormer Community">
+  <div class="progress-steps"><span class="done">Mobile</span><span class="done">OTP</span><span class="active">Details</span><span>ID</span></div>
+  <div class="onboarding-card">
+    <p class="section-kicker">{{ session.property.name }}</p>
+    <h1>Confirm your details</h1>
+    {% if existing_guest %}<p class="notice">Welcome back. Your saved details were prefilled, but please confirm or edit them before sending to reception.</p>{% endif %}
+    {% if id_refresh_required %}<p class="warning">Your previous ID is older than 30 days. Please upload a fresh ID proof in the next step.</p>{% endif %}
+    <form method="post" class="form-card grid-form">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button class="button primary" type="submit"><i data-lucide="arrow-right"></i> Continue to ID upload</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

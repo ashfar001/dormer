@@ -1,0 +1,294 @@
+{% extends "core/base.html" %}
+{% block title %}Convenience Inventory - Dormer PMS{% endblock %}
+{% block content %}
+<section class="inventory-center convenience-inventory">
+  <header class="inventory-header">
+    <div>
+      <p class="section-kicker">Convenience Inventory</p>
+      <h1>Consumable Product Control</h1>
+      <p>Snacks, beverages, personal care, women&apos;s essentials, and travel products that can run out and require restocking.</p>
+    </div>
+    <div class="inventory-header-actions">
+      <button class="button ghost compact" type="button" data-barcode-open><i data-lucide="scan-barcode"></i> Scan Barcode</button>
+      <a class="button primary compact" href="{% url 'inventory:add_item' %}"><i data-lucide="package-plus"></i> Add Product</a>
+    </div>
+  </header>
+
+  <section class="inventory-kpis">
+    <article><small>Total Products</small><strong>{{ total_items }}</strong><span>active convenience items</span></article>
+    <article><small>Available Stock Units</small><strong>{{ total_stock }}</strong><span>sellable units on hand</span></article>
+    <article><small>Low Stock Products</small><strong>{{ low_stock_count }}</strong><span>reorder soon</span></article>
+    <article><small>Out of Stock Products</small><strong>{{ out_of_stock_count }}</strong><span>cannot sell now</span></article>
+    <article><small>Today&apos;s Sales</small><strong>{{ today_sales }}</strong><span>units stocked out</span></article>
+    <article><small>Inventory Value</small><strong>₹{{ inventory_value }}</strong><span>current retail value</span></article>
+  </section>
+
+  <section class="inventory-toolbar">
+    <form class="inventory-search" method="get">
+      <i data-lucide="search"></i>
+      <input name="q" value="{{ query }}" placeholder="Search product, barcode, SKU, category, supplier">
+      <select name="category" aria-label="Category filter">
+        <option value="">All categories</option>
+        {% for value,label in categories %}
+          <option value="{{ value }}" {% if category == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <select name="stock_status" aria-label="Stock status filter">
+        <option value="">All stock status</option>
+        <option value="healthy" {% if stock_status == "healthy" %}selected{% endif %}>Healthy Stock</option>
+        <option value="low" {% if stock_status == "low" %}selected{% endif %}>Low Stock</option>
+        <option value="out" {% if stock_status == "out" %}selected{% endif %}>Out of Stock</option>
+      </select>
+      <select name="supplier" aria-label="Supplier filter">
+        <option value="">All suppliers</option>
+        {% for supplier in filter_suppliers %}
+          <option value="{{ supplier.pk }}" {% if supplier_filter == supplier.pk|stringformat:"s" %}selected{% endif %}>{{ supplier.name }}</option>
+        {% endfor %}
+      </select>
+      <select name="archive" aria-label="Archive filter">
+        <option value="active" {% if archive_filter == "active" %}selected{% endif %}>Active products</option>
+        <option value="archived" {% if archive_filter == "archived" %}selected{% endif %}>Archived products</option>
+        <option value="all" {% if archive_filter == "all" %}selected{% endif %}>All products</option>
+      </select>
+      <button class="button primary compact" type="submit">Search</button>
+    </form>
+    <div class="inventory-actions">
+      <a class="button ghost compact" href="{% url 'inventory:import_products' %}"><i data-lucide="file-spreadsheet"></i> Import Excel</a>
+      <a class="button ghost compact" href="{% url 'inventory:add_transaction' %}?type=stock_in"><i data-lucide="arrow-down-to-line"></i> Stock In</a>
+      <a class="button ghost compact" href="{% url 'inventory:add_transaction' %}?type=stock_out"><i data-lucide="arrow-up-from-line"></i> Stock Out</a>
+      <a class="button ghost compact" href="{% url 'inventory:guest_purchase' %}"><i data-lucide="shopping-cart"></i> Guest Purchase</a>
+      <a class="button ghost compact" href="{% url 'inventory:generate_missing_barcodes' %}"><i data-lucide="barcode"></i> Generate Barcode</a>
+      <a class="button ghost compact" href="{% url 'inventory:export_report' %}"><i data-lucide="file-down"></i> Export Report</a>
+    </div>
+  </section>
+
+  <section class="inventory-workspace">
+    <main class="inventory-ledger-card product-ledger">
+      <div class="inventory-card-head">
+        <div>
+          <h2>Product Inventory</h2>
+          <span>{{ total_items }} consumable products</span>
+        </div>
+        <a href="{% url 'inventory:add_transaction' %}">Record movement</a>
+      </div>
+      <div class="inventory-table product-table">
+        <div class="inventory-table-head">
+          <span>Product</span><span>Category</span><span>Current Stock</span><span>Minimum</span><span>Selling Price</span><span>Supplier</span><span>Sales</span><span>Status</span><span>Actions</span>
+        </div>
+        {% for item in items %}
+          <article class="inventory-row">
+            <span class="inventory-product-cell">
+              <img src="{{ item.pos_image_url }}" alt="{{ item.name }}" loading="lazy" onerror="this.onerror=null;this.src='/static/resources/products/generic.png';">
+              <b>{{ item.name }}</b>
+              <small>{{ item.unit }}</small>
+            </span>
+            <span>{{ item.get_category_display }}</span>
+            <span><b>{{ item.current_stock }}</b> {{ item.unit }}</span>
+            <span>{{ item.low_stock_threshold }} {{ item.unit }}</span>
+            <span>₹{{ item.selling_price }}</span>
+            <span>{{ item.supplier.name|default:"Not assigned" }}</span>
+            <span><b>{{ item.total_sales|default:0 }}</b> sold</span>
+            <span>
+              {% if item.is_archived %}
+                <b class="stock-status archived">Archived</b>
+              {% elif item.current_stock <= 0 %}
+                <b class="stock-status out">Out of Stock</b>
+              {% elif item.is_low_stock %}
+                <b class="stock-status low">Low Stock</b>
+              {% else %}
+                <b class="stock-status healthy">Healthy Stock</b>
+              {% endif %}
+            </span>
+            <span class="inventory-row-actions">
+              <a class="primary-action" href="{% url 'inventory:item_detail' item.pk %}">View Product</a>
+              <a href="{% url 'inventory:edit_item' item.pk %}">Edit</a>
+              <form method="post" action="{% url 'inventory:delete_item' item.pk %}">
+                {% csrf_token %}
+                <button type="submit">Archive</button>
+              </form>
+              <a href="{% url 'inventory:add_transaction' %}?type=stock_in&item={{ item.pk }}">Stock In</a>
+              <a href="{% url 'inventory:add_transaction' %}?type=stock_out&item={{ item.pk }}">Stock Out</a>
+            </span>
+          </article>
+        {% empty %}
+          <p class="command-empty">No convenience products found. Add snacks, beverages, personal care, or travel essentials to start stock control.</p>
+        {% endfor %}
+      </div>
+    </main>
+
+    <aside class="inventory-insights">
+      <article class="inventory-panel">
+        <div class="inventory-card-head"><h2>Low Stock Panel</h2><a href="{% url 'inventory:add_transaction' %}">Stock in</a></div>
+        <div class="stock-control-list compact">
+          {% for item in low_stock_items|slice:":5" %}
+            <article>
+              <div>
+                <b>{{ item.name }}</b>
+                <meter min="0" max="{{ item.low_stock_threshold }}" value="{{ item.current_stock }}"></meter>
+                <small>Reorder Suggested</small>
+              </div>
+              <span><b>{{ item.current_stock }}</b> / {{ item.low_stock_threshold }} {{ item.unit }}</span>
+            </article>
+          {% empty %}
+            <p class="command-empty">No product needs replenishment right now.</p>
+          {% endfor %}
+        </div>
+      </article>
+
+      <article class="inventory-panel">
+        <div class="inventory-card-head"><h2>Supplier Management</h2></div>
+        <div class="supplier-list">
+          {% for supplier in suppliers %}
+            <article>
+              <div>
+                <b>{{ supplier.name }}</b>
+                <small>{{ supplier.phone|default:"No phone saved" }}</small>
+              </div>
+              <span>{{ supplier.product_count }} products</span>
+              <a href="tel:{{ supplier.phone }}">Reorder</a>
+            </article>
+          {% empty %}
+            <p class="command-empty">No suppliers assigned yet.</p>
+          {% endfor %}
+        </div>
+      </article>
+
+      <article class="inventory-panel">
+        <div class="inventory-card-head"><h2>Today&apos;s Sales</h2><span>{{ today_sales }} units</span></div>
+        <div class="movement-list mini">
+          {% for tx in recent_sales %}
+            <article><b>{{ tx.item.name }}</b><span>{{ tx.quantity }} {{ tx.item.unit }}</span><time>{{ tx.created_at|time:"H:i" }}</time></article>
+          {% empty %}
+            <p class="command-empty">No product sales today.</p>
+          {% endfor %}
+        </div>
+      </article>
+
+      <article class="inventory-panel">
+        <div class="inventory-card-head"><h2>Inventory Analytics</h2><span>Consumption</span></div>
+        <div class="inventory-value-list analytics-list">
+          <span><b>Most Sold Product</b><strong>{{ most_sold_product.item__name|default:"No sales yet" }}</strong></span>
+          <span><b>Fast Moving Products</b><strong>{{ most_sold_product.total|default:0 }} units</strong></span>
+          <span><b>Slow Moving Products</b><strong>{{ slow_moving_product.item__name|default:"No movement" }}</strong></span>
+          <span><b>Weekly Consumption</b><strong>{{ weekly_consumption }} units</strong></span>
+          <span><b>Monthly Consumption</b><strong>{{ monthly_consumption }} units</strong></span>
+          <span><b>Forecasted Reorder Date</b><strong>{% if low_stock_count %}Review today{% else %}Healthy{% endif %}</strong></span>
+        </div>
+      </article>
+    </aside>
+  </section>
+
+  <section class="inventory-category-grid">
+    {% for row in category_rows %}
+      <article>
+        <h3>{{ row.label }}</h3>
+        <strong>{{ row.item_count }}</strong>
+        <span>products</span>
+        <small>{{ row.low_count }} low stock / ₹{{ row.value_total }} value</small>
+      </article>
+    {% endfor %}
+  </section>
+
+  <section class="inventory-movement-card">
+    <div class="inventory-card-head"><h2>Recent Stock Movements</h2><a href="{% url 'inventory:add_transaction' %}">Stock in / out</a></div>
+    <div class="movement-list">
+      {% for tx in transactions %}
+        <article>
+          <span class="movement-type">{{ tx.get_movement_type_display }}</span>
+          <b>{{ tx.item.name }}</b>
+          <span>{{ tx.quantity }} {{ tx.item.unit }}</span>
+          <span>{{ tx.created_by.get_username|default:"System" }}</span>
+          <time>{{ tx.created_at|date:"d M H:i" }}</time>
+        </article>
+      {% empty %}
+        <p class="command-empty">No product stock movements yet.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <dialog class="barcode-dialog" data-barcode-dialog>
+    <form method="dialog" class="barcode-card">
+      <div class="inventory-card-head"><h2>Scan Barcode</h2><button class="button ghost compact" value="close" type="submit">Close</button></div>
+      <div class="barcode-camera">
+        <video data-barcode-video muted playsinline></video>
+        <div><i data-lucide="scan-line"></i><span>Camera scanner ready on supported browsers</span></div>
+      </div>
+      <label>Manual barcode entry
+        <input data-barcode-input placeholder="Scan or type barcode">
+      </label>
+      <button class="button primary" type="button" data-barcode-submit>Find Product</button>
+      <p class="command-empty" data-barcode-status>Scan a product. If it does not exist, Dormer will open Add Product with this barcode.</p>
+    </form>
+  </dialog>
+</section>
+<script>
+(() => {
+  const dialog = document.querySelector('[data-barcode-dialog]');
+  const open = document.querySelector('[data-barcode-open]');
+  const input = document.querySelector('[data-barcode-input]');
+  const submit = document.querySelector('[data-barcode-submit]');
+  const status = document.querySelector('[data-barcode-status]');
+  const video = document.querySelector('[data-barcode-video]');
+  let stream;
+  let detector;
+  let scanning = false;
+  async function lookupBarcode(barcode) {
+    if (!barcode) {
+      status.textContent = 'Enter or scan a barcode first.';
+      return;
+    }
+    const response = await fetch(`{% url 'inventory:barcode_lookup' %}?barcode=${encodeURIComponent(barcode)}`);
+    const data = await response.json();
+    window.location.href = data.found ? data.url : data.add_url;
+  }
+  async function detectLoop() {
+    if (!scanning || !detector || !video || video.readyState < 2) {
+      if (scanning) requestAnimationFrame(detectLoop);
+      return;
+    }
+    try {
+      const codes = await detector.detect(video);
+      if (codes.length) {
+        scanning = false;
+        input.value = codes[0].rawValue;
+        await lookupBarcode(codes[0].rawValue);
+        return;
+      }
+    } catch (error) {
+      status.textContent = 'Camera scanner paused. Use manual barcode entry.';
+    }
+    if (scanning) requestAnimationFrame(detectLoop);
+  }
+  async function startCamera() {
+    if (!navigator.mediaDevices || !video) return;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      video.srcObject = stream;
+      await video.play();
+      if ('BarcodeDetector' in window) {
+        detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e'] });
+        scanning = true;
+        status.textContent = 'Point camera at a barcode or type it manually.';
+        detectLoop();
+      } else {
+        status.textContent = 'Camera opened. Barcode auto-detect is not supported here; use manual entry.';
+      }
+    } catch (error) {
+      status.textContent = 'Camera unavailable. Use manual barcode entry.';
+    }
+  }
+  open?.addEventListener('click', () => {
+    dialog.showModal();
+    startCamera();
+    input.focus();
+  });
+  dialog?.addEventListener('close', () => {
+    scanning = false;
+    stream?.getTracks().forEach(track => track.stop());
+  });
+  submit?.addEventListener('click', async () => {
+    await lookupBarcode(input.value.trim());
+  });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,129 @@
+{% extends "core/base.html" %}
+{% block title %}{{ guest.name }} - Guest Profile{% endblock %}
+{% block content %}
+<section class="guest-profile-shell">
+  <header class="guest-profile-header">
+    <a class="back-link" href="{% url 'reception:guest_register' %}"><i data-lucide="arrow-left"></i> Guests</a>
+    <div>
+      <h1>{{ guest.name }}</h1>
+      <p>{{ guest.mobile_number }} / {{ guest.nationality }} / {{ guest.id_type }} {{ guest.id_number }}</p>
+    </div>
+  </header>
+
+  <section class="guest-profile-grid">
+    <aside class="guest-identity-panel">
+      <span class="guest-profile-photo">{{ guest.name|first|upper }}</span>
+      <h2>{{ guest.name }}</h2>
+      <p>{{ guest.nationality }}</p>
+      <dl>
+        <div><dt>Contact</dt><dd>{{ guest.mobile_number }}</dd></div>
+        <div><dt>Guest ID</dt><dd>{{ guest.id_number }}</dd></div>
+        <div><dt>ID Type</dt><dd>{{ guest.id_type }}</dd></div>
+        <div><dt>Address</dt><dd>{{ guest.address }}</dd></div>
+      </dl>
+      <div class="guest-tags">
+        {% for flag in guest.flags.all %}
+          {% if flag.is_active %}<span class="guest-tag danger">{{ flag.get_flag_type_display }}</span>{% endif %}
+        {% empty %}
+          <span class="guest-tag good">No active flags</span>
+        {% endfor %}
+      </div>
+    </aside>
+
+    <main class="guest-profile-main">
+      <article class="guest-profile-card guest-revenue-strip">
+        <div><span>Total Visits</span><b>{{ total_visits }}</b></div>
+        <div><span>Total Nights</span><b>{{ total_nights }}</b></div>
+        <div><span>Room Revenue</span><b>₹{{ room_revenue }}</b></div>
+        <div><span>POS Purchases</span><b>₹{{ purchase_revenue }}</b></div>
+        <div><span>Total Spend</span><b>₹{{ total_revenue }}</b></div>
+        <div><span>Open Balances</span><b>{{ outstanding_stays }}</b></div>
+      </article>
+
+      <article class="guest-profile-card">
+        <div class="profile-card-head"><h2>Current Stay</h2>{% if current_stay %}<a href="{% url 'reception:stay_detail' current_stay.pk %}">Open stay</a>{% endif %}</div>
+        {% if current_stay %}
+          <div class="current-stay-grid">
+            <div><span>Room Number</span><b>{% if current_stay.bed %}{{ current_stay.bed.room.name }} / {{ current_stay.bed.label }}{% else %}Unassigned{% endif %}</b></div>
+            <div><span>Check In</span><b>{{ current_stay.check_in_date|date:"d M Y" }}</b></div>
+            <div><span>Check Out</span><b>{{ current_stay.checkout_date|date:"d M Y" }}</b></div>
+            <div><span>Occupancy</span><b>{{ current_stay.get_status_display }}</b></div>
+          </div>
+        {% else %}
+          <p class="command-empty">No active stay for this guest.</p>
+        {% endif %}
+      </article>
+
+      <article class="guest-profile-card">
+        <div class="profile-card-head"><h2>Verification Status</h2></div>
+        <div class="verification-grid">
+          <span class="{% if documents %}good{% else %}warn{% endif %}"><i data-lucide="id-card"></i>ID Verified</span>
+          <span class="{% if live_photos %}good{% else %}warn{% endif %}"><i data-lucide="camera"></i>Photo Verified</span>
+          <span class="{% if sessions.first.otp_verified %}good{% else %}warn{% endif %}"><i data-lucide="smartphone"></i>OTP Verified</span>
+        </div>
+      </article>
+
+      <article class="guest-profile-card" id="documents">
+        <div class="profile-card-head"><h2>Documents</h2><span>{{ documents|length }} files</span></div>
+        <div class="document-grid">
+          {% for document in documents %}
+            <article>
+              <i data-lucide="file-text"></i>
+              <div><b>{{ document.original_filename }}</b><span>{{ document.content_type|default:"Guest ID" }}</span></div>
+              <a href="{% url 'secure:document' document.pk %}" target="_blank">Preview</a>
+              <a href="{% url 'secure:document' document.pk %}" download>Download</a>
+            </article>
+          {% empty %}
+            <p class="command-empty">No uploaded ID documents.</p>
+          {% endfor %}
+        </div>
+      </article>
+
+      <article class="guest-profile-card">
+        <div class="profile-card-head"><h2>Stay History</h2></div>
+        <div class="history-table">
+          <div class="history-head"><span>Room</span><span>Check-In</span><span>Check-Out</span><span>Amount Paid</span></div>
+          {% for stay in stays %}
+            <div class="history-row">
+              <span>{% if stay.bed %}{{ stay.bed.room.name }} / {{ stay.bed.label }}{% else %}Unassigned{% endif %}</span>
+              <span>{{ stay.check_in_date|date:"d M Y" }}</span>
+              <span>{{ stay.checkout_date|date:"d M Y" }}</span>
+              <span>₹{% for payment in stay.payments.all %}{{ payment.amount }}{% empty %}0{% endfor %}</span>
+            </div>
+          {% empty %}
+            <p class="command-empty">No previous stays.</p>
+          {% endfor %}
+        </div>
+      </article>
+
+      <article class="guest-profile-card">
+        <div class="profile-card-head"><h2>Payment History</h2></div>
+        <div class="history-table payment-history">
+          <div class="history-head"><span>Invoice</span><span>Amount</span><span>Status</span><span>Method</span></div>
+          {% for payment in payments %}
+            <div class="history-row">
+              <span>INV-{{ payment.pk|stringformat:"05d" }}</span>
+              <span>₹{{ payment.amount }}</span>
+              <span>{{ payment.get_status_display }}</span>
+              <span>{{ payment.get_method_display }}</span>
+            </div>
+          {% empty %}
+            <p class="command-empty">No payment history.</p>
+          {% endfor %}
+        </div>
+      </article>
+    </main>
+
+    <aside class="guest-timeline-panel">
+      <div class="profile-card-head"><h2>Guest Timeline</h2></div>
+      <div class="activity-timeline">
+        {% for item in timeline %}
+          <article><i></i><div><b>{{ item.label }}</b><span>{{ item.detail }}</span></div><time>{{ item.time|date:"d M H:i" }}</time></article>
+        {% empty %}
+          <p class="command-empty">No timeline events yet.</p>
+        {% endfor %}
+      </div>
+    </aside>
+  </section>
+</section>
+{% endblock %}

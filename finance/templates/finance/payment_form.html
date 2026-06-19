@@ -1,0 +1,6 @@
+{% extends "core/base.html" %}
+{% block title %}Collect Payment{% endblock %}
+{% block content %}
+<section class="screen-header"><div><p class="section-kicker">Finance</p><h1>Collect Payment</h1></div></section>
+<section class="panel"><form method="post" class="form-card">{% csrf_token %}{{ form.as_p }}<button class="button primary" type="submit">Save payment</button></form></section>
+{% endblock %}

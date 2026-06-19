@@ -1,0 +1,19 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Upload ID Proof - The Dormer Community{% endblock %}
+{% block content %}
+<section class="onboarding-shell">
+  <img class="onboarding-logo" src="{% static 'resources/logo.png' %}" alt="The Dormer Community">
+  <div class="progress-steps"><span class="done">Mobile</span><span class="done">OTP</span><span class="done">Details</span><span class="active">ID</span></div>
+  <div class="onboarding-card">
+    <p class="section-kicker">{{ session.property.name }}</p>
+    <h1>Upload ID proof</h1>
+    <p>Upload your official ID proof to send the request to reception. Live photo is captured only by reception staff at the desk.</p>
+    <form method="post" enctype="multipart/form-data" class="form-card">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button class="button primary" type="submit"><i data-lucide="upload-cloud"></i> Submit for review</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

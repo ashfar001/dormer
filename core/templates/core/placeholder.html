@@ -1,0 +1,16 @@
+{% extends "core/base.html" %}
+{% block title %}{{ title }} - The Dormer Community{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">The Dormer Community PMS</p>
+    <h1>{{ title }}</h1>
+    <p>{{ section }}</p>
+  </div>
+</section>
+<section class="premium-card empty-module">
+  <i data-lucide="construction"></i>
+  <h2>{{ title }} module</h2>
+  <p>This menu item is connected and ready for the next workflow implementation.</p>
+</section>
+{% endblock %}

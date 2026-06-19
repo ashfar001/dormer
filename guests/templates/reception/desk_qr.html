@@ -1,0 +1,49 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Desk QR Check-in - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header desk-qr-header">
+  <div>
+    <p class="section-kicker">Reception Desk</p>
+    <h1>Guest self check-in QR</h1>
+    <p class="muted-text">Show or print this QR at reception. Guests verify their own mobile number, confirm details, and upload ID before they appear in your verification queue.</p>
+  </div>
+  <a class="button primary" href="{% url 'reception:dashboard' %}"><i data-lucide="clipboard-check"></i> Open Queue</a>
+</section>
+
+<section class="desk-qr-grid">
+  <article class="panel desk-qr-card">
+    <img class="desk-qr-logo" src="{% static 'resources/logo.png' %}" alt="The Dormer Community">
+    {% if property %}
+      <p class="section-kicker">{{ property.name }}</p>
+      {% if qr_data_uri %}
+        <img class="desk-qr-image" src="{{ qr_data_uri }}" alt="QR code for {{ property.name }} check-in">
+      {% else %}
+        <div class="qr-fallback"><i data-lucide="qr-code"></i></div>
+      {% endif %}
+      <div class="copy-url">
+        <span>{{ guest_url }}</span>
+      </div>
+      <a class="button ghost" href="{{ guest_url }}" target="_blank" rel="noopener"><i data-lucide="external-link"></i> Test guest flow</a>
+    {% else %}
+      <p class="empty">Create a property before generating a check-in QR.</p>
+    {% endif %}
+  </article>
+
+  <div class="panel desk-flow-card">
+    <div class="panel-head">
+      <div>
+        <h2>What reception does now</h2>
+        <p>No manual mobile entry or OTP handling at the desk</p>
+      </div>
+    </div>
+    <ol class="workflow-list qr-workflow">
+      <li><b>Guest scans QR</b><span>Guest opens the property check-in page on their own phone.</span></li>
+      <li><b>Verifies mobile OTP</b><span>The check-in session starts only after the mobile number is confirmed.</span></li>
+      <li><b>Fills details</b><span>The guest confirms name, address, nationality, stay dates, and room preference.</span></li>
+      <li><b>Uploads ID</b><span>ID files stay private and appear only in secure staff review screens.</span></li>
+      <li><b>Reception approves</b><span>Staff reviews ID, captures webcam photo, assigns a bed, then approves or rejects.</span></li>
+    </ol>
+  </div>
+</section>
+{% endblock %}

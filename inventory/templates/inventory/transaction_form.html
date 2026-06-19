@@ -1,0 +1,12 @@
+{% extends "core/base.html" %}
+{% block title %}Stock Movement - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header"><div><p class="section-kicker">Convenience Inventory</p><h1>Record Stock Movement</h1><p>Use Stock In for purchases and Stock Out/Sale/Damaged/Expired for reducing stock.</p></div></section>
+<section class="inventory-ledger-card convenience-inventory">
+  <form method="post" class="form-card movement-form">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">Record movement</button>
+  </form>
+</section>
+{% endblock %}

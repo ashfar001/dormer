@@ -1,0 +1,54 @@
+{% extends "core/base.html" %}
+{% block title %}Audit Logs - The Dormer Community{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Security Trail</p>
+    <h1>Audit Logs</h1>
+    <p>Staff actions, document access, approvals, rejections, and operational changes.</p>
+  </div>
+  <form method="get" class="inline-filter">
+    <input name="q" value="{{ query }}" placeholder="Action, staff, property">
+    <button class="button primary compact" type="submit">Search</button>
+  </form>
+</section>
+
+<section class="enterprise-toolbar audit-filters">
+  <input type="date" aria-label="Date filter">
+  <input placeholder="User">
+  <input placeholder="Property">
+  <input placeholder="Action type">
+  <button class="button ghost compact" type="button"><i data-lucide="filter"></i> Apply filters</button>
+</section>
+
+<section class="panel">
+  <div class="pms-table-wrap">
+    <table class="pms-table audit-ledger">
+      <thead>
+        <tr>
+          <th>Time</th>
+          <th>Action</th>
+          <th>Object</th>
+          <th>Staff</th>
+          <th>Property</th>
+          <th>IP</th>
+        </tr>
+      </thead>
+      <tbody>
+    {% for log in logs %}
+        <tr>
+          <td>{{ log.created_at|date:"d M H:i" }}</td>
+          <td><b class="status-badge action-badge">{{ log.action }}</b></td>
+          <td class="truncate-cell">{{ log.object_label|default:"System" }}</td>
+          <td>{{ log.actor.get_username|default:"System" }}</td>
+          <td>{{ log.property.name|default:"-" }}</td>
+          <td class="mono-cell">{{ log.ip_address|default:"-" }}</td>
+        </tr>
+    {% empty %}
+        <tr><td colspan="6"><p class="empty">No audit events found for this search.</p></td></tr>
+    {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

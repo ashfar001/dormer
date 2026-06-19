@@ -1,0 +1,109 @@
+{% extends "core/base.html" %}
+{% block title %}Guests - Dormer PMS{% endblock %}
+{% block content %}
+<section class="guest-crm">
+  <header class="guest-crm-header">
+    <div>
+      <p class="section-kicker">Guest CRM</p>
+      <h1>Guest Management</h1>
+      <p>Find guests, verify identity, review stays, and take front-desk action without digging through tables.</p>
+    </div>
+    <a class="button primary compact" href="{% url 'reception:dashboard' %}"><i data-lucide="user-plus"></i> New check-in</a>
+  </header>
+
+  <section class="guest-kpis" aria-label="Guest summary">
+    <article><small>Total Guests</small><strong>{{ total_guests }}</strong><span>guest profiles</span></article>
+    <article><small>Active Guests</small><strong>{{ active_guests_count }}</strong><span>active stays</span></article>
+    <article><small>Currently Checked In</small><strong>{{ checked_in_count }}</strong><span>in house</span></article>
+    <article><small>Checkouts Today</small><strong>{{ checkouts_today_count }}</strong><span>due today</span></article>
+    <article><small>Pending Verification</small><strong>{{ pending_verification_count }}</strong><span>needs review</span></article>
+    <article><small>Flagged Guests</small><strong>{{ flagged_guests_count }}</strong><span>active flags</span></article>
+  </section>
+
+  <form class="guest-command-bar" method="get">
+    <label class="guest-search">
+      <i data-lucide="search"></i>
+      <input name="q" value="{{ query }}" placeholder="Search name, phone, passport, Aadhar, license, booking ID, room">
+    </label>
+    <select name="status" aria-label="Guest status filter">
+      <option value="">All statuses</option>
+      <option value="checked_in" {% if status_filter == "checked_in" %}selected{% endif %}>Checked In</option>
+      <option value="checked_out" {% if status_filter == "checked_out" %}selected{% endif %}>Checked Out</option>
+      <option value="pending" {% if status_filter == "pending" %}selected{% endif %}>Pending Verification</option>
+      <option value="flagged" {% if status_filter == "flagged" %}selected{% endif %}>Flagged</option>
+      <option value="vip" {% if status_filter == "vip" %}selected{% endif %}>VIP</option>
+    </select>
+    <select name="nationality" aria-label="Nationality filter">
+      <option value="">Nationality</option>
+      {% for nationality in nationalities %}
+        <option value="{{ nationality }}" {% if nationality_filter == nationality %}selected{% endif %}>{{ nationality }}</option>
+      {% endfor %}
+    </select>
+    <input name="from" value="{{ date_from }}" type="date" aria-label="From date">
+    <input name="to" value="{{ date_to }}" type="date" aria-label="To date">
+    <button class="button primary compact" type="submit"><i data-lucide="sliders-horizontal"></i> Apply</button>
+  </form>
+
+  <section class="guest-ledger-card" aria-label="Guest list">
+    <div class="guest-ledger-head">
+      <div>
+        <h2>Guest Register</h2>
+        <p>Photo, identity, stay status, visits, and spend in one receptionist view.</p>
+      </div>
+      <span>{{ guests|length }} shown</span>
+    </div>
+    <div class="pms-table-wrap">
+      <table class="pms-table guest-ledger-table">
+        <thead>
+          <tr>
+            <th>Photo</th>
+            <th>Name</th>
+            <th>Phone</th>
+            <th>ID</th>
+            <th>Status</th>
+            <th>Last Stay</th>
+            <th>Visits</th>
+            <th>Spend</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for guest in guests %}
+            {% with stay=guest.last_stay %}
+            <tr>
+              <td><span class="guest-photo small">{{ guest.name|first|upper }}</span></td>
+              <td><strong>{{ guest.name }}</strong><small>{{ guest.nationality|default:"Nationality pending" }}</small></td>
+              <td class="mono-cell">{{ guest.mobile_number }}</td>
+              <td><span>{{ guest.id_type|default:"ID" }}</span><small>{{ guest.id_number|default:"Not saved" }}</small></td>
+              <td>
+                {% if stay.status == "approved" %}
+                  <span class="guest-tag good">Checked In</span>
+                {% elif stay.status == "checked_out" %}
+                  <span class="guest-tag neutral">Checked Out</span>
+                {% else %}
+                  <span class="guest-tag warn">Profile Only</span>
+                {% endif %}
+              </td>
+              <td>{% if stay %}{{ stay.check_in_date|date:"d M Y" }}{% else %}-{% endif %}</td>
+              <td class="number-cell">{{ guest.visit_count }}</td>
+              <td class="number-cell">₹{{ guest.total_spend }}</td>
+              <td><a class="review-button" href="{% url 'reception:guest_profile' guest.pk %}">View Profile</a></td>
+            </tr>
+            {% endwith %}
+          {% empty %}
+            <tr>
+              <td colspan="9">
+                <article class="guest-empty-state">
+                  <i data-lucide="users-round"></i>
+                  <h2>No guests found</h2>
+                  <p>Try a different guest name, phone number, ID, nationality, booking ID, or room number.</p>
+                </article>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</section>
+{% endblock %}

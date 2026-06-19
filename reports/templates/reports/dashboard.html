@@ -1,0 +1,52 @@
+{% extends "core/base.html" %}
+{% block title %}Reports - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Reports</p>
+    <h1>Operational Reports</h1>
+    <p>Daily operating summary for occupancy, revenue, inventory, arrivals, and departures.</p>
+  </div>
+  <div class="header-actions">
+    <button class="button ghost compact" type="button"><i data-lucide="download"></i> Export CSV</button>
+    <button class="button primary compact" type="button"><i data-lucide="file-text"></i> Export PDF</button>
+  </div>
+</section>
+
+<nav class="report-tabs" aria-label="Report sections">
+  <a class="active" href="#"><i data-lucide="bed-double"></i> Occupancy</a>
+  <a href="#"><i data-lucide="wallet"></i> Revenue</a>
+  <a href="#"><i data-lucide="package-open"></i> Inventory</a>
+  <a href="#"><i data-lucide="users-round"></i> Guests</a>
+  <a href="#"><i data-lucide="activity"></i> Operations</a>
+</nav>
+
+<section class="kpi-grid">
+  <article class="kpi-card"><small>Occupancy Summary</small><strong>{{ active_stays }} / {{ occupancy_total }}</strong><span>Active stays / total beds</span></article>
+  <article class="kpi-card good"><small>Revenue Summary</small><strong>₹{{ today_revenue }}</strong><span>Collected today</span></article>
+  <article class="kpi-card urgent"><small>Inventory Summary</small><strong>{{ low_stock_count }}</strong><span>Items need refill</span></article>
+  <article class="kpi-card"><small>Arrivals / Departures</small><strong>{{ today_checkins }} / {{ today_checkouts }}</strong><span>Today</span></article>
+</section>
+
+<section class="module-grid reports-grid">
+  <section class="panel">
+    <div class="panel-head"><div><h2>Occupancy by Bed Status</h2><p>Available, occupied, cleaning, maintenance, reserved</p></div></div>
+    <div class="report-status-grid">
+      {% for row in bed_status %}
+        <article><span class="status-dot {{ row.status }}"></span><strong>{{ row.total }}</strong><small>{{ row.status|title }}</small></article>
+      {% empty %}<p class="empty">No bed data.</p>{% endfor %}
+    </div>
+  </section>
+
+  <section class="premium-card">
+    <div class="card-head"><div><h2>Operational Insight Notes</h2><p>Stored report observations from the PMS</p></div></div>
+    <div class="activity-feed premium-feed">
+      {% for insight in insights %}
+        <article><span class="feed-icon"><i data-lucide="sparkles"></i></span><div><strong>{{ insight.title }}</strong><p>{{ insight.summary }}</p></div><time>{{ insight.confidence }}%</time></article>
+      {% empty %}
+        <article><span class="feed-icon"><i data-lucide="sparkles"></i></span><div><strong>No insight notes yet</strong><p>Reports are ready; insight notes will appear once they are generated or logged.</p></div><time>Ready</time></article>
+      {% endfor %}
+    </div>
+  </section>
+</section>
+{% endblock %}

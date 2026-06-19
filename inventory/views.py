@@ -1,0 +1,1040 @@
+import csv
+import json
+import zipfile
+from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from io import TextIOWrapper
+from xml.etree import ElementTree as ET
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.contrib.staticfiles.storage import staticfiles_storage
+from django.core.exceptions import ValidationError
+from django.db import transaction as db_transaction
+from django.db.models import Count, DecimalField, ExpressionWrapper, F, Q, Sum
+from django.http import HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+
+from audit.utils import log_action
+from finance.models import Payment
+from properties.models import Property
+
+from .forms import ExcelImportForm, GuestPurchaseForm, InventoryItemForm, InventoryTransactionForm, SupplierForm
+from .models import GuestPurchase, GuestPurchaseItem, InventoryItem, InventoryTransaction, Supplier
+
+
+REUSABLE_ASSET_KEYWORDS = [
+    'bedsheet', 'bed sheet', 'blanket', 'pillow', 'mattress', 'towel',
+    'furniture', 'locker', 'linen', 'curtain', 'chair', 'table', 'bed frame',
+    'room equipment',
+]
+
+
+def _staff_property(user):
+    profile = getattr(user, 'staff_profile', None)
+    return getattr(profile, 'property', None)
+
+
+def _active_property(user):
+    return _staff_property(user) or Property.objects.first()
+
+
+def _convenience_products(queryset):
+    asset_filter = Q()
+    for keyword in REUSABLE_ASSET_KEYWORDS:
+        asset_filter |= Q(name__icontains=keyword)
+    return queryset.exclude(asset_filter)
+
+
+PRODUCT_IMAGE_MAP = {
+    'biscuit': 'biscuits.png',
+    'cookie': 'biscuits.png',
+    'hide': 'biscuits.png',
+    'chip': 'chips.png',
+    'lays': 'chips.png',
+    'water': 'water.png',
+    'bottle': 'water.png',
+    'pad': 'pads.png',
+    'whisper': 'pads.png',
+    'sanitizer': 'sanitizer.png',
+    'tissue': 'tissue.png',
+    'soap': 'soap.png',
+    'dettol': 'soap.png',
+    'shampoo': 'shampoo.png',
+    'head': 'shampoo.png',
+    'toothpaste': 'toothpaste.png',
+    'colgate': 'toothpaste.png',
+    'oil': 'oil.png',
+    'eucalyptus': 'oil.png',
+}
+
+
+def _product_image_url(product):
+    if product.image:
+        try:
+            if product.image.storage.exists(product.image.name):
+                return product.image.url
+        except Exception:
+            pass
+    name = product.name.lower()
+    filename = 'generic.png'
+    for keyword, mapped in PRODUCT_IMAGE_MAP.items():
+        if keyword in name:
+            filename = mapped
+            break
+    return staticfiles_storage.url(f'resources/products/{filename}')
+
+
+def _attach_product_images(products):
+    for product in products:
+        product.pos_image_url = _product_image_url(product)
+    return products
+
+
+@login_required
+def dashboard(request):
+    property_obj = _active_property(request.user)
+    items = _convenience_products(
+        InventoryItem.objects.select_related('property', 'supplier')
+        .annotate(
+            total_sales=Sum('sale_items__quantity'),
+            sales_today=Sum('sale_items__quantity', filter=Q(sale_items__purchase__created_at__date=timezone.localdate())),
+            sales_month=Sum(
+                'sale_items__quantity',
+                filter=Q(
+                    sale_items__purchase__created_at__year=timezone.localdate().year,
+                    sale_items__purchase__created_at__month=timezone.localdate().month,
+                ),
+            ),
+        )
+    )
+    transactions = InventoryTransaction.objects.select_related('item', 'supplier', 'created_by', 'property')
+    if property_obj and not request.user.is_superuser:
+        items = items.filter(property=property_obj)
+        transactions = transactions.filter(property=property_obj)
+    query = request.GET.get('q', '')
+    category = request.GET.get('category', '')
+    stock_status = request.GET.get('stock_status', '')
+    supplier_filter = request.GET.get('supplier', '')
+    archive_filter = request.GET.get('archive', 'active')
+    if archive_filter == 'archived':
+        items = items.filter(is_archived=True)
+    elif archive_filter == 'all':
+        pass
+    else:
+        items = items.filter(is_archived=False)
+    if query:
+        items = items.filter(
+            Q(name__icontains=query)
+            | Q(sku__icontains=query)
+            | Q(barcode__icontains=query)
+            | Q(category__icontains=query)
+            | Q(supplier__name__icontains=query)
+        ).distinct()
+    if category:
+        items = items.filter(category=category)
+    if supplier_filter:
+        items = items.filter(supplier_id=supplier_filter)
+    if stock_status == 'healthy':
+        items = items.filter(current_stock__gt=F('low_stock_threshold'))
+    elif stock_status == 'low':
+        items = items.filter(current_stock__gt=0, current_stock__lte=F('low_stock_threshold'))
+    elif stock_status == 'out':
+        items = items.filter(current_stock__lte=0)
+
+    today = timezone.localdate()
+    low_stock_items = items.filter(current_stock__gt=0, current_stock__lte=F('low_stock_threshold'))
+    today_transactions = transactions.filter(created_at__date=today)
+    stock_out_today = today_transactions.filter(movement_type__in=[InventoryTransaction.MovementType.STOCK_OUT, InventoryTransaction.MovementType.SALE])
+    stock_value = ExpressionWrapper(F('current_stock') * F('selling_price'), output_field=DecimalField(max_digits=14, decimal_places=2))
+    category_data = {
+        row['category']: row
+        for row in items.values('category').annotate(
+            item_count=Count('id'),
+            stock_total=Sum('current_stock'),
+            low_count=Count('id', filter=Q(current_stock__lte=F('low_stock_threshold'))),
+            value_total=Sum(stock_value),
+        )
+    }
+    category_rows = []
+    for value, label in InventoryItem.Category.choices:
+        row = category_data.get(value, {})
+        category_rows.append({
+            'category': value,
+            'label': label,
+            'item_count': row.get('item_count', 0),
+            'stock_total': row.get('stock_total') or 0,
+            'low_count': row.get('low_count', 0),
+            'value_total': row.get('value_total') or 0,
+        })
+
+    week_start = timezone.now() - timedelta(days=7)
+    month_start = timezone.now() - timedelta(days=30)
+    weekly_consumption = transactions.filter(
+        movement_type=InventoryTransaction.MovementType.STOCK_OUT,
+        created_at__gte=week_start,
+    ).aggregate(total=Sum('quantity'))['total'] or 0
+    monthly_consumption = transactions.filter(
+        movement_type=InventoryTransaction.MovementType.STOCK_OUT,
+        created_at__gte=month_start,
+    ).aggregate(total=Sum('quantity'))['total'] or 0
+    sold_rows = transactions.filter(
+        movement_type=InventoryTransaction.MovementType.STOCK_OUT,
+    ).values('item__name').annotate(total=Sum('quantity')).order_by('-total')
+    most_sold_product = sold_rows.first()
+    slow_moving_product = sold_rows.order_by('total').first()
+    filter_suppliers = Supplier.objects.all()
+    suppliers = Supplier.objects.all()
+    if property_obj and not request.user.is_superuser:
+        filter_suppliers = filter_suppliers.filter(property=property_obj)
+        suppliers = suppliers.filter(property=property_obj)
+    suppliers = suppliers.annotate(product_count=Count('products')).order_by('name')[:5]
+
+    item_list = _attach_product_images(list(items))
+    return render(request, 'inventory/dashboard.html', {
+        'items': item_list,
+        'low_stock_items': low_stock_items,
+        'transactions': transactions[:20],
+        'total_items': len(item_list),
+        'total_stock': items.aggregate(total=Sum('current_stock'))['total'] or 0,
+        'low_stock_count': low_stock_items.count(),
+        'out_of_stock_count': items.filter(current_stock__lte=0).count(),
+        'today_sales': stock_out_today.aggregate(total=Sum('quantity'))['total'] or 0,
+        'movements_today': today_transactions.count(),
+        'inventory_value': items.aggregate(total=Sum(stock_value))['total'] or 0,
+        'recent_sales': transactions.filter(movement_type=InventoryTransaction.MovementType.SALE)[:5],
+        'category_rows': category_rows,
+        'suppliers': suppliers,
+        'most_sold_product': most_sold_product,
+        'slow_moving_product': slow_moving_product,
+        'weekly_consumption': weekly_consumption,
+        'monthly_consumption': monthly_consumption,
+        'query': query,
+        'category': category,
+        'stock_status': stock_status,
+        'supplier_filter': supplier_filter,
+        'archive_filter': archive_filter,
+        'categories': InventoryItem.Category.choices,
+        'filter_suppliers': filter_suppliers.order_by('name'),
+    })
+
+
+@login_required
+def item_detail(request, pk):
+    property_obj = _active_property(request.user)
+    items = _convenience_products(InventoryItem.objects.select_related('property', 'supplier'))
+    if property_obj and not request.user.is_superuser:
+        items = items.filter(property=property_obj)
+    item = get_object_or_404(items, pk=pk)
+    item.pos_image_url = _product_image_url(item)
+    transactions = item.transactions.select_related('supplier', 'created_by', 'property')[:40]
+    stock_in = item.transactions.filter(movement_type=InventoryTransaction.MovementType.STOCK_IN).aggregate(total=Sum('quantity'))['total'] or 0
+    stock_out = item.transactions.filter(movement_type=InventoryTransaction.MovementType.STOCK_OUT).aggregate(total=Sum('quantity'))['total'] or 0
+    purchases = item.transactions.filter(movement_type=InventoryTransaction.MovementType.STOCK_IN)[:8]
+    sales = item.transactions.filter(movement_type=InventoryTransaction.MovementType.SALE)[:8]
+    guest_purchase_items = item.sale_items.select_related('purchase', 'purchase__guest', 'purchase__staff')[:12]
+    today_sales = item.sale_items.filter(purchase__created_at__date=timezone.localdate()).aggregate(total=Sum('quantity'))['total'] or 0
+    monthly_sales = item.sale_items.filter(
+        purchase__created_at__year=timezone.localdate().year,
+        purchase__created_at__month=timezone.localdate().month,
+    ).aggregate(total=Sum('quantity'))['total'] or 0
+    total_sales = item.sale_items.aggregate(total=Sum('quantity'))['total'] or 0
+    weekly_out = item.transactions.filter(
+        movement_type=InventoryTransaction.MovementType.STOCK_OUT,
+        created_at__gte=timezone.now() - timedelta(days=7),
+    ).aggregate(total=Sum('quantity'))['total'] or 0
+    return render(request, 'inventory/item_detail.html', {
+        'item': item,
+        'transactions': transactions,
+        'purchases': purchases,
+        'sales': sales,
+        'guest_purchase_items': guest_purchase_items,
+        'stock_in_total': stock_in,
+        'stock_out_total': stock_out,
+        'weekly_out': weekly_out,
+        'today_sales': today_sales,
+        'monthly_sales': monthly_sales,
+        'total_sales': total_sales,
+    })
+
+
+@login_required
+def add_item(request):
+    return item_form(request)
+
+
+@login_required
+def edit_item(request, pk):
+    return item_form(request, pk=pk)
+
+
+def item_form(request, pk=None):
+    property_obj = _active_property(request.user)
+    queryset = InventoryItem.objects.all()
+    if property_obj and not request.user.is_superuser:
+        queryset = queryset.filter(property=property_obj)
+    item = get_object_or_404(queryset, pk=pk) if pk else None
+    initial = {}
+    scanned_barcode = request.GET.get('barcode', '')
+    if scanned_barcode and not item:
+        initial['barcode'] = scanned_barcode
+    form = InventoryItemForm(request.POST or None, request.FILES or None, property=property_obj, instance=item, initial=initial)
+    if request.method == 'POST' and form.is_valid():
+        item = form.save(commit=False)
+        if not item.property_id:
+            item.property = property_obj
+        if item.is_archived:
+            item.is_active = False
+            item.archived_at = item.archived_at or timezone.now()
+        else:
+            item.archived_at = None
+        item.save()
+        log_action(request, 'inventory.item_updated' if pk else 'inventory.item_created', obj=item, property=item.property)
+        messages.success(request, 'Product saved.')
+        return redirect('inventory:dashboard')
+    return render(request, 'inventory/item_form.html', {'form': form, 'item': item})
+
+
+@login_required
+def add_transaction(request):
+    property_obj = _active_property(request.user)
+    initial = {}
+    movement_type = request.GET.get('type')
+    item_id = request.GET.get('item')
+    if movement_type:
+        initial['movement_type'] = movement_type
+    if item_id:
+        initial['item'] = item_id
+    form = InventoryTransactionForm(request.POST or None, property=property_obj, initial=initial)
+    if request.method == 'POST' and form.is_valid():
+        transaction = form.save(commit=False)
+        transaction.property = property_obj
+        transaction.created_by = request.user
+        transaction.save()
+        if transaction.movement_type == InventoryTransaction.MovementType.STOCK_IN:
+            updates = []
+            if transaction.purchase_price:
+                transaction.item.purchase_price = transaction.purchase_price
+                updates.append('purchase_price')
+            if transaction.supplier:
+                transaction.item.supplier = transaction.supplier
+                updates.append('supplier')
+            if updates:
+                updates.append('updated_at')
+                transaction.item.save(update_fields=updates)
+        log_action(request, 'inventory.stock_moved', obj=transaction, property=property_obj)
+        messages.success(request, 'Stock movement recorded.')
+        return redirect('inventory:dashboard')
+    return render(request, 'inventory/transaction_form.html', {'form': form})
+
+
+@login_required
+def barcode_lookup(request):
+    property_obj = _active_property(request.user)
+    barcode = request.GET.get('barcode', '').strip()
+    if not barcode:
+        return JsonResponse({'found': False, 'error': 'Barcode is required.'}, status=400)
+    products = InventoryItem.objects.filter(barcode=barcode, is_archived=False)
+    if property_obj and not request.user.is_superuser:
+        products = products.filter(property=property_obj)
+    product = products.first()
+    if product:
+        return JsonResponse({'found': True, 'url': request.build_absolute_uri(product.get_absolute_url())})
+    return JsonResponse({'found': False, 'add_url': request.build_absolute_uri(f'/inventory/items/add/?barcode={barcode}')})
+
+
+@login_required
+def generate_barcode(request, pk):
+    property_obj = _active_property(request.user)
+    products = InventoryItem.objects.filter(is_archived=False)
+    if property_obj and not request.user.is_superuser:
+        products = products.filter(property=property_obj)
+    product = get_object_or_404(products, pk=pk)
+    if not product.barcode:
+        product.barcode = f'DMR{product.property_id}{product.pk:08d}'
+        product.save(update_fields=['barcode', 'updated_at'])
+    messages.success(request, 'Barcode generated.')
+    return redirect('inventory:item_detail', pk=product.pk)
+
+
+@login_required
+def generate_missing_barcodes(request):
+    property_obj = _active_property(request.user)
+    products = InventoryItem.objects.filter(is_archived=False, barcode='')
+    if property_obj and not request.user.is_superuser:
+        products = products.filter(property=property_obj)
+    updated = 0
+    for product in products:
+        product.barcode = f'DMR{product.property_id}{product.pk:08d}'
+        product.save(update_fields=['barcode', 'updated_at'])
+        updated += 1
+    messages.success(request, f'Generated {updated} missing barcode labels.')
+    return redirect('inventory:dashboard')
+
+
+@login_required
+def barcode_label(request, pk):
+    property_obj = _active_property(request.user)
+    products = InventoryItem.objects.filter(is_archived=False)
+    if property_obj and not request.user.is_superuser:
+        products = products.filter(property=property_obj)
+    product = get_object_or_404(products, pk=pk)
+    html = f"""
+    <html><head><title>{product.name} Label</title><style>
+    body{{font-family:Arial,sans-serif;padding:24px}}.label{{width:260px;border:1px solid #111;padding:18px;text-align:center}}
+    .bars{{font-size:42px;letter-spacing:2px;margin:10px 0}}strong{{display:block;font-size:18px}}small{{color:#555}}
+    </style></head><body onload="window.print()"><div class="label"><strong>{product.name}</strong><div class="bars">||||||||||</div><code>{product.barcode or 'NO-BARCODE'}</code><small>₹{product.selling_price}</small></div></body></html>
+    """
+    return HttpResponse(html)
+
+
+@login_required
+def archive_item(request, pk):
+    property_obj = _active_property(request.user)
+    products = InventoryItem.objects.all()
+    if property_obj and not request.user.is_superuser:
+        products = products.filter(property=property_obj)
+    product = get_object_or_404(products, pk=pk)
+    if request.method == 'POST':
+        product.archive()
+        log_action(request, 'inventory.item_archived', obj=product, property=product.property)
+        messages.success(request, 'Product archived.')
+        return redirect('inventory:dashboard')
+    return redirect('inventory:item_detail', pk=product.pk)
+
+
+@login_required
+def delete_item(request, pk):
+    property_obj = _active_property(request.user)
+    products = InventoryItem.objects.all()
+    if property_obj and not request.user.is_superuser:
+        products = products.filter(property=property_obj)
+    product = get_object_or_404(products, pk=pk)
+    if request.method != 'POST':
+        return redirect('inventory:item_detail', pk=product.pk)
+    has_history = product.transactions.exists() or product.sale_items.exists()
+    if has_history or not request.user.is_superuser:
+        product.archive()
+        log_action(request, 'inventory.item_archived', obj=product, property=product.property)
+        messages.success(request, 'Product has history, so it was archived and hidden from active inventory.')
+        return redirect('inventory:dashboard')
+    product_label = str(product)
+    product.delete()
+    log_action(request, 'inventory.item_deleted', property=property_obj, metadata={'product': product_label})
+    messages.success(request, 'Unused product permanently deleted.')
+    return redirect('inventory:dashboard')
+
+
+@login_required
+def import_products(request):
+    property_obj = _active_property(request.user)
+    form = ExcelImportForm(request.POST or None, request.FILES or None)
+    preview = None
+    if request.method == 'POST' and request.POST.get('confirm') == '1':
+        rows = request.session.get('inventory_import_rows', [])
+        mode = request.session.get('inventory_import_mode', ExcelImportForm.Mode.PRODUCT_IMPORT)
+        summary = _apply_stock_update_rows(rows, property_obj, request.user) if mode == ExcelImportForm.Mode.STOCK_UPDATE else _create_import_rows(rows, property_obj)
+        request.session.pop('inventory_import_rows', None)
+        request.session.pop('inventory_import_mode', None)
+        log_action(request, 'inventory.bulk_stock_update' if mode == ExcelImportForm.Mode.STOCK_UPDATE else 'inventory.bulk_import', property=property_obj, metadata=summary)
+        messages.success(
+            request,
+            f"Import complete: {summary.get('created', 0)} created, {summary.get('updated', 0)} updated, "
+            f"{summary.get('skipped', 0)} skipped, {summary.get('errors', 0)} errors."
+        )
+        return redirect('inventory:dashboard')
+    if request.method == 'POST' and form.is_valid():
+        rows = _read_product_import(form.cleaned_data['file'])
+        mode = form.cleaned_data['mode']
+        preview = _validate_stock_update_rows(rows, property_obj) if mode == ExcelImportForm.Mode.STOCK_UPDATE else _validate_import_rows(rows, property_obj)
+        preview['mode'] = mode
+        request.session['inventory_import_rows'] = preview['valid_rows']
+        request.session['inventory_import_mode'] = mode
+    return render(request, 'inventory/import_products.html', {'form': form, 'preview': preview})
+
+
+@login_required
+def sample_import_template(request):
+    headers = [
+        'product_name', 'category', 'sku', 'barcode', 'current_stock', 'minimum_stock',
+        'unit', 'purchase_price', 'selling_price', 'supplier', 'expiry_date', 'notes',
+    ]
+    response = HttpResponse(content_type='text/csv')
+    response['Content-Disposition'] = 'attachment; filename="dormer_inventory_import_template.csv"'
+    writer = csv.writer(response)
+    writer.writerow(headers)
+    writer.writerow(['Water Bottles', 'beverages', 'WATER-500ML', '890000000001', '24', '20', 'pcs', '8', '15', 'ABC Traders', '', '500ml bottle'])
+    return response
+
+
+@login_required
+def sample_stock_update_template(request):
+    headers = ['sku', 'barcode', 'product_name', 'category', 'quantity', 'movement_type', 'reason', 'notes']
+    response = HttpResponse(content_type='text/csv')
+    response['Content-Disposition'] = 'attachment; filename="dormer_stock_update_template.csv"'
+    writer = csv.writer(response)
+    writer.writerow(headers)
+    writer.writerow(['WATER-500ML', '890000000001', 'Water Bottles', 'beverages', '20', 'stock_in', InventoryTransaction.Reason.PURCHASE, 'New purchase'])
+    writer.writerow(['BIS-HIDESEEK', '', 'Hide & Seek Biscuits', 'food_snacks', '5', 'stock_out', InventoryTransaction.Reason.USED_INTERNALLY, 'Counter adjustment'])
+    return response
+
+
+@login_required
+def export_report(request):
+    property_obj = _active_property(request.user)
+    products = _convenience_products(
+        InventoryItem.objects.select_related('supplier', 'property').annotate(total_sales=Sum('sale_items__quantity'))
+    )
+    if property_obj and not request.user.is_superuser:
+        products = products.filter(property=property_obj)
+    response = HttpResponse(content_type='text/csv')
+    response['Content-Disposition'] = 'attachment; filename="dormer_inventory_report.csv"'
+    writer = csv.writer(response)
+    writer.writerow([
+        'product_name', 'category', 'sku', 'barcode', 'current_stock', 'minimum_stock',
+        'unit', 'purchase_price', 'selling_price', 'supplier', 'expiry_date', 'sales_count',
+        'status', 'is_active', 'is_archived', 'archived_at',
+    ])
+    for product in products:
+        writer.writerow([
+            product.name,
+            product.category,
+            product.sku,
+            product.barcode,
+            product.current_stock,
+            product.low_stock_threshold,
+            product.unit,
+            product.purchase_price,
+            product.selling_price,
+            product.supplier.name if product.supplier else '',
+            product.expiry_date or '',
+            product.total_sales or 0,
+            'archived' if product.is_archived else product.stock_status,
+            product.is_active,
+            product.is_archived,
+            product.archived_at or '',
+        ])
+    return response
+
+
+@login_required
+def guest_purchase(request):
+    property_obj = _active_property(request.user)
+    products = _convenience_products(
+        InventoryItem.objects.select_related('supplier', 'property')
+        .filter(is_archived=False, is_active=True)
+    )
+    if property_obj and not request.user.is_superuser:
+        products = products.filter(property=property_obj)
+    products = _attach_product_images(list(products))
+    recent_purchases = (
+        GuestPurchase.objects.select_related('guest', 'staff')
+        .prefetch_related('items__product')
+        .order_by('-created_at')
+    )
+    if property_obj and not request.user.is_superuser:
+        recent_purchases = recent_purchases.filter(property=property_obj)
+    recent_purchases = recent_purchases[:20]
+    categories = InventoryItem.Category.choices
+    return render(request, 'inventory/guest_purchase.html', {
+        'products': products,
+        'categories': categories,
+        'recent_purchases': recent_purchases,
+    })
+
+
+@login_required
+def pos_product_search(request):
+    property_obj = _active_property(request.user)
+    query = request.GET.get('q', '').strip()
+    category = request.GET.get('category', '').strip()
+    products = _convenience_products(
+        InventoryItem.objects.filter(is_archived=False, is_active=True)
+    )
+    if property_obj and not request.user.is_superuser:
+        products = products.filter(property=property_obj)
+    if query:
+        products = products.filter(
+            Q(name__icontains=query)
+            | Q(sku__icontains=query)
+            | Q(barcode__icontains=query)
+        )
+    if category:
+        products = products.filter(category=category)
+    data = []
+    for p in products[:60]:
+        data.append({
+            'id': p.pk,
+            'name': p.name,
+            'sku': p.sku,
+            'barcode': p.barcode,
+            'image': _product_image_url(p),
+            'price': str(p.selling_price),
+            'stock': str(p.current_stock),
+            'stock_status': p.stock_status,
+            'category': p.category,
+        })
+    return JsonResponse({'products': data})
+
+
+@login_required
+def pos_barcode_add(request):
+    property_obj = _active_property(request.user)
+    barcode = request.GET.get('barcode', '').strip()
+    if not barcode:
+        return JsonResponse({'found': False, 'error': 'Barcode required.'}, status=400)
+    products = _convenience_products(
+        InventoryItem.objects.filter(barcode=barcode, is_archived=False, is_active=True)
+    )
+    if property_obj and not request.user.is_superuser:
+        products = products.filter(property=property_obj)
+    product = products.first()
+    if not product:
+        return JsonResponse({'found': False, 'error': 'Product not found.'})
+    return JsonResponse({
+        'found': True,
+        'product': {
+            'id': product.pk,
+            'name': product.name,
+            'sku': product.sku,
+            'barcode': product.barcode,
+            'image': _product_image_url(product),
+            'price': str(product.selling_price),
+            'stock': str(product.current_stock),
+            'stock_status': product.stock_status,
+            'category': product.category,
+        },
+    })
+
+
+@login_required
+def pos_guest_search(request):
+    from guests.models import Guest
+    property_obj = _active_property(request.user)
+    query = request.GET.get('q', '').strip()
+    guests = Guest.objects.all()
+    if property_obj and not request.user.is_superuser:
+        guests = guests.filter(stays__property=property_obj).distinct()
+    if query:
+        guests = guests.filter(
+            Q(name__icontains=query) | Q(mobile_number__icontains=query)
+        )
+    data = [{'id': g.pk, 'name': g.name, 'phone': g.mobile_number} for g in guests[:15]]
+    return JsonResponse({'guests': data})
+
+
+@login_required
+def pos_api_sale(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'POST required.'}, status=405)
+    property_obj = _active_property(request.user)
+    try:
+        body = json.loads(request.body)
+    except (json.JSONDecodeError, ValueError):
+        return JsonResponse({'error': 'Invalid JSON.'}, status=400)
+    cart = body.get('cart', [])
+    if not cart:
+        return JsonResponse({'error': 'Cart is empty.'}, status=400)
+    guest_id = body.get('guest_id')
+    payment_method = body.get('payment_method', 'cash')
+    discount = Decimal(str(body.get('discount', 0)))
+    notes = body.get('notes', '')
+    guest = None
+    if guest_id:
+        from guests.models import Guest
+        guest = Guest.objects.filter(pk=guest_id).first()
+    # Validate cart items
+    lines = []
+    for item in cart:
+        product = InventoryItem.objects.filter(
+            pk=item.get('product_id'), is_archived=False, is_active=True
+        ).first()
+        if not product:
+            return JsonResponse({'error': f'Product ID {item.get("product_id")} not found.'}, status=400)
+        qty = Decimal(str(item.get('quantity', 1)))
+        if qty <= 0:
+            return JsonResponse({'error': f'Invalid quantity for {product.name}.'}, status=400)
+        if product.current_stock < qty:
+            return JsonResponse({'error': f'Only {product.current_stock} {product.unit} of {product.name} in stock.'}, status=400)
+        lines.append((product, qty))
+    subtotal = sum((p.selling_price * q for p, q in lines), Decimal('0'))
+    total = max(subtotal - discount, Decimal('0'))
+    valid_methods = dict(GuestPurchase.PaymentMethod.choices)
+    if payment_method not in valid_methods:
+        payment_method = 'cash'
+    with db_transaction.atomic():
+        payment = None
+        if payment_method != GuestPurchase.PaymentMethod.ROOM_BILL and total > 0:
+            finance_method = {
+                GuestPurchase.PaymentMethod.CASH: Payment.Method.CASH,
+                GuestPurchase.PaymentMethod.UPI: Payment.Method.UPI,
+                GuestPurchase.PaymentMethod.CARD: Payment.Method.CARD,
+            }.get(payment_method, Payment.Method.CASH)
+            payment = Payment.objects.create(
+                property=property_obj,
+                guest=guest,
+                amount=total,
+                method=finance_method,
+                status=Payment.Status.COLLECTED,
+                reference='Inventory sale',
+                notes=notes or 'Guest convenience product purchase',
+                collected_by=request.user,
+            )
+        purchase = GuestPurchase.objects.create(
+            property=property_obj,
+            guest=guest,
+            staff=request.user,
+            payment=payment,
+            bill_number=GuestPurchase.next_bill_number(),
+            subtotal=subtotal,
+            discount=discount,
+            total=total,
+            payment_method=payment_method,
+            payment_status=(
+                GuestPurchase.PaymentStatus.PENDING
+                if payment_method == GuestPurchase.PaymentMethod.ROOM_BILL
+                else GuestPurchase.PaymentStatus.COLLECTED
+            ),
+        )
+        for product, quantity in lines:
+            GuestPurchaseItem.objects.create(
+                purchase=purchase,
+                product=product,
+                quantity=quantity,
+                unit_price=product.selling_price,
+                total_price=product.selling_price * quantity,
+            )
+            InventoryTransaction.objects.create(
+                property=property_obj,
+                item=product,
+                movement_type=InventoryTransaction.MovementType.SALE,
+                quantity=quantity,
+                reason=InventoryTransaction.Reason.SOLD_TO_GUEST,
+                guest=guest,
+                payment=payment,
+                created_by=request.user,
+                notes=f'Sale bill {purchase.bill_number}',
+            )
+    log_action(request, 'inventory.guest_purchase', obj=purchase, property=property_obj)
+    return JsonResponse({
+        'success': True,
+        'bill_number': purchase.bill_number,
+        'redirect': f'/inventory/purchase/{purchase.pk}/bill/',
+    })
+
+
+@login_required
+def purchase_bill(request, pk):
+    property_obj = _active_property(request.user)
+    purchases = GuestPurchase.objects.select_related('guest', 'property', 'staff').prefetch_related('items__product')
+    if property_obj and not request.user.is_superuser:
+        purchases = purchases.filter(property=property_obj)
+    purchase = get_object_or_404(purchases, pk=pk)
+    return render(request, 'inventory/purchase_bill.html', {'purchase': purchase})
+
+
+def _read_product_import(file):
+    if file.name.lower().endswith('.csv'):
+        wrapper = TextIOWrapper(file.file, encoding='utf-8-sig')
+        return list(csv.DictReader(wrapper))
+    return _read_xlsx(file)
+
+
+def _read_xlsx(file):
+    ns = {'main': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+    with zipfile.ZipFile(file) as archive:
+        shared = []
+        if 'xl/sharedStrings.xml' in archive.namelist():
+            root = ET.fromstring(archive.read('xl/sharedStrings.xml'))
+            for item in root.findall('main:si', ns):
+                shared.append(''.join(text.text or '' for text in item.findall('.//main:t', ns)))
+        sheet = ET.fromstring(archive.read('xl/worksheets/sheet1.xml'))
+        rows = []
+        for row in sheet.findall('.//main:row', ns):
+            values = []
+            for cell in row.findall('main:c', ns):
+                value_node = cell.find('main:v', ns)
+                value = value_node.text if value_node is not None else ''
+                if cell.attrib.get('t') == 's' and value:
+                    value = shared[int(value)]
+                values.append(value)
+            rows.append(values)
+    if not rows:
+        return []
+    headers = [str(value).strip() for value in rows[0]]
+    return [dict(zip(headers, row)) for row in rows[1:] if any(str(value).strip() for value in row)]
+
+
+def _validate_import_rows(rows, property_obj):
+    required = ['product_name', 'category', 'current_stock', 'minimum_stock', 'unit', 'selling_price']
+    valid_rows = []
+    result_rows = []
+    seen_skus = set()
+    seen_barcodes = set()
+    create_count = 0
+    update_count = 0
+    for index, row in enumerate(rows, start=2):
+        normalized = {key: str(value).strip() for key, value in row.items()}
+        errors = []
+        for field in required:
+            if not normalized.get(field):
+                errors.append(f'{field} missing')
+        category = normalized.get('category', '')
+        if category not in dict(InventoryItem.Category.choices):
+            errors.append('category invalid')
+        for field in ['current_stock', 'minimum_stock', 'purchase_price', 'selling_price']:
+            if normalized.get(field):
+                try:
+                    Decimal(normalized[field])
+                except InvalidOperation:
+                    errors.append(f'{field} invalid')
+        sku = normalized.get('sku', '')
+        barcode = normalized.get('barcode', '')
+        if sku and sku in seen_skus:
+            errors.append('SKU repeated in file')
+        if barcode and barcode in seen_barcodes:
+            errors.append('barcode repeated in file')
+        if sku:
+            seen_skus.add(sku)
+        if barcode:
+            seen_barcodes.add(barcode)
+        target, match_label = _find_import_product(property_obj, normalized)
+        normalized['row_number'] = index
+        normalized['errors'] = errors
+        normalized['error_text'] = ', '.join(errors)
+        normalized['action'] = f'Update ({match_label})' if target else 'Create'
+        normalized['target_id'] = target.pk if target else ''
+        result_rows.append(normalized)
+        if not errors:
+            valid_rows.append(normalized)
+            if target:
+                update_count += 1
+            else:
+                create_count += 1
+    return {
+        'rows': result_rows,
+        'valid_rows': valid_rows,
+        'valid_count': len(valid_rows),
+        'error_count': len(result_rows) - len(valid_rows),
+        'create_count': create_count,
+        'update_count': update_count,
+        'stock_update_count': 0,
+    }
+
+
+def _find_import_product(property_obj, row):
+    products = InventoryItem.objects.filter(property=property_obj)
+    sku = row.get('sku', '')
+    barcode = row.get('barcode', '')
+    name = row.get('product_name', '')
+    category = row.get('category', '')
+    if sku:
+        product = products.filter(sku=sku).first()
+        if product:
+            return product, 'SKU'
+    if barcode:
+        product = products.filter(barcode=barcode).first()
+        if product:
+            return product, 'barcode'
+    if name and category:
+        product = products.filter(name__iexact=name, category=category).first()
+        if product:
+            return product, 'name/category'
+    if name:
+        matches = products.filter(name__iexact=name)
+        if matches.count() == 1:
+            return matches.first(), 'name'
+    return None, ''
+
+
+def _parse_import_date(value):
+    if not value:
+        return None
+    for fmt in ['%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y']:
+        try:
+            return datetime.strptime(value, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _create_import_rows(rows, property_obj):
+    created = 0
+    updated = 0
+    skipped = 0
+    for row in rows:
+        supplier = None
+        if row.get('supplier'):
+            supplier, _ = Supplier.objects.get_or_create(property=property_obj, name=row['supplier'])
+        expiry = _parse_import_date(row.get('expiry_date', ''))
+        product, _ = _find_import_product(property_obj, row)
+        values = {
+            'name': row['product_name'],
+            'category': row['category'],
+            'sku': row.get('sku', ''),
+            'barcode': row.get('barcode', ''),
+            'current_stock': Decimal(row.get('current_stock') or 0),
+            'low_stock_threshold': Decimal(row.get('minimum_stock') or 0),
+            'unit': row.get('unit') or 'pcs',
+            'purchase_price': Decimal(row.get('purchase_price') or 0),
+            'selling_price': Decimal(row.get('selling_price') or 0),
+            'unit_price': Decimal(row.get('selling_price') or 0),
+            'supplier': supplier,
+            'expiry_date': expiry,
+            'notes': row.get('notes', ''),
+            'is_active': True,
+            'is_archived': False,
+            'archived_at': None,
+        }
+        if product:
+            if not values['sku']:
+                values['sku'] = product.sku
+            if not values['barcode']:
+                values['barcode'] = product.barcode
+            for field, value in values.items():
+                setattr(product, field, value)
+            product.save()
+            updated += 1
+        else:
+            InventoryItem.objects.create(property=property_obj, **values)
+            created += 1
+    return {'created': created, 'updated': updated, 'skipped': skipped, 'errors': 0}
+
+
+def _validate_stock_update_rows(rows, property_obj):
+    required = ['quantity', 'movement_type']
+    valid_rows = []
+    result_rows = []
+    movement_types = {
+        InventoryTransaction.MovementType.STOCK_IN,
+        InventoryTransaction.MovementType.STOCK_OUT,
+        InventoryTransaction.MovementType.ADJUSTMENT,
+    }
+    stock_update_count = 0
+    for index, row in enumerate(rows, start=2):
+        normalized = {key: str(value).strip() for key, value in row.items()}
+        errors = []
+        for field in required:
+            if not normalized.get(field):
+                errors.append(f'{field} missing')
+        if not any([normalized.get('sku'), normalized.get('barcode'), normalized.get('product_name')]):
+            errors.append('sku, barcode, or product_name required')
+        product, match_label = _find_import_product(property_obj, {
+            'sku': normalized.get('sku', ''),
+            'barcode': normalized.get('barcode', ''),
+            'product_name': normalized.get('product_name', ''),
+            'category': normalized.get('category', ''),
+        })
+        if not product:
+            errors.append('product not found')
+        try:
+            quantity = Decimal(normalized.get('quantity') or '0')
+            if quantity <= 0:
+                errors.append('quantity must be greater than zero')
+            if product and normalized.get('movement_type') in [InventoryTransaction.MovementType.STOCK_OUT] and product.current_stock < quantity:
+                errors.append('stock_out exceeds current stock')
+        except InvalidOperation:
+            errors.append('quantity invalid')
+        if normalized.get('movement_type') not in movement_types:
+            errors.append('movement_type invalid')
+        normalized['row_number'] = index
+        normalized['errors'] = errors
+        normalized['error_text'] = ', '.join(errors)
+        normalized['action'] = f'Move stock ({match_label})' if product else 'Skipped'
+        normalized['target_id'] = product.pk if product else ''
+        result_rows.append(normalized)
+        if not errors:
+            valid_rows.append(normalized)
+            stock_update_count += 1
+    return {
+        'rows': result_rows,
+        'valid_rows': valid_rows,
+        'valid_count': len(valid_rows),
+        'error_count': len(result_rows) - len(valid_rows),
+        'create_count': 0,
+        'update_count': 0,
+        'stock_update_count': stock_update_count,
+    }
+
+
+def _apply_stock_update_rows(rows, property_obj, staff):
+    updated = 0
+    skipped = 0
+    valid_reasons = dict(InventoryTransaction.Reason.choices)
+    with db_transaction.atomic():
+        for row in rows:
+            product = InventoryItem.objects.filter(pk=row.get('target_id'), property=property_obj).first()
+            if not product:
+                skipped += 1
+                continue
+            reason = row.get('reason', '')
+            InventoryTransaction.objects.create(
+                property=property_obj,
+                item=product,
+                movement_type=row['movement_type'],
+                quantity=Decimal(row['quantity']),
+                reason=reason if reason in valid_reasons else '',
+                notes=row.get('notes') or (f'Reason: {reason}' if reason else 'Bulk stock update'),
+                created_by=staff,
+            )
+            updated += 1
+    return {'created': 0, 'updated': updated, 'skipped': skipped, 'errors': 0}
+
+
+def _create_guest_purchase(form, property_obj, staff):
+    lines = list(form.line_items())
+    subtotal = sum((product.selling_price * quantity for product, quantity in lines), Decimal('0'))
+    discount = form.cleaned_data.get('discount') or Decimal('0')
+    total = max(subtotal - discount, Decimal('0'))
+    payment_method = form.cleaned_data['payment_method']
+    with db_transaction.atomic():
+        payment = None
+        if payment_method != GuestPurchase.PaymentMethod.ROOM_BILL and total > 0:
+            finance_method = {
+                GuestPurchase.PaymentMethod.CASH: Payment.Method.CASH,
+                GuestPurchase.PaymentMethod.UPI: Payment.Method.UPI,
+                GuestPurchase.PaymentMethod.CARD: Payment.Method.CARD,
+            }.get(payment_method, Payment.Method.CASH)
+            payment = Payment.objects.create(
+                property=property_obj,
+                guest=form.cleaned_data.get('guest'),
+                amount=total,
+                method=finance_method,
+                status=Payment.Status.COLLECTED,
+                reference='Inventory sale',
+                notes='Guest convenience product purchase',
+                collected_by=staff,
+            )
+        purchase = GuestPurchase.objects.create(
+            property=property_obj,
+            guest=form.cleaned_data.get('guest'),
+            staff=staff,
+            payment=payment,
+            bill_number=GuestPurchase.next_bill_number(),
+            subtotal=subtotal,
+            discount=discount,
+            total=total,
+            payment_method=payment_method,
+            payment_status=GuestPurchase.PaymentStatus.PENDING if payment_method == GuestPurchase.PaymentMethod.ROOM_BILL else GuestPurchase.PaymentStatus.COLLECTED,
+        )
+        for product, quantity in lines:
+            GuestPurchaseItem.objects.create(
+                purchase=purchase,
+                product=product,
+                quantity=quantity,
+                unit_price=product.selling_price,
+                total_price=product.selling_price * quantity,
+            )
+            InventoryTransaction.objects.create(
+                property=property_obj,
+                item=product,
+                movement_type=InventoryTransaction.MovementType.SALE,
+                quantity=quantity,
+                reason=InventoryTransaction.Reason.SOLD_TO_GUEST,
+                guest=purchase.guest,
+                payment=payment,
+                created_by=staff,
+                notes=f'Sale bill {purchase.bill_number}',
+            )
+    return purchase

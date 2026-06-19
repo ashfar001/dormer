@@ -1,0 +1,114 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Verify {{ session.guest.name }} - The Dormer Community{% endblock %}
+{% block content %}
+<section class="verify-hero">
+  <div class="guest-identity">
+    <span class="avatar large">{{ session.guest.name|first|default:"G" }}</span>
+    <div>
+      <p class="section-kicker">Guest verification</p>
+      <h1>{{ session.guest.name }}</h1>
+      <p>{{ session.mobile_number }} / {{ session.guest.nationality }} / {{ session.guest.get_gender_display }}</p>
+    </div>
+  </div>
+  <div class="verify-actions">
+    <span class="risk-meter risk-{{ risk_label|lower }}">{{ risk_label }} risk / {{ risk_score }}</span>
+    <button class="button primary compact" type="button" data-open-modal="assignBedModal"><i data-lucide="bed-double"></i> Approve & assign bed</button>
+  </div>
+</section>
+
+<section class="verification-workspace workflow-columns">
+  <section class="premium-card workflow-column guest-column">
+    <div class="column-step"><span>1</span><div><h2>Guest Information</h2><p>Confirm QR submission details.</p></div></div>
+    <dl class="detail-list">
+      <dt>Name</dt><dd>{{ session.guest.name }}</dd>
+      <dt>Mobile</dt><dd>{{ session.mobile_number }}</dd>
+      <dt>Address</dt><dd>{{ session.guest.address }}</dd>
+      <dt>Nationality</dt><dd>{{ session.guest.nationality }}</dd>
+      <dt>Stay</dt><dd>{{ stay.check_in_date }} to {{ stay.checkout_date }}</dd>
+      <dt>Booking</dt><dd>{{ session.booking|default:"Walk-in / no linked reservation" }}</dd>
+      <dt>Preference</dt><dd>{{ session.room_preference|default:"Any available bed" }}</dd>
+      <dt>Guests</dt><dd>{{ stay.guest_count }}</dd>
+      <dt>Purpose</dt><dd>{{ stay.purpose_of_visit }}</dd>
+      <dt>Payment</dt><dd>{{ stay.get_payment_status_display }}</dd>
+    </dl>
+  </section>
+
+  <section class="premium-card workflow-column identity-column">
+    <div class="column-step"><span>2</span><div><h2>Identity Verification</h2><p>Match ID document, duplicate history, and risk flags.</p></div></div>
+    <div class="id-preview-panel">
+      {% for document in documents %}
+        <div class="document-preview">
+          <iframe src="{% url 'secure:document' document.pk %}" title="{{ document.original_filename }}"></iframe>
+          <a class="document-link" href="{% url 'secure:document' document.pk %}" target="_blank"><i data-lucide="file-search"></i>{{ document.original_filename }}</a>
+        </div>
+      {% empty %}
+        <p class="empty">No ID document uploaded.</p>
+      {% endfor %}
+    </div>
+    <div class="identity-details">
+      <h3>ID Details</h3>
+      <dl class="detail-list">
+        <dt>ID</dt><dd>{{ session.guest.id_type }} / {{ session.guest.id_number }}</dd>
+        <dt>Status</dt><dd>{{ session.verification_status }}</dd>
+      </dl>
+    </div>
+    <div class="verification-alerts">
+      <h3>Previous Stay History</h3>
+      {% if duplicate_guests %}
+        <p class="warning">Possible returning guest found by mobile or ID number.</p>
+        {% for guest in duplicate_guests %}
+          <article class="alert-row warning"><strong>{{ guest.name }}</strong><span>{{ guest.mobile_number }} / {{ guest.id_number }}</span></article>
+        {% endfor %}
+      {% else %}
+        <p class="empty">No duplicate mobile or ID match.</p>
+      {% endif %}
+      <h3>Risk Flags</h3>
+      {% for flag in active_flags %}
+        <article class="alert-row danger"><strong>{{ flag.get_flag_type_display }}</strong><span>{{ flag.notes }}</span></article>
+      {% empty %}
+        <p class="empty">No active guest flags.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <aside class="premium-card workflow-column actions-column">
+    <div class="column-step"><span>3</span><div><h2>Reception Actions</h2><p>Capture photo, add notes, approve, or reject.</p></div></div>
+    <div class="camera-panel">
+      <video id="camera" autoplay playsinline muted></video>
+      <canvas id="snapshot" hidden></canvas>
+      <button class="button primary" id="capturePhoto" data-url="{% url 'reception:capture_live_photo' session.pk %}" data-csrf="{{ csrf_token }}" type="button"><i data-lucide="camera"></i> Capture live photo</button>
+      <div id="captureStatus" class="capture-status"></div>
+      {% for photo in live_photos %}
+        <a class="document-link" href="{% url 'secure:live_photo' photo.pk %}" target="_blank"><i data-lucide="image"></i>Captured {{ photo.captured_at|date:"d M" }} {{ photo.captured_at|time:"H:i" }}</a>
+      {% empty %}
+        <p class="warning">Live photo pending before approval.</p>
+      {% endfor %}
+    </div>
+    <div class="action-stack">
+      <button class="button primary" type="button" data-open-modal="assignBedModal"><i data-lucide="check-circle-2"></i> Approve & assign bed</button>
+      <form method="post" action="{% url 'reception:reject' session.pk %}" class="form-card rejection-form">
+        {% csrf_token %}
+        {{ reject_form.as_p }}
+        <button class="button danger-button" type="submit"><i data-lucide="x-circle"></i> Reject check-in</button>
+      </form>
+    </div>
+  </aside>
+</section>
+
+<dialog class="modal" id="assignBedModal">
+  <form method="post" action="{% url 'reception:approve' session.pk %}" class="modal-card">
+    {% csrf_token %}
+    <div class="card-head">
+      <div><h2>Assign Room / Bed</h2><span>Approval locks the bed transactionally</span></div>
+      <button class="icon-button" value="cancel" formmethod="dialog" type="submit"><i data-lucide="x"></i></button>
+    </div>
+    {{ approval_form.as_p }}
+    <div class="modal-actions">
+      <button class="button ghost" value="cancel" formmethod="dialog" type="submit">Cancel</button>
+      <button class="button primary" type="submit"><i data-lucide="check-circle-2"></i> Approve check-in</button>
+    </div>
+  </form>
+</dialog>
+<script src="{% static 'core/js/webcam.js' %}"></script>
+{% endblock %}

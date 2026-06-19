@@ -1,0 +1,56 @@
+{% extends "core/base.html" %}
+{% block title %}Maintenance - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Property Operations</p>
+    <h1>Maintenance</h1>
+    <p>Blocked beds, room issues, staff notes, and open maintenance work that affects check-ins.</p>
+  </div>
+  <button class="button primary compact" type="button"><i data-lucide="wrench"></i> Create ticket</button>
+</section>
+
+<section class="kpi-grid">
+  <article class="kpi-card urgent"><small>Open Work</small><strong>{{ open_count }}</strong><span>beds and notes</span></article>
+  <article class="kpi-card"><small>Blocked Beds</small><strong>{{ maintenance_beds|length }}</strong><span>maintenance status</span></article>
+  <article class="kpi-card"><small>Logged Notes</small><strong>{{ maintenance_notes|length }}</strong><span>recent issues</span></article>
+</section>
+
+<section class="ops-grid">
+  <article class="panel">
+    <div class="panel-head"><div><h2>Maintenance Beds</h2><p>Rooms unavailable until resolved.</p></div></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table rooms-ledger">
+        <thead><tr><th>Room</th><th>Bed</th><th>Property</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>
+        {% for bed in maintenance_beds %}
+          <tr>
+            <td><strong>{{ bed.room.name }}</strong></td>
+            <td>{{ bed.label }}</td>
+            <td>{{ bed.room.property.name }}</td>
+            <td><b class="status-badge danger-status">High</b></td>
+            <td><b class="status-badge warn">{{ bed.get_status_display }}</b></td>
+            <td><a class="review-button" href="{% url 'properties:rooms_beds' %}">Open room</a></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6"><p class="empty">No beds are blocked for maintenance.</p></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+
+  <aside class="ops-right">
+    <article class="panel">
+      <div class="panel-head"><div><h2>Issue Notes</h2><p>Recent maintenance notes from stays.</p></div></div>
+      <div class="activity-feed">
+        {% for note in maintenance_notes %}
+          <article><span class="feed-icon"><i data-lucide="wrench"></i></span><div><strong>{{ note.stay.bed.room.name|default:"Room issue" }}</strong><p>{{ note.body|truncatechars:72 }}</p></div><time>{{ note.created_at|time:"H:i" }}</time></article>
+        {% empty %}
+          <p class="empty">No maintenance notes yet.</p>
+        {% endfor %}
+      </div>
+    </article>
+  </aside>
+</section>
+{% endblock %}

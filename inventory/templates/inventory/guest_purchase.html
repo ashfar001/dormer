@@ -1,0 +1,616 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Guest Purchase - Dormer PMS{% endblock %}
+{% block content %}
+<section class="inventory-center convenience-inventory">
+  <header class="inventory-header">
+    <div>
+      <p class="section-kicker">Convenience Sale</p>
+      <h1>Guest Purchase</h1>
+      <p>Scan barcode or search products to add them to the cart and generate bills.</p>
+    </div>
+    <a class="button ghost compact" href="{% url 'inventory:dashboard' %}"><i data-lucide="chevron-left"></i> Back to Inventory</a>
+  </header>
+
+  <div class="pos-layout">
+    <!-- ════ MAIN AREA ════ -->
+    <div class="pos-main">
+
+      <!-- ─── Top bar ─── -->
+      <div class="pos-top-bar">
+        <!-- Barcode scanner -->
+        <div class="pos-barcode-card">
+          <h3>Scan Barcode</h3>
+          <div class="pos-barcode-body">
+            <div class="pos-barcode-icon"><i data-lucide="scan-barcode"></i></div>
+            <div>
+              <p>Scan barcode to add product</p>
+              <input type="text" id="posBarcodeInput" class="pos-barcode-input" placeholder="Focus here and scan barcode" autocomplete="off">
+            </div>
+          </div>
+          <span class="pos-barcode-hint">Scanner will add product automatically</span>
+        </div>
+
+        <!-- Product search -->
+        <div class="pos-search-card">
+          <h3>Or Search Product</h3>
+          <div class="pos-search-wrap">
+            <i data-lucide="search"></i>
+            <input type="text" id="posSearchInput" class="pos-search-input" placeholder="Search by product name, barcode, SKU…" autocomplete="off">
+          </div>
+          <div class="pos-category-pills" id="posCategoryPills">
+            <button class="pos-pill active" data-category="">All</button>
+            {% for value, label in categories %}
+              <button class="pos-pill" data-category="{{ value }}">{{ label }}</button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <!-- Quick actions -->
+        <div class="pos-quick-card">
+          <h3>Quick Actions</h3>
+          <div class="pos-quick-grid">
+            <a class="pos-quick-btn" href="{% url 'inventory:add_item' %}"><i data-lucide="plus-circle"></i>Add Product</a>
+            <a class="pos-quick-btn" href="{% url 'inventory:add_transaction' %}?type=stock_in"><i data-lucide="arrow-down-to-line"></i>Stock In</a>
+            <a class="pos-quick-btn" href="{% url 'inventory:add_transaction' %}?type=stock_out"><i data-lucide="arrow-up-from-line"></i>Stock Out</a>
+            <a class="pos-quick-btn" href="{% url 'inventory:import_products' %}"><i data-lucide="file-spreadsheet"></i>Import Excel</a>
+            <a class="pos-quick-btn" href="{% url 'inventory:export_report' %}"><i data-lucide="download"></i>Export Report</a>
+            <a class="pos-quick-btn" href="{% url 'inventory:generate_missing_barcodes' %}"><i data-lucide="barcode"></i>Generate Barcode</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- ─── Product catalog ─── -->
+      <section class="pos-products-section">
+        <div class="pos-products-header">
+          <h2>Products</h2>
+        </div>
+        <div class="pos-product-grid" id="posProductGrid">
+          {% for item in products %}
+          <div class="pos-product-card {% if item.stock_status == 'out' %}out-of-stock{% endif %}"
+               data-id="{{ item.pk }}"
+               data-name="{{ item.name }}"
+               data-sku="{{ item.sku }}"
+               data-barcode="{{ item.barcode }}"
+               data-price="{{ item.selling_price }}"
+               data-stock="{{ item.current_stock }}"
+               data-status="{{ item.stock_status }}"
+               data-category="{{ item.category }}"
+               data-image="{{ item.pos_image_url }}">
+            <div class="pos-product-img">
+              <img src="{{ item.pos_image_url }}" alt="{{ item.name }}" loading="lazy" onerror="this.onerror=null;this.src='{% static "resources/products/generic.png" %}';">
+            </div>
+            <p class="pos-product-name" title="{{ item.name }}">{{ item.name }}</p>
+            <p class="pos-product-sku">SKU: {{ item.sku|default:"—" }}</p>
+            <span class="pos-product-stock {{ item.stock_status }}">
+              {% if item.stock_status == 'out' %}Out of Stock
+              {% elif item.stock_status == 'low' %}Low: {{ item.current_stock }} {{ item.unit }}
+              {% else %}In Stock: {{ item.current_stock }} {{ item.unit }}
+              {% endif %}
+            </span>
+            <div class="pos-product-footer">
+              <span class="pos-product-price">₹{{ item.selling_price }}</span>
+              {% if item.stock_status != 'out' %}
+                <button class="pos-add-btn" type="button" data-pos-add>
+                  <i data-lucide="plus"></i> Add
+                </button>
+              {% else %}
+                <span style="color:#b91c1c;font-size:11px;font-weight:800;">Unavailable</span>
+              {% endif %}
+            </div>
+          </div>
+          {% empty %}
+            <div style="grid-column:1/-1;text-align:center;padding:32px;color:#6b7280;font-weight:750;">
+              No products found. <a href="{% url 'inventory:add_item' %}" style="color:#0b0f8a;font-weight:900;">Add your first product</a>
+            </div>
+          {% endfor %}
+        </div>
+        <div class="pos-pagination" id="posPagination"></div>
+      </section>
+
+      <!-- ─── Recent transactions ─── -->
+      <section class="pos-transactions-section">
+        <div class="pos-transactions-head">
+          <h2>Recent Transactions</h2>
+          <a href="{% url 'inventory:dashboard' %}">View All Transactions</a>
+        </div>
+        <div class="pos-txn-table">
+          <div class="pos-txn-header">
+            <span>Bill No.</span>
+            <span>Guest</span>
+            <span>Items</span>
+            <span>Total</span>
+            <span>Payment</span>
+            <span>Time</span>
+            <span>Actions</span>
+          </div>
+          {% for purchase in recent_purchases %}
+          <div class="pos-txn-row">
+            <span><b>{{ purchase.bill_number }}</b></span>
+            <span>{{ purchase.guest.name|default:"Walk-in" }}</span>
+            <span>{{ purchase.items.count }} items</span>
+            <span>₹{{ purchase.total }}</span>
+            <span>{{ purchase.get_payment_method_display }}</span>
+            <span>{{ purchase.created_at|date:"d M Y, h:i A" }}</span>
+            <span><a href="{% url 'inventory:purchase_bill' pk=purchase.pk %}" title="View bill"><i data-lucide="eye"></i></a></span>
+          </div>
+          {% empty %}
+          <div style="padding:20px 16px;text-align:center;color:#6b7280;font-size:13px;font-weight:750;">No transactions yet</div>
+          {% endfor %}
+        </div>
+      </section>
+
+    </div>
+
+    <!-- ════ CART SIDEBAR ════ -->
+    <aside class="pos-cart" id="posCart">
+      <div class="pos-cart-head">
+        <h3>Cart (<span id="posCartCount">0</span> Items)</h3>
+        <button class="pos-cart-clear" type="button" data-pos-clear>Clear Cart</button>
+      </div>
+
+      <div class="pos-cart-items" id="posCartItems">
+        <p class="pos-cart-empty" id="posCartEmpty">Your cart is empty</p>
+      </div>
+
+      <!-- Guest linking -->
+      <div class="pos-guest-section">
+        <label>Select Guest (Optional)</label>
+        <div id="posGuestSelected" style="display:none;"></div>
+        <div class="pos-guest-wrap" id="posGuestWrap">
+          <input type="text" id="posGuestInput" class="pos-guest-input" placeholder="Search guest by name or phone" autocomplete="off">
+          <i data-lucide="user"></i>
+          <div class="pos-guest-results" id="posGuestResults" style="display:none;"></div>
+        </div>
+      </div>
+
+      <!-- Billing -->
+      <div class="pos-billing">
+        <div class="pos-billing-row">
+          <span>Subtotal</span>
+          <span id="posSubtotal">₹0.00</span>
+        </div>
+        <div class="pos-billing-row">
+          <span>Discount %</span>
+          <span style="display:flex;align-items:center;gap:6px;">
+            <input type="number" id="posDiscount" class="pos-discount-input" value="0" min="0" max="100" step="1">
+            <span id="posDiscountAmt">₹0.00</span>
+          </span>
+        </div>
+        <div class="pos-billing-row total">
+          <span>Total Amount</span>
+          <span id="posTotal">₹0.00</span>
+        </div>
+      </div>
+
+      <!-- Payment method -->
+      <div class="pos-payment-section">
+        <label>Payment Method</label>
+        <div class="pos-payment-grid">
+          <button class="pos-pay-btn active" data-method="cash" type="button"><i data-lucide="banknote"></i> Cash</button>
+          <button class="pos-pay-btn" data-method="upi" type="button"><i data-lucide="smartphone"></i> UPI</button>
+          <button class="pos-pay-btn" data-method="card" type="button"><i data-lucide="credit-card"></i> Card</button>
+        </div>
+        <div class="pos-room-bill">
+          <button class="pos-pay-btn" data-method="room_bill" type="button" style="width:100%;"><i data-lucide="bed-double"></i> Room Bill</button>
+        </div>
+      </div>
+
+      <!-- Notes -->
+      <div class="pos-notes">
+        <label>Notes (Optional)</label>
+        <textarea id="posNotes" placeholder="Add notes here…" rows="2"></textarea>
+      </div>
+
+      <!-- Confirm -->
+      <button class="pos-confirm-btn" id="posConfirmBtn" type="button" disabled>
+        <i data-lucide="check-circle-2"></i>
+        Confirm Sale &amp; Generate Bill
+      </button>
+    </aside>
+  </div>
+</section>
+
+<!-- Toast -->
+<div class="pos-toast" id="posToast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  const CSRF = '{{ csrf_token }}';
+  const API = {
+    search: '{% url "inventory:pos_product_search" %}',
+    barcode: '{% url "inventory:pos_barcode_add" %}',
+    guests: '{% url "inventory:pos_guest_search" %}',
+    sale: '{% url "inventory:pos_api_sale" %}',
+  };
+  const FALLBACK_IMAGE = '{% static "resources/products/generic.png" %}';
+
+  /* ── State ── */
+  const state = {
+    cart: [],          // [{id, name, sku, price, stock, image, qty}]
+    guestId: null,
+    guestName: '',
+    paymentMethod: 'cash',
+    currentCategory: '',
+    searchQuery: '',
+    page: 1,
+    perPage: 10,
+  };
+
+  /* ── DOM refs ── */
+  const $grid = document.getElementById('posProductGrid');
+  const $cartItems = document.getElementById('posCartItems');
+  const $cartCount = document.getElementById('posCartCount');
+  const $cartEmpty = document.getElementById('posCartEmpty');
+  const $subtotal = document.getElementById('posSubtotal');
+  const $discount = document.getElementById('posDiscount');
+  const $discountAmt = document.getElementById('posDiscountAmt');
+  const $total = document.getElementById('posTotal');
+  const $confirm = document.getElementById('posConfirmBtn');
+  const $barcodeInput = document.getElementById('posBarcodeInput');
+  const $searchInput = document.getElementById('posSearchInput');
+  const $guestInput = document.getElementById('posGuestInput');
+  const $guestResults = document.getElementById('posGuestResults');
+  const $guestWrap = document.getElementById('posGuestWrap');
+  const $guestSelected = document.getElementById('posGuestSelected');
+  const $pagination = document.getElementById('posPagination');
+  const $toast = document.getElementById('posToast');
+  const allCards = Array.from($grid.querySelectorAll('.pos-product-card'));
+
+  /* ── Toast ── */
+  function toast(msg, isError) {
+    $toast.textContent = msg;
+    $toast.classList.toggle('error', !!isError);
+    $toast.classList.add('show');
+    setTimeout(function () { $toast.classList.remove('show'); }, 2800);
+  }
+
+  /* ── Pagination ── */
+  function paginate() {
+    const visible = allCards.filter(function (c) { return c.style.display !== 'none'; });
+    const total = visible.length;
+    const pages = Math.ceil(total / state.perPage) || 1;
+    if (state.page > pages) state.page = pages;
+    visible.forEach(function (c, i) {
+      c.style.visibility = (i >= (state.page - 1) * state.perPage && i < state.page * state.perPage) ? '' : 'hidden';
+      c.style.position = (i >= (state.page - 1) * state.perPage && i < state.page * state.perPage) ? '' : 'absolute';
+      c.style.width = (i >= (state.page - 1) * state.perPage && i < state.page * state.perPage) ? '' : '0';
+      c.style.height = (i >= (state.page - 1) * state.perPage && i < state.page * state.perPage) ? '' : '0';
+      c.style.overflow = (i >= (state.page - 1) * state.perPage && i < state.page * state.perPage) ? '' : 'hidden';
+    });
+    // Build pagination
+    let html = '';
+    if (pages > 1) {
+      html += '<button class="pos-page-btn" data-pos-page="' + (state.page - 1) + '"' + (state.page <= 1 ? ' disabled' : '') + '><i data-lucide="chevron-left"></i></button>';
+      for (let i = 1; i <= pages; i++) {
+        html += '<button class="pos-page-btn' + (i === state.page ? ' active' : '') + '" data-pos-page="' + i + '">' + i + '</button>';
+      }
+      html += '<button class="pos-page-btn" data-pos-page="' + (state.page + 1) + '"' + (state.page >= pages ? ' disabled' : '') + '><i data-lucide="chevron-right"></i></button>';
+    }
+    $pagination.innerHTML = html;
+    if (window.lucide) window.lucide.createIcons();
+  }
+
+  /* ── Filter products (client-side) ── */
+  function filterProducts() {
+    const q = state.searchQuery.toLowerCase();
+    const cat = state.currentCategory;
+    allCards.forEach(function (card) {
+      const name = (card.dataset.name || '').toLowerCase();
+      const sku = (card.dataset.sku || '').toLowerCase();
+      const barcode = (card.dataset.barcode || '').toLowerCase();
+      const category = card.dataset.category || '';
+      const matchSearch = !q || name.includes(q) || sku.includes(q) || barcode.includes(q);
+      const matchCat = !cat || category === cat;
+      card.style.display = (matchSearch && matchCat) ? '' : 'none';
+    });
+    state.page = 1;
+    paginate();
+  }
+
+  /* ── Cart rendering ── */
+  function renderCart() {
+    if (state.cart.length === 0) {
+      $cartItems.innerHTML = '<p class="pos-cart-empty">Your cart is empty</p>';
+      $cartCount.textContent = '0';
+      $confirm.disabled = true;
+    } else {
+      $cartCount.textContent = state.cart.length;
+      $confirm.disabled = false;
+      let html = '';
+      state.cart.forEach(function (item, idx) {
+        const lineTotal = (parseFloat(item.price) * item.qty).toFixed(2);
+        html += '<div class="pos-cart-item">';
+        html += '<div class="pos-cart-item-img">';
+        html += '<img src="' + (item.image || FALLBACK_IMAGE) + '" alt="">';
+        html += '</div>';
+        html += '<div class="pos-cart-item-info"><h4>' + item.name + '</h4><span>₹' + parseFloat(item.price).toFixed(2) + '</span></div>';
+        html += '<div class="pos-cart-item-controls">';
+        html += '<button class="pos-qty-btn" type="button" data-pos-qty="' + idx + '" data-delta="-1">−</button>';
+        html += '<span class="pos-cart-qty">' + item.qty + '</span>';
+        html += '<button class="pos-qty-btn" type="button" data-pos-qty="' + idx + '" data-delta="1">+</button>';
+        html += '<span class="pos-cart-line-total">₹' + lineTotal + '</span>';
+        html += '<button class="pos-cart-remove" type="button" data-pos-remove="' + idx + '"><i data-lucide="trash-2"></i></button>';
+        html += '</div></div>';
+      });
+      $cartItems.innerHTML = html;
+    }
+    updateTotals();
+    if (window.lucide) window.lucide.createIcons();
+  }
+
+  function updateTotals() {
+    const subtotal = state.cart.reduce(function (s, i) { return s + parseFloat(i.price) * i.qty; }, 0);
+    const discountPct = parseFloat($discount.value) || 0;
+    const discountAmt = subtotal * discountPct / 100;
+    const total = Math.max(subtotal - discountAmt, 0);
+    $subtotal.textContent = '₹' + subtotal.toFixed(2);
+    $discountAmt.textContent = '₹' + discountAmt.toFixed(2);
+    $total.textContent = '₹' + total.toFixed(2);
+  }
+
+  /* ── Cart actions ── */
+  function addToCart(cardEl) {
+    const id = parseInt(cardEl.dataset.id);
+    const stock = parseFloat(cardEl.dataset.stock);
+    const existing = state.cart.find(function (i) { return i.id === id; });
+    if (existing) {
+      if (existing.qty >= stock) {
+        toast('Cannot add more — only ' + stock + ' in stock', true);
+        return;
+      }
+      existing.qty++;
+    } else {
+      if (stock <= 0) { toast('Product is out of stock', true); return; }
+      state.cart.push({
+        id: id,
+        name: cardEl.dataset.name,
+        sku: cardEl.dataset.sku,
+        price: cardEl.dataset.price,
+        stock: stock,
+        image: cardEl.dataset.image,
+        qty: 1,
+      });
+    }
+    renderCart();
+    toast(cardEl.dataset.name + ' added to cart');
+  }
+
+  function addProductToCart(product) {
+    const existing = state.cart.find(function (i) { return i.id === product.id; });
+    const stock = parseFloat(product.stock);
+    if (existing) {
+      if (existing.qty >= stock) { toast('Max stock reached', true); return; }
+      existing.qty++;
+    } else {
+      if (stock <= 0) { toast('Out of stock', true); return; }
+      state.cart.push({
+        id: product.id,
+        name: product.name,
+        sku: product.sku,
+        price: product.price,
+        stock: stock,
+        image: product.image,
+        qty: 1,
+      });
+    }
+    renderCart();
+    toast(product.name + ' added to cart');
+  }
+
+  function changeQty(idx, delta) {
+    const item = state.cart[idx];
+    if (!item) return;
+    const newQty = item.qty + delta;
+    if (newQty <= 0) { state.cart.splice(idx, 1); }
+    else if (newQty > item.stock) { toast('Only ' + item.stock + ' in stock', true); return; }
+    else { item.qty = newQty; }
+    renderCart();
+  }
+
+  function removeFromCart(idx) {
+    state.cart.splice(idx, 1);
+    renderCart();
+  }
+
+  function clearCart() {
+    state.cart = [];
+    renderCart();
+  }
+
+  $grid.addEventListener('click', function (e) {
+    const addBtn = e.target.closest('[data-pos-add]');
+    if (!addBtn) return;
+    addToCart(addBtn.closest('.pos-product-card'));
+  });
+
+  $cartItems.addEventListener('click', function (e) {
+    const qtyBtn = e.target.closest('[data-pos-qty]');
+    if (qtyBtn) {
+      changeQty(parseInt(qtyBtn.dataset.posQty), parseInt(qtyBtn.dataset.delta));
+      return;
+    }
+    const removeBtn = e.target.closest('[data-pos-remove]');
+    if (removeBtn) {
+      removeFromCart(parseInt(removeBtn.dataset.posRemove));
+    }
+  });
+
+  document.querySelector('[data-pos-clear]')?.addEventListener('click', clearCart);
+
+  $pagination.addEventListener('click', function (e) {
+    const pageBtn = e.target.closest('[data-pos-page]');
+    if (!pageBtn || pageBtn.disabled) return;
+    state.page = parseInt(pageBtn.dataset.posPage);
+    paginate();
+  });
+
+  $guestSelected.addEventListener('click', function (e) {
+    if (!e.target.closest('[data-pos-clear-guest]')) return;
+    clearGuest();
+  });
+
+  /* ── Barcode scanner ── */
+  $barcodeInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const val = this.value.trim();
+      if (!val) return;
+      fetch(API.barcode + '?barcode=' + encodeURIComponent(val))
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (data.found) {
+            addProductToCart(data.product);
+          } else {
+            toast(data.error || 'Product not found', true);
+          }
+          $barcodeInput.value = '';
+          $barcodeInput.focus();
+        })
+        .catch(function () {
+          toast('Scanner error', true);
+          $barcodeInput.value = '';
+        });
+    }
+  });
+
+  /* ── Product search ── */
+  let searchTimer;
+  $searchInput.addEventListener('input', function () {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () {
+      state.searchQuery = $searchInput.value.trim();
+      filterProducts();
+    }, 200);
+  });
+
+  /* ── Category pills ── */
+  document.getElementById('posCategoryPills').addEventListener('click', function (e) {
+    const pill = e.target.closest('.pos-pill');
+    if (!pill) return;
+    this.querySelectorAll('.pos-pill').forEach(function (p) { p.classList.remove('active'); });
+    pill.classList.add('active');
+    state.currentCategory = pill.dataset.category || '';
+    filterProducts();
+  });
+
+  /* ── Guest search ── */
+  let guestTimer;
+  $guestInput.addEventListener('input', function () {
+    clearTimeout(guestTimer);
+    const q = this.value.trim();
+    if (q.length < 2) { $guestResults.style.display = 'none'; return; }
+    guestTimer = setTimeout(function () {
+      fetch(API.guests + '?q=' + encodeURIComponent(q))
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (data.guests.length === 0) {
+            $guestResults.style.display = 'none';
+            return;
+          }
+          let html = '';
+          data.guests.forEach(function (g) {
+            html += '<button class="pos-guest-option" type="button" data-id="' + g.id + '" data-name="' + g.name + '">' + g.name + '<small>' + (g.phone || 'No phone') + '</small></button>';
+          });
+          $guestResults.innerHTML = html;
+          $guestResults.style.display = '';
+        });
+    }, 250);
+  });
+
+  $guestResults.addEventListener('click', function (e) {
+    const opt = e.target.closest('.pos-guest-option');
+    if (!opt) return;
+    state.guestId = parseInt(opt.dataset.id);
+    state.guestName = opt.dataset.name;
+    $guestResults.style.display = 'none';
+    $guestWrap.style.display = 'none';
+    $guestSelected.style.display = '';
+    $guestSelected.innerHTML = '<div class="pos-selected-guest"><span>' + state.guestName + '</span><button type="button" data-pos-clear-guest>×</button></div>';
+  });
+
+  /* ── Payment method ── */
+  document.querySelectorAll('.pos-pay-btn[data-method]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('.pos-pay-btn').forEach(function (b) { b.classList.remove('active'); });
+      this.classList.add('active');
+      state.paymentMethod = this.dataset.method;
+    });
+  });
+
+  /* ── Discount ── */
+  $discount.addEventListener('input', updateTotals);
+
+  /* ── Confirm sale ── */
+  $confirm.addEventListener('click', function () {
+    if (state.cart.length === 0) return;
+    $confirm.disabled = true;
+    $confirm.innerHTML = '<i data-lucide="loader-2" class="animate-spin"></i> Processing…';
+    if (window.lucide) window.lucide.createIcons();
+
+    const subtotal = state.cart.reduce(function (s, i) { return s + parseFloat(i.price) * i.qty; }, 0);
+    const discountPct = parseFloat($discount.value) || 0;
+    const discountAmt = subtotal * discountPct / 100;
+
+    const payload = {
+      cart: state.cart.map(function (i) { return { product_id: i.id, quantity: i.qty }; }),
+      guest_id: state.guestId,
+      payment_method: state.paymentMethod,
+      discount: discountAmt.toFixed(2),
+      notes: document.getElementById('posNotes').value,
+    };
+
+    fetch(API.sale, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
+      body: JSON.stringify(payload),
+    })
+    .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+    .then(function (res) {
+      if (res.ok && res.data.success) {
+        toast('Sale completed: ' + res.data.bill_number);
+        setTimeout(function () { window.location.href = res.data.redirect; }, 600);
+      } else {
+        toast(res.data.error || 'Sale failed', true);
+        $confirm.disabled = false;
+        $confirm.innerHTML = '<i data-lucide="check-circle-2"></i> Confirm Sale & Generate Bill';
+        if (window.lucide) window.lucide.createIcons();
+      }
+    })
+    .catch(function () {
+      toast('Network error', true);
+      $confirm.disabled = false;
+      $confirm.innerHTML = '<i data-lucide="check-circle-2"></i> Confirm Sale & Generate Bill';
+      if (window.lucide) window.lucide.createIcons();
+    });
+  });
+
+  /* ── Auto-focus barcode ── */
+  setTimeout(function () { $barcodeInput.focus(); }, 300);
+
+  /* ── Public API ── */
+  window.POS = {
+    addToCart: addToCart,
+    changeQty: changeQty,
+    removeFromCart: removeFromCart,
+    clearCart: clearCart,
+    setPage: function (p) { state.page = p; paginate(); },
+    clearGuest: clearGuest,
+  };
+
+  function clearGuest() {
+    state.guestId = null;
+    state.guestName = '';
+    $guestSelected.style.display = 'none';
+    $guestWrap.style.display = '';
+    $guestInput.value = '';
+  }
+
+  /* ── Init ── */
+  filterProducts();
+  renderCart();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,60 @@
+{% extends "core/base.html" %}
+{% block title %}Import Products - Dormer PMS{% endblock %}
+{% block content %}
+<section class="inventory-center convenience-inventory">
+  <header class="inventory-header">
+    <div>
+      <p class="section-kicker">Convenience Inventory</p>
+      <h1>Import Products</h1>
+      <p>Upload an Excel or CSV product file, preview validation results, then confirm the import.</p>
+    </div>
+    <div class="inventory-header-actions">
+      <a class="button ghost compact" href="{% url 'inventory:sample_import_template' %}"><i data-lucide="download"></i> Product Sample</a>
+      <a class="button ghost compact" href="{% url 'inventory:sample_stock_update_template' %}"><i data-lucide="download-cloud"></i> Stock Update Sample</a>
+    </div>
+  </header>
+
+  <section class="inventory-ledger-card">
+    <form method="post" enctype="multipart/form-data" class="form-card">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button class="button primary" type="submit">Validate Import</button>
+    </form>
+  </section>
+
+  {% if preview %}
+    <section class="inventory-ledger-card">
+      <div class="inventory-card-head">
+        <h2>Import Preview</h2>
+        <span>{{ preview.mode|default:"product_import" }} / {{ preview.valid_count }} valid / {{ preview.error_count }} with errors</span>
+      </div>
+      <div class="import-summary-strip">
+        <article><small>Creates</small><strong>{{ preview.create_count }}</strong></article>
+        <article><small>Updates</small><strong>{{ preview.update_count }}</strong></article>
+        <article><small>Stock Moves</small><strong>{{ preview.stock_update_count }}</strong></article>
+        <article><small>Errors</small><strong>{{ preview.error_count }}</strong></article>
+      </div>
+        <div class="import-preview-table">
+          <div class="import-preview-head"><span>Row</span><span>Product</span><span>Category</span><span>SKU</span><span>Action</span><span>Status</span></div>
+        {% for row in preview.rows %}
+          <article class="{% if row.errors %}has-errors{% endif %}">
+            <span>{{ row.row_number }}</span>
+            <span>{{ row.product_name }}</span>
+            <span>{{ row.category }}</span>
+            <span>{{ row.sku|default:"-" }}</span>
+            <span>{{ row.action }}</span>
+            <span>{% if row.errors %}{{ row.error_text }}{% else %}Ready{% endif %}</span>
+          </article>
+        {% endfor %}
+      </div>
+      {% if preview.valid_count %}
+        <form method="post" class="import-confirm-form">
+          {% csrf_token %}
+          <input type="hidden" name="confirm" value="1">
+          <button class="button primary" type="submit">Confirm Import</button>
+        </form>
+      {% endif %}
+    </section>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,73 @@
+{% extends "core/base.html" %}
+{% block title %}Finance - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Finance</p>
+    <h1>Payments & Daily Closing</h1>
+    <p>Collect guest payments, watch shift totals, and close the day with clean audit history.</p>
+  </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'finance:add_expense' %}">Add expense</a>
+    <a class="button ghost compact" href="{% url 'finance:add_closing' %}">Daily closing</a>
+    <a class="button primary compact" href="{% url 'finance:add_payment' %}">Collect payment</a>
+  </div>
+</section>
+
+<section class="kpi-grid">
+  <article class="kpi-card good"><small>Today Revenue</small><strong>₹{{ today_revenue }}</strong><span>Collected payments</span></article>
+  <article class="kpi-card"><small>Pending Payments</small><strong>{{ pending_payments }}</strong><span>open payment records</span></article>
+  <article class="kpi-card urgent"><small>Refunds</small><strong>₹{{ refunds }}</strong><span>refunded value</span></article>
+  <article class="kpi-card urgent"><small>Today Expenses</small><strong>₹{{ today_expenses }}</strong><span>Recorded spends</span></article>
+</section>
+
+<section class="ops-grid finance-grid">
+  <section class="panel">
+    <div class="panel-head"><div><h2>Recent Payments</h2><p>Cash, UPI, card, online</p></div></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table payment-ledger">
+        <thead>
+          <tr>
+            <th>Guest</th>
+            <th>Amount</th>
+            <th>Method</th>
+            <th>Status</th>
+            <th>Time</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+      {% for payment in payments %}
+          <tr>
+            <td><strong>{{ payment.guest|default:"Walk-in" }}</strong></td>
+            <td class="number-cell">₹{{ payment.amount }}</td>
+            <td><b class="status-badge">{{ payment.get_method_display }}</b></td>
+            <td><b class="status-badge {% if payment.status == 'collected' %}good-status{% else %}warn{% endif %}">{{ payment.get_status_display }}</b></td>
+            <td>{{ payment.paid_at|date:"d M H:i" }}</td>
+            <td><a class="review-button" href="{% url 'finance:add_payment' %}">Record</a></td>
+          </tr>
+      {% empty %}<tr><td colspan="6"><p class="empty">No payments recorded. Use Collect payment to add the first desk transaction.</p></td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <aside class="ops-right">
+    <section class="panel">
+      <div class="panel-head"><div><h2>Recent Expenses</h2><p>Operational spends</p></div></div>
+      <div class="activity-feed">
+        {% for expense in expenses %}
+          <article><span class="feed-dot"></span><div><strong>{{ expense.paid_to }}</strong><p>{{ expense.get_category_display }} / {{ expense.amount }}</p></div><time>{{ expense.spent_at|time:"H:i" }}</time></article>
+        {% empty %}<p class="empty">No expenses recorded.</p>{% endfor %}
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><div><h2>Daily Closings</h2><p>Latest shift/day close records</p></div></div>
+      <div class="activity-feed">
+        {% for closing in closings %}
+          <article><span class="feed-dot"></span><div><strong>{{ closing.business_date }}</strong><p>Net {{ closing.net_total }}</p></div><time>{{ closing.closed_at|time:"H:i" }}</time></article>
+        {% empty %}<p class="empty">No closings yet.</p>{% endfor %}
+      </div>
+    </section>
+  </aside>
+</section>
+{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Check-in Status - The Dormer Community{% endblock %}
+{% block content %}
+<section class="onboarding-shell">
+  <img class="onboarding-logo" src="{% static 'resources/logo.png' %}" alt="The Dormer Community">
+  <div class="onboarding-card success-state">
+    <span class="success-icon"><i data-lucide="clock"></i></span>
+    <h1>Check-in submitted</h1>
+    {% if session %}
+      <p class="status-pill">{{ session.get_status_display }}</p>
+      <p>Please wait at reception. Staff will review your submitted details, verify your ID, capture a live photo, and assign your bed.</p>
+    {% else %}
+      <p>No active check-in session found.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

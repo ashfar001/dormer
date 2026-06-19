@@ -1,0 +1,13 @@
+<section class="screen-header">
+  <div>
+    {% if kicker %}<p class="section-kicker">{{ kicker }}</p>{% endif %}
+    <h1>{{ title }}</h1>
+    {% if subtitle %}<p>{{ subtitle }}</p>{% endif %}
+  </div>
+  {% if action_url and action_label %}
+    <a class="button primary compact" href="{{ action_url }}">
+      {% if action_icon %}<i data-lucide="{{ action_icon }}"></i>{% endif %}
+      {{ action_label }}
+    </a>
+  {% endif %}
+</section>

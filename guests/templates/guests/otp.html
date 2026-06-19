@@ -1,0 +1,19 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Verify OTP - The Dormer Community{% endblock %}
+{% block content %}
+<section class="onboarding-shell">
+  <img class="onboarding-logo" src="{% static 'resources/logo.png' %}" alt="The Dormer Community">
+  <div class="progress-steps"><span class="done">Mobile</span><span class="active">OTP</span><span>Details</span><span>ID</span></div>
+  <div class="onboarding-card">
+    <p class="section-kicker">{{ session.property.name }}</p>
+    <h1>Verify your mobile</h1>
+    <p>Enter the OTP from your phone. This step is required before you can confirm your guest details.</p>
+    <form method="post" class="form-card otp-form">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button class="button primary" type="submit"><i data-lucide="shield-check"></i> Verify</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

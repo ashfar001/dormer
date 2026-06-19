@@ -1,0 +1,41 @@
+{% extends "core/base.html" %}
+{% block title %}Police Verification - The Dormer Community{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Police-ready register</p>
+    <h1>Guest Verification Records</h1>
+    <p>Search stay history with ID availability, live photo status, room/bed, and nationality.</p>
+  </div>
+  <form method="get" class="inline-filter">
+    <input name="q" value="{{ query }}" placeholder="Name, mobile, date, room, ID, nationality">
+    <button class="button primary compact" type="submit">Search</button>
+  </form>
+</section>
+<section class="premium-card">
+  <div class="pms-table-wrap">
+    <table class="pms-table police-ledger">
+      <thead>
+        <tr><th>Guest</th><th>Room / Bed</th><th>ID Type</th><th>Nationality</th><th>Media</th><th>Stay</th></tr>
+      </thead>
+      <tbody>
+    {% for stay in stays %}
+        <tr>
+          <td><span class="guest-cell"><span class="avatar">{{ stay.guest.name|first }}</span><strong>{{ stay.guest.name }}</strong></span></td>
+          <td>{% if stay.bed %}{{ stay.bed.room.name }} / {{ stay.bed.label }}{% else %}Unassigned{% endif %}</td>
+          <td>{{ stay.guest.id_type }}</td>
+          <td>{{ stay.guest.nationality }}</td>
+          <td>
+          <b class="status-badge {% if stay.guest.documents.exists %}good-status{% else %}warn{% endif %}">ID {{ stay.guest.documents.exists|yesno:"Yes,No" }}</b>
+          <b class="status-badge {% if stay.guest.live_photos.exists %}good-status{% else %}warn{% endif %}">Photo {{ stay.guest.live_photos.exists|yesno:"Yes,No" }}</b>
+          </td>
+          <td>{{ stay.check_in_date|date:"d M" }} - {{ stay.checkout_date|date:"d M, Y" }}</td>
+        </tr>
+    {% empty %}
+        <tr><td colspan="6"><p class="empty">No records found.</p></td></tr>
+    {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

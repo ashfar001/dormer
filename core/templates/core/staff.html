@@ -1,0 +1,48 @@
+{% extends "core/base.html" %}
+{% block title %}Staff - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Management</p>
+    <h1>Staff Operations</h1>
+    <p>Staff roles, property access, latest activity, and operational accountability.</p>
+  </div>
+</section>
+
+<section class="ops-grid">
+  <article class="panel">
+    <div class="panel-head"><div><h2>Staff Access</h2><p>Active operational users and property scope.</p></div></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table settings-ledger">
+        <thead><tr><th>Staff</th><th>Role</th><th>Property</th><th>Last Seen</th><th>Status</th></tr></thead>
+        <tbody>
+        {% for profile in staff_profiles %}
+          <tr>
+            <td><span class="guest-cell"><span class="avatar">{{ profile.user.username|first|upper }}</span><strong>{{ profile.user.username }}</strong></span></td>
+            <td>{{ profile.get_role_display }}</td>
+            <td>{{ profile.property.name|default:"All properties" }}</td>
+            <td>{{ profile.last_seen_at|date:"d M H:i"|default:"-" }}</td>
+            <td><b class="status-badge good-status">Active</b></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5"><p class="empty">No staff profiles found.</p></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+
+  <aside class="ops-right">
+    <article class="panel">
+      <div class="panel-head"><div><h2>Recent Staff Activity</h2><p>Latest audited PMS actions.</p></div></div>
+      <div class="activity-feed">
+        {% for event in recent_activity %}
+          <article><span class="feed-icon"><i data-lucide="shield-check"></i></span><div><strong>{{ event.actor.get_username|default:"System" }}</strong><p>{{ event.action }} / {{ event.object_label|default:event.property.name|default:"System" }}</p></div><time>{{ event.created_at|time:"H:i" }}</time></article>
+        {% empty %}
+          <p class="empty">No staff activity recorded.</p>
+        {% endfor %}
+      </div>
+    </article>
+  </aside>
+</section>
+{% endblock %}

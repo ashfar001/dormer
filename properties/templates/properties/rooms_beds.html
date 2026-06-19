@@ -1,0 +1,117 @@
+{% extends "core/base.html" %}
+{% block title %}Rooms & Beds - The Dormer Community{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Rooms & Beds</p>
+    <h1>Bed Management</h1>
+    <p>Track room capacity, occupied beds, cleaning queue, maintenance, and available inventory.</p>
+  </div>
+  <div class="header-actions">
+    <button class="button ghost compact" type="button"><i data-lucide="layers-3"></i> Floor view</button>
+    <button class="button primary compact" type="button"><i data-lucide="bed-double"></i> Assign bed</button>
+  </div>
+</section>
+
+<section class="room-status-strip" aria-label="Bed status summary">
+  <article class="available"><i data-lucide="bed"></i><div><strong>{{ available_beds }}</strong><span>Available</span></div></article>
+  <article class="occupied"><i data-lucide="bed-double"></i><div><strong>{{ occupied_beds }}</strong><span>Occupied</span></div></article>
+  <article class="cleaning"><i data-lucide="sparkles"></i><div><strong>{{ cleaning_beds }}</strong><span>Cleaning</span></div></article>
+  <article class="maintenance"><i data-lucide="wrench"></i><div><strong>{{ maintenance_beds }}</strong><span>Maintenance</span></div></article>
+  <article class="reserved"><i data-lucide="calendar-clock"></i><div><strong>{{ reserved_beds }}</strong><span>Reserved</span></div></article>
+</section>
+
+<section class="room-map-board">
+  <div class="panel-head">
+    <div>
+      <h2>Visual Bed Map</h2>
+      <p>Reception-first view of every configured bed by room.</p>
+    </div>
+    <span>{{ total_beds }} beds</span>
+  </div>
+  <div class="room-map-grid">
+    {% for room in rooms %}
+      <article class="room-map-card">
+        <header>
+          <div>
+            <strong>{{ room.name }}</strong>
+            <span>{{ room.floor.name|default:"No floor" }} / {{ room.get_dorm_gender_display }}</span>
+          </div>
+          <b>{{ room.available_count }} free</b>
+        </header>
+        <div class="room-bed-grid compact-bed-grid">
+          {% for bed in room.beds.all %}
+            <span class="room-bed {{ bed.status }}" title="{{ bed.label }} - {{ bed.get_status_display }}">
+              <i data-lucide="bed"></i>
+              <strong>{{ bed.label }}</strong>
+              <small>{{ bed.get_status_display }}</small>
+            </span>
+          {% empty %}
+            <p class="empty">No beds configured.</p>
+          {% endfor %}
+        </div>
+      </article>
+    {% empty %}
+      <p class="empty">No rooms configured.</p>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h2>Room Management Grid</h2>
+      <p>Open a row to inspect individual bed cards and current status.</p>
+    </div>
+  </div>
+  <div class="pms-table-wrap">
+    <table class="pms-table rooms-ledger">
+      <thead>
+        <tr>
+          <th>Room</th>
+          <th>Floor</th>
+          <th>Type</th>
+          <th>Capacity</th>
+          <th>Occupied</th>
+          <th>Available</th>
+          <th>Cleaning</th>
+          <th>Maintenance</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for room in rooms %}
+        <tr>
+          <td><strong>{{ room.name }}</strong><small>{{ room.property.name }}</small></td>
+          <td>{{ room.floor.name|default:"-" }}</td>
+          <td><b class="status-badge">{{ room.get_dorm_gender_display }}</b></td>
+          <td class="number-cell">{{ room.capacity }}</td>
+          <td class="number-cell">{{ room.occupied_count }}</td>
+          <td class="number-cell">{{ room.available_count }}</td>
+          <td class="number-cell">{{ room.cleaning_count }}</td>
+          <td class="number-cell">{{ room.maintenance_count }}</td>
+          <td><button class="review-button" type="button">View beds</button></td>
+        </tr>
+        <tr class="bed-detail-row">
+          <td colspan="9">
+            <div class="room-bed-grid compact-bed-grid">
+              {% for bed in room.beds.all %}
+                <span class="room-bed {{ bed.status }}">
+                  <i data-lucide="bed"></i>
+                  <strong>{{ bed.label }}</strong>
+                  <small>{{ bed.get_status_display }}</small>
+                </span>
+              {% empty %}
+                <p class="empty">No beds configured.</p>
+              {% endfor %}
+            </div>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="9"><p class="empty">No rooms configured.</p></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

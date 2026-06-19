@@ -1,0 +1,61 @@
+{% extends "core/base.html" %}
+{% block title %}Bookings - The Dormer Community{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Bookings</p>
+    <h1>Reservations</h1>
+    <p>Manual, website, OTA, and channel-imported reservation pipeline.</p>
+  </div>
+  <a class="button primary compact" href="{% url 'integrations:dashboard' %}"><i data-lucide="plug-zap"></i> Integrations</a>
+</section>
+
+<section class="module-grid module-grid-bookings">
+  <article class="premium-card">
+    <div class="card-head"><h2>PMS Bookings</h2><span>Internal reservations</span></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table bookings-ledger">
+        <thead>
+          <tr>
+            <th>Guest</th>
+            <th>Mobile</th>
+            <th>Source</th>
+            <th>Dates</th>
+            <th>Bed/Room</th>
+            <th>Status</th>
+            <th>Payment</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+      {% for booking in bookings %}
+          <tr>
+            <td><strong>{% if booking.guest %}{{ booking.guest.name }}{% else %}Guest pending{% endif %}</strong></td>
+            <td class="mono-cell">{% if booking.guest %}{{ booking.guest.mobile_number }}{% else %}-{% endif %}</td>
+            <td><b class="status-badge">{{ booking.get_booking_type_display }}</b></td>
+            <td>{{ booking.check_in_date|date:"d M, Y" }} - {{ booking.checkout_date|date:"d M, Y" }}</td>
+            <td>Assign at check-in</td>
+            <td><b class="status-badge {% if booking.status == 'checked_in' %}good-status{% elif booking.status == 'cancelled' or booking.status == 'no_show' %}danger-status{% else %}warn{% endif %}">{{ booking.get_status_display }}</b></td>
+            <td><b class="status-badge">Pending</b></td>
+            <td><a class="review-button" href="{% url 'reception:dashboard' %}">Open Queue</a></td>
+          </tr>
+      {% empty %}
+          <tr><td colspan="8"><p class="empty">No internal bookings yet. New manual and QR bookings will appear here.</p></td></tr>
+      {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+
+  <article class="premium-card">
+    <div class="card-head"><h2>Channel Reservations</h2><span>Imported OTA queue</span></div>
+    <div class="activity-feed premium-feed">
+      {% for reservation in channel_reservations %}
+        <article><span class="feed-icon"><i data-lucide="calendar-check"></i></span><div><strong>{{ reservation.guest_name }}</strong><p>{{ reservation.integration.get_provider_display|default:"Channel" }} / {{ reservation.check_in_date }}</p></div><time>{{ reservation.get_status_display }}</time></article>
+      {% empty %}
+        <article><span class="feed-icon"><i data-lucide="calendar-check"></i></span><div><strong>No channel reservations</strong><p>Connect integrations to stage OTA imports.</p></div><time>Ready</time></article>
+      {% endfor %}
+    </div>
+  </article>
+</section>
+{% endblock %}

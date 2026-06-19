@@ -1,0 +1,46 @@
+{% extends "core/base.html" %}
+{% block title %}{{ purchase.bill_number }} - Guest Purchase Bill{% endblock %}
+{% block content %}
+<section class="inventory-center convenience-inventory">
+  <header class="inventory-header">
+    <div>
+      <p class="section-kicker">Guest Purchase Bill</p>
+      <h1>{{ purchase.bill_number }}</h1>
+      <p>{{ purchase.property.name }} / {{ purchase.created_at|date:"d M Y H:i" }} / Staff: {{ purchase.staff.get_username|default:"System" }}</p>
+    </div>
+    <button class="button primary compact" type="button" onclick="window.print()"><i data-lucide="printer"></i> Print Bill</button>
+  </header>
+
+  <section class="bill-card">
+    <div class="bill-head">
+      <div>
+        <h2>{{ purchase.property.name }}</h2>
+        <span>Dormer Community convenience purchase</span>
+      </div>
+      <div>
+        <b>{{ purchase.bill_number }}</b>
+        <span>{{ purchase.get_payment_method_display }} / {{ purchase.get_payment_status_display }}</span>
+      </div>
+    </div>
+
+    <div class="bill-meta">
+      <span><b>Guest</b>{{ purchase.guest.name|default:"Walk-in counter" }}</span>
+      <span><b>Date</b>{{ purchase.created_at|date:"d M Y H:i" }}</span>
+      <span><b>Staff</b>{{ purchase.staff.get_username|default:"System" }}</span>
+    </div>
+
+    <div class="bill-items">
+      <div class="bill-items-head"><span>Product</span><span>Qty</span><span>Price</span><span>Total</span></div>
+      {% for line in purchase.items.all %}
+        <article><span>{{ line.product.name }}</span><span>{{ line.quantity }}</span><span>₹{{ line.unit_price }}</span><span>₹{{ line.total_price }}</span></article>
+      {% endfor %}
+    </div>
+
+    <div class="bill-total">
+      <span>Subtotal <b>₹{{ purchase.subtotal }}</b></span>
+      <span>Discount <b>₹{{ purchase.discount }}</b></span>
+      <strong>Total <b>₹{{ purchase.total }}</b></strong>
+    </div>
+  </section>
+</section>
+{% endblock %}

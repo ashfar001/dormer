@@ -1,0 +1,84 @@
+{% extends "core/base.html" %}
+{% block title %}Settings - The Dormer Community{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Configuration</p>
+    <h1>Settings</h1>
+    <p>Property scope, staff access, secure storage, and retention controls for the PMS.</p>
+  </div>
+</section>
+
+<nav class="report-tabs settings-tabs" aria-label="Settings sections">
+  <a class="active" href="#"><i data-lucide="building-2"></i> Properties</a>
+  <a href="#"><i data-lucide="users-round"></i> Users</a>
+  <a href="#"><i data-lucide="shield-check"></i> Roles</a>
+  <a href="#"><i data-lucide="lock-keyhole"></i> Security</a>
+  <a href="#"><i data-lucide="archive"></i> Retention Policies</a>
+  <a href="#"><i data-lucide="hard-drive"></i> Storage</a>
+  <a href="#"><i data-lucide="settings-2"></i> System Settings</a>
+</nav>
+
+<section class="kpi-grid">
+  <article class="kpi-card"><small>Properties</small><strong>{{ properties|length }}</strong><span>Visible to current staff user</span></article>
+  <article class="kpi-card"><small>Staff Profiles</small><strong>{{ staff_profiles|length }}</strong><span>Operational users</span></article>
+  <article class="kpi-card urgent"><small>File Retention</small><strong>{{ retention_days }}</strong><span>days for IDs and live photos</span></article>
+</section>
+
+<section class="ops-grid settings-grid">
+  <section class="panel">
+    <div class="panel-head"><div><h2>Property Scope</h2><p>Reception data is isolated by assigned property.</p></div></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table settings-ledger">
+        <thead>
+          <tr>
+            <th>Property</th>
+            <th>Code</th>
+            <th>Address</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+      {% for property in properties %}
+          <tr>
+            <td><strong>{{ property.name }}</strong></td>
+            <td class="mono-cell">{{ property.code }}</td>
+            <td class="truncate-cell">{{ property.address|default:"-" }}</td>
+            <td><b class="status-badge good-status">Active</b></td>
+            <td><a class="review-button" href="{% url 'properties:rooms_beds' %}">View beds</a></td>
+          </tr>
+      {% empty %}
+          <tr><td colspan="5"><p class="empty">No properties configured.</p></td></tr>
+      {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <aside class="ops-right">
+    <section class="panel">
+      <div class="panel-head"><div><h2>Staff Access</h2><p>Roles, property assignment, and latest activity.</p></div></div>
+      <div class="activity-feed">
+        {% for profile in staff_profiles %}
+          <article>
+            <span class="feed-icon"><i data-lucide="user-cog"></i></span>
+            <div><strong>{{ profile.user.get_username }}</strong><p>{{ profile.get_role_display }} / {{ profile.property.name|default:"All properties" }}</p></div>
+            <time>{{ profile.last_seen_at|date:"d M H:i"|default:"-" }}</time>
+          </article>
+        {% empty %}
+          <p class="empty">No staff profiles found.</p>
+        {% endfor %}
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><div><h2>Secure Storage</h2><p>Private local storage is used for Phase 1 documents.</p></div></div>
+      <div class="settings-list">
+        <article><strong>Private file root</strong><span>{{ private_media_root }}</span></article>
+        <article><strong>Public media access</strong><span>Blocked for guest ID and live photo files</span></article>
+        <article><strong>Document access</strong><span>Protected Django views with staff permission checks</span></article>
+      </div>
+    </section>
+  </aside>
+</section>
+{% endblock %}
