@@ -1,18 +1,53 @@
 {% extends "core/base.html" %}
 {% load static %}
-{% block title %}Check-in Status - The Dormer Community{% endblock %}
+{% block title %}Check-in Status - Dormer Community{% endblock %}
 {% block content %}
-<section class="onboarding-shell">
-  <img class="onboarding-logo" src="{% static 'resources/logo.png' %}" alt="The Dormer Community">
-  <div class="onboarding-card success-state">
-    <span class="success-icon"><i data-lucide="clock"></i></span>
-    <h1>Check-in submitted</h1>
+<section class="guest-checkin-screen guest-checkin-step">
+  <div class="guest-journey-card">
+    <img class="guest-checkin-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+
     {% if session %}
-      <p class="status-pill">{{ session.get_status_display }}</p>
-      <p>Please wait at reception. Staff will review your submitted details, verify your ID, capture a live photo, and assign your bed.</p>
+      <div class="progress-rail compact" aria-label="Check-in progress">
+        <span class="done"><i data-lucide="check"></i> Mobile</span>
+        <span class="done"><i data-lucide="check"></i> OTP</span>
+        <span class="done"><i data-lucide="check"></i> Details</span>
+        <span class="done"><i data-lucide="check"></i> ID</span>
+      </div>
+
+      <article class="guest-flow-card status-card compact-status-card">
+        <div class="success-badge"><i data-lucide="badge-check"></i></div>
+        <p class="section-kicker">{{ session.property.name }}</p>
+        <h1>Check-In Submitted</h1>
+        <p>Your details are with reception for final review and room assignment.</p>
+
+        <section class="review-status-card">
+          <div><span>Status</span><strong>{{ session.verification_status|default:"Pending Review" }}</strong></div>
+          <div><span>Processing</span><strong>2-5 minutes</strong></div>
+          <div><span>Reference</span><strong>DMR-{{ session.created_at|date:"Y" }}-{{ session.pk|stringformat:"06d" }}</strong></div>
+        </section>
+
+        <section class="status-timeline compact">
+          <article class="done"><i data-lucide="check"></i><span>Mobile verified</span></article>
+          <article class="done"><i data-lucide="check"></i><span>Details received</span></article>
+          <article class="done"><i data-lucide="check"></i><span>ID uploaded</span></article>
+          <article class="active"><i data-lucide="loader-circle"></i><span>Reception review</span></article>
+        </section>
+
+        <div class="status-actions">
+          <a class="guest-primary-button" href="{% url 'guests:status' %}">Refresh Status</a>
+          <a class="guest-secondary-button" href="tel:">Contact Reception</a>
+        </div>
+      </article>
     {% else %}
-      <p>No active check-in session found.</p>
+      <article class="guest-flow-card status-card compact-status-card">
+        <div class="success-badge muted"><i data-lucide="circle-help"></i></div>
+        <h1>No Active Check-In</h1>
+        <p>Please scan the reception QR code again to begin a secure check-in.</p>
+      </article>
     {% endif %}
+
+    <a class="guest-help-link" href="tel:"><i data-lucide="circle-help"></i><span><b>Need Help?</b><small>Contact Reception</small></span></a>
+    <footer>Powered by Dormer Community</footer>
   </div>
 </section>
 {% endblock %}

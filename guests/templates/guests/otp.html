@@ -1,19 +1,67 @@
 {% extends "core/base.html" %}
 {% load static %}
-{% block title %}Verify OTP - The Dormer Community{% endblock %}
+{% block title %}Verify OTP - Dormer Community{% endblock %}
 {% block content %}
-<section class="onboarding-shell">
-  <img class="onboarding-logo" src="{% static 'resources/logo.png' %}" alt="The Dormer Community">
-  <div class="progress-steps"><span class="done">Mobile</span><span class="active">OTP</span><span>Details</span><span>ID</span></div>
-  <div class="onboarding-card">
-    <p class="section-kicker">{{ session.property.name }}</p>
-    <h1>Verify your mobile</h1>
-    <p>Enter the OTP from your phone. This step is required before you can confirm your guest details.</p>
-    <form method="post" class="form-card otp-form">
-      {% csrf_token %}
-      {{ form.as_p }}
-      <button class="button primary" type="submit"><i data-lucide="shield-check"></i> Verify</button>
-    </form>
+<section class="ci-screen">
+  <div class="ci-card">
+    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+
+    <nav class="ci-steps" aria-label="Check-in progress">
+      <span class="ci-step done"><i data-lucide="check"></i>Mobile</span>
+      <span class="ci-step active">OTP</span>
+      <span class="ci-step">Details</span>
+      <span class="ci-step">ID</span>
+    </nav>
+
+    <div class="ci-body">
+      <p class="ci-kicker">{{ session.property.name }}</p>
+      <h1 class="ci-heading">Verify OTP</h1>
+      <p class="ci-sub">Enter the 6-digit OTP sent to <strong>{{ session.mobile_number }}</strong></p>
+
+      <form method="post" class="ci-form otp-enhanced-form" id="otpForm">
+        {% csrf_token %}
+        <div class="otp-row" aria-label="Enter OTP">
+          <span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+        {{ form.otp_code }}
+        {% if form.otp_code.errors %}<p class="ci-field-error">{{ form.otp_code.errors|join:", " }}</p>{% endif %}
+
+        <p class="ci-resend">
+          Didn't receive OTP?
+          <a href="#" class="ci-resend-link" data-resend>Resend</a>
+          in <b data-countdown="30">00:30</b>
+        </p>
+
+        <p class="ci-security-micro"><i data-lucide="shield-check"></i> OTP is valid for 5 minutes</p>
+
+        <button class="ci-btn-primary" type="submit">Verify &amp; Continue</button>
+      </form>
+
+      <p class="ci-terms">By continuing, you agree to our <a href="#">Terms of Service</a> and <a href="#">Privacy Policy</a></p>
+    </div>
+  </div>
+
+  <div class="ci-trust-bar">
+    <div class="ci-trust-item">
+      <div class="ci-trust-icon"><i data-lucide="shield-check"></i></div>
+      <strong>Secure &amp; Private</strong>
+      <small>Your data is encrypted and never shared.</small>
+    </div>
+    <div class="ci-trust-item">
+      <div class="ci-trust-icon"><i data-lucide="zap"></i></div>
+      <strong>Fast &amp; Reliable</strong>
+      <small>OTP is time-bound and highly secure.</small>
+    </div>
+    <div class="ci-trust-item">
+      <div class="ci-trust-icon"><i data-lucide="user-check"></i></div>
+      <strong>Accurate Information</strong>
+      <small>Helps us provide you the best experience.</small>
+    </div>
+    <div class="ci-trust-item">
+      <div class="ci-trust-icon"><i data-lucide="lock-keyhole"></i></div>
+      <strong>Safe Storage</strong>
+      <small>Your ID proof is stored securely.</small>
+    </div>
   </div>
 </section>
 {% endblock %}

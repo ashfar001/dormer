@@ -1,19 +1,93 @@
 {% extends "core/base.html" %}
 {% load static %}
-{% block title %}Upload ID Proof - The Dormer Community{% endblock %}
+{% block title %}Upload ID Proof - Dormer Community{% endblock %}
 {% block content %}
-<section class="onboarding-shell">
-  <img class="onboarding-logo" src="{% static 'resources/logo.png' %}" alt="The Dormer Community">
-  <div class="progress-steps"><span class="done">Mobile</span><span class="done">OTP</span><span class="done">Details</span><span class="active">ID</span></div>
-  <div class="onboarding-card">
-    <p class="section-kicker">{{ session.property.name }}</p>
-    <h1>Upload ID proof</h1>
-    <p>Upload your official ID proof to send the request to reception. Live photo is captured only by reception staff at the desk.</p>
-    <form method="post" enctype="multipart/form-data" class="form-card">
-      {% csrf_token %}
-      {{ form.as_p }}
-      <button class="button primary" type="submit"><i data-lucide="upload-cloud"></i> Submit for review</button>
-    </form>
+<section class="ci-screen">
+  <div class="ci-card">
+    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+
+    <nav class="ci-steps" aria-label="Check-in progress">
+      <span class="ci-step done"><i data-lucide="check"></i>Mobile</span>
+      <span class="ci-step done"><i data-lucide="check"></i>OTP</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Details</span>
+      <span class="ci-step active">ID</span>
+    </nav>
+
+    <div class="ci-body">
+      <p class="ci-kicker">{{ session.property.name }}</p>
+      <h1 class="ci-heading">Upload ID Proof</h1>
+      <p class="ci-sub">Please upload a clear photo of your valid ID proof.</p>
+
+      <form method="post" enctype="multipart/form-data" class="ci-form ci-upload-form">
+        {% csrf_token %}
+
+        <label class="ci-label">Select ID type{{ form.id_type }}</label>
+
+        <div class="ci-upload-zone" id="uploadZone">
+          <label class="ci-upload-label" for="{{ form.file.id_for_label }}">
+            <strong>Upload ID proof</strong>
+          </label>
+          <div class="ci-upload-actions">
+            <label class="ci-upload-btn" for="{{ form.file.id_for_label }}">
+              <i data-lucide="camera"></i>
+              <span>Take Photo</span>
+            </label>
+            <label class="ci-upload-btn ci-upload-btn--gallery" for="{{ form.file.id_for_label }}">
+              <i data-lucide="image-up"></i>
+              <span>Choose from Gallery</span>
+            </label>
+          </div>
+          {{ form.file }}
+          <p class="ci-upload-preview" id="uploadPreview" style="display:none;"></p>
+        </div>
+
+        {% if form.file.errors %}<p class="ci-field-error">{{ form.file.errors|join:", " }}</p>{% endif %}
+
+        <p class="ci-security-micro ci-security-micro--green"><i data-lucide="lock"></i> Your documents are encrypted and securely stored.</p>
+
+        <button class="ci-btn-primary" type="submit">Complete Check-in</button>
+      </form>
+
+      <p class="ci-terms">By continuing, you agree to our <a href="#">Terms of Service</a> and <a href="#">Privacy Policy</a></p>
+    </div>
+  </div>
+
+  <div class="ci-trust-bar">
+    <div class="ci-trust-item">
+      <div class="ci-trust-icon"><i data-lucide="shield-check"></i></div>
+      <strong>Secure &amp; Private</strong>
+      <small>Your data is encrypted and never shared.</small>
+    </div>
+    <div class="ci-trust-item">
+      <div class="ci-trust-icon"><i data-lucide="zap"></i></div>
+      <strong>Fast &amp; Reliable</strong>
+      <small>OTP is time-bound and highly secure.</small>
+    </div>
+    <div class="ci-trust-item">
+      <div class="ci-trust-icon"><i data-lucide="user-check"></i></div>
+      <strong>Accurate Information</strong>
+      <small>Helps us provide you the best experience.</small>
+    </div>
+    <div class="ci-trust-item">
+      <div class="ci-trust-icon"><i data-lucide="lock-keyhole"></i></div>
+      <strong>Safe Storage</strong>
+      <small>Your ID proof is stored securely.</small>
+    </div>
   </div>
 </section>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var input = document.querySelector('#uploadZone input[type="file"]');
+  var preview = document.getElementById('uploadPreview');
+  if (input && preview) {
+    input.addEventListener('change', function () {
+      if (input.files && input.files[0]) {
+        preview.textContent = '✓ ' + input.files[0].name;
+        preview.style.display = 'block';
+      }
+    });
+  }
+});
+</script>
 {% endblock %}

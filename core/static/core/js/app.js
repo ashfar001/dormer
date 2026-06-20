@@ -87,5 +87,42 @@
       };
       window.setInterval(runPoll, 30000);
     });
+
+    const otpInput = document.querySelector('.otp-enhanced-form input[name="otp_code"]');
+    const otpBoxes = Array.prototype.slice.call(
+      document.querySelectorAll('.otp-row span, .otp-boxes span')
+    );
+    if (otpInput && otpBoxes.length) {
+      const syncOtpBoxes = function () {
+        const value = otpInput.value.replace(/\D/g, '').slice(0, otpBoxes.length);
+        otpInput.value = value;
+        otpBoxes.forEach(function (box, index) {
+          box.textContent = value[index] || '';
+          box.classList.toggle('active', index === Math.min(value.length, otpBoxes.length - 1));
+        });
+      };
+      otpBoxes.forEach(function (box) {
+        box.addEventListener('click', function () {
+          otpInput.focus();
+        });
+      });
+      otpInput.addEventListener('input', syncOtpBoxes);
+      otpInput.addEventListener('paste', function () {
+        window.setTimeout(syncOtpBoxes, 0);
+      });
+      syncOtpBoxes();
+      window.setTimeout(function () { otpInput.focus(); }, 250);
+    }
+
+    const countdown = document.querySelector('[data-countdown]');
+    if (countdown) {
+      let remaining = Number(countdown.dataset.countdown || 30);
+      const tick = function () {
+        countdown.textContent = '00:' + String(Math.max(remaining, 0)).padStart(2, '0');
+        remaining -= 1;
+        if (remaining >= 0) window.setTimeout(tick, 1000);
+      };
+      tick();
+    }
   });
 }());
