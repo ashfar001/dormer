@@ -8,7 +8,7 @@
     <p>Verified session active for {{ verified_until_minutes }} minutes. Every view and download is recorded in the audit log.</p>
   </div>
   <form method="get" class="inline-filter">
-    <input type="text" name="q" value="{{ query }}" placeholder="Search guest name, phone, nationality">
+    <input type="text" name="q" value="{{ query }}" placeholder="Search guest name, phone, nationality, or document filename">
     <button class="button primary compact" type="submit"><i data-lucide="search"></i> Search</button>
   </form>
 </section>
@@ -21,7 +21,10 @@
 
 <form method="get" class="enterprise-toolbar vault-filters">
   <input type="hidden" name="q" value="{{ query }}">
-  <input type="month" name="month" value="{{ month }}" aria-label="Month filter">
+  <input type="date" name="date" value="{{ date }}" aria-label="Exact date filter" title="Exact date">
+  <input type="date" name="date_from" value="{{ date_from }}" aria-label="Date range start" title="Date range from">
+  <input type="date" name="date_to" value="{{ date_to }}" aria-label="Date range end" title="Date range to">
+  <input type="month" name="month" value="{{ month }}" aria-label="Month filter" title="Month">
   <select name="doc_type" aria-label="Document type filter">
     <option value="">All document types</option>
     {% for value, label in document_types %}
@@ -53,8 +56,6 @@
             <i data-lucide="flag"></i> {{ card.guest.nationality|default:"-" }}
             {% if card.guest.is_foreign %}
               <b class="status-badge warn">Foreign Guest</b>
-            {% else %}
-              <b class="status-badge good-status">Domestic Guest</b>
             {% endif %}
           </p>
         </div>

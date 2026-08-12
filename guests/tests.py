@@ -328,6 +328,43 @@ class GuestFilesVaultTests(DormerPMSTestCase):
         self.assertTrue(self.foreign_guest.is_foreign)
         self.assertFalse(self.guest.is_foreign)
 
+    def test_domestic_guest_shows_no_foreign_badge(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('propadmin', 'adminpass123')
+        response = self.client.get(reverse('vault:vault_library'))
+        self.assertContains(response, 'Asha Kumar')
+        self.assertNotContains(response, 'Domestic Guest')
+
+    def test_search_matches_document_filename(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('propadmin', 'adminpass123')
+        response = self.client.get(reverse('vault:vault_library'), {'q': 'passport.jpg'})
+        self.assertContains(response, 'John Foreigner')
+        self.assertNotContains(response, 'Asha Kumar')
+
+    def test_exact_date_filter(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('propadmin', 'adminpass123')
+        today = timezone.localdate().isoformat()
+        response = self.client.get(reverse('vault:vault_library'), {'date': today})
+        self.assertContains(response, 'John Foreigner')
+
+        tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
+        empty_response = self.client.get(reverse('vault:vault_library'), {'date': tomorrow})
+        self.assertNotContains(empty_response, 'John Foreigner')
+
+    def test_date_range_filter(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('propadmin', 'adminpass123')
+        today = timezone.localdate().isoformat()
+        response = self.client.get(reverse('vault:vault_library'), {'date_from': today, 'date_to': today})
+        self.assertContains(response, 'John Foreigner')
+
+        past = (timezone.localdate() - timedelta(days=5)).isoformat()
+        older = (timezone.localdate() - timedelta(days=3)).isoformat()
+        empty_response = self.client.get(reverse('vault:vault_library'), {'date_from': past, 'date_to': older})
+        self.assertNotContains(empty_response, 'John Foreigner')
+
     def test_settings_page_hides_guest_files_link_for_receptionist(self):
         self.client.login(username='reception', password='pass12345')
         response = self.client.get(reverse('core:settings'))

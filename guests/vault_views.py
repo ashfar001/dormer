@@ -1,3 +1,4 @@
+from datetime import date
 from functools import wraps
 
 from django.contrib import messages
@@ -112,6 +113,13 @@ def vault_reauth(request):
     })
 
 
+def _parse_date(value):
+    try:
+        return date.fromisoformat(value) if value else None
+    except ValueError:
+        return None
+
+
 def _scoped_queryset(request, queryset, property_field='property'):
     profile = getattr(request.user, 'staff_profile', None)
     staff_property = getattr(profile, 'property', None)
@@ -130,6 +138,9 @@ def vault_library(request):
     query = request.GET.get('q', '').strip()
     doc_type = request.GET.get('doc_type', '')
     month = request.GET.get('month', '')
+    exact_date = request.GET.get('date', '')
+    date_from = request.GET.get('date_from', '')
+    date_to = request.GET.get('date_to', '')
     nationality_filter = request.GET.get('nationality', '')
     sort = request.GET.get('sort', 'recent')
 
@@ -138,9 +149,26 @@ def vault_library(request):
     )
 
     if query:
-        guests = guests.filter(name__icontains=query) | guests.filter(mobile_number__icontains=query) | guests.filter(nationality__icontains=query)
+        filename_guest_ids = set(documents.filter(original_filename__icontains=query).values_list('guest_id', flat=True))
+        filename_guest_ids |= set(photos.filter(original_filename__icontains=query).values_list('guest_id', flat=True))
+        name_matches = guests.filter(name__icontains=query) | guests.filter(mobile_number__icontains=query) | guests.filter(nationality__icontains=query)
+        guests = guests.filter(pk__in=set(name_matches.values_list('pk', flat=True)) | filename_guest_ids)
 
-    if month:
+    parsed_exact_date = _parse_date(exact_date)
+    parsed_date_from = _parse_date(date_from)
+    parsed_date_to = _parse_date(date_to)
+
+    if parsed_exact_date:
+        documents = documents.filter(created_at__date=parsed_exact_date)
+        photos = photos.filter(captured_at__date=parsed_exact_date)
+    elif parsed_date_from or parsed_date_to:
+        if parsed_date_from:
+            documents = documents.filter(created_at__date__gte=parsed_date_from)
+            photos = photos.filter(captured_at__date__gte=parsed_date_from)
+        if parsed_date_to:
+            documents = documents.filter(created_at__date__lte=parsed_date_to)
+            photos = photos.filter(captured_at__date__lte=parsed_date_to)
+    elif month:
         try:
             year_str, month_str = month.split('-')
             year, month_num = int(year_str), int(month_str)
@@ -199,6 +227,9 @@ def vault_library(request):
         'query': query,
         'doc_type': doc_type,
         'month': month,
+        'date': exact_date,
+        'date_from': date_from,
+        'date_to': date_to,
         'nationality_filter': nationality_filter,
         'sort': sort,
         'document_types': [('photo', 'Guest Photograph')] + list(GuestDocument.DocumentType.choices),
