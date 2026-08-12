@@ -54,7 +54,7 @@ if not SECRET_KEY:
 
         raise ImproperlyConfigured('SECRET_KEY environment variable is required when DEBUG is off.')
 
-_default_hosts = ['127.0.0.1', 'localhost', 'testserver'] if DEBUG else []
+_default_hosts = ['127.0.0.1', 'localhost', 'testserver', 'ox656mlqgq3iqujn853c3jrf.91.99.148.244.sslip.io'] if DEBUG else []
 ALLOWED_HOSTS = env_list('ALLOWED_HOSTS', _default_hosts)
 if RENDER_EXTERNAL_HOSTNAME:
     ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
