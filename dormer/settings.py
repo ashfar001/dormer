@@ -188,7 +188,11 @@ STORAGES = {
 }
 
 MEDIA_URL = '/media/'
+# RENDER_DISK_PATH is Render-specific; DISK_PATH is the generic equivalent
+# for any other host (Coolify, Railway, a bare VPS, ...) that mounts a
+# persistent volume at a fixed path.
 RENDER_DISK_PATH = os.environ.get('RENDER_DISK_PATH')
+DISK_PATH = os.environ.get('DISK_PATH') or RENDER_DISK_PATH
 if TESTING:
     # The test suite uploads real files through GuestDocument/GuestLivePhoto/
     # InventoryItem fixtures; without an isolated root those writes land in
@@ -199,9 +203,9 @@ if TESTING:
     _test_media_root = Path(tempfile.mkdtemp(prefix='dormer_test_media_'))
     MEDIA_ROOT = _test_media_root / 'media'
     _default_private_media_root = _test_media_root / 'private_media'
-elif RENDER_DISK_PATH:
-    MEDIA_ROOT = Path(RENDER_DISK_PATH) / 'media'
-    _default_private_media_root = Path(RENDER_DISK_PATH) / 'private_media'
+elif DISK_PATH:
+    MEDIA_ROOT = Path(DISK_PATH) / 'media'
+    _default_private_media_root = Path(DISK_PATH) / 'private_media'
 else:
     MEDIA_ROOT = BASE_DIR / 'media'
     _default_private_media_root = BASE_DIR / 'private_media'
