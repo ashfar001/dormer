@@ -1,10 +1,12 @@
 from datetime import timedelta
 
+from pathlib import Path
+
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -13,8 +15,10 @@ from audit.models import AuditLog
 from bookings.models import Booking
 from properties.models import Bed, Property, Room
 
+from .checks import private_storage_location_check
 from .models import Guest, GuestCheckinSession, GuestDocument, GuestLivePhoto, GuestStay
 from .services import approve_checkin, change_room, checkout_stay, expire_pending_sessions
+from .storage import PrivateMediaStorage, PrivateS3Storage, get_private_storage
 
 
 class DormerPMSTestCase(TestCase):
@@ -333,3 +337,42 @@ class GuestFilesVaultTests(DormerPMSTestCase):
         self.client.login(username='propadmin', password='adminpass123')
         response = self.client.get(reverse('core:settings'))
         self.assertContains(response, 'Open Guest Files')
+
+
+class PrivateStorageTests(TestCase):
+    def test_default_backend_is_filesystem_with_no_public_url(self):
+        storage = get_private_storage()
+        self.assertIsInstance(storage, PrivateMediaStorage)
+        with self.assertRaises(ValueError):
+            storage.url('guest_uploads/1/some-file.jpg')
+
+    @override_settings(PRIVATE_STORAGE_BACKEND='s3', PRIVATE_STORAGE_BUCKET='dormer-guest-files')
+    def test_s3_backend_is_selected_when_configured(self):
+        storage = get_private_storage()
+        self.assertIsInstance(storage, PrivateS3Storage)
+
+    @override_settings(PRIVATE_STORAGE_BACKEND='s3', PRIVATE_STORAGE_BUCKET='dormer-guest-files')
+    def test_s3_backend_without_boto3_fails_clearly_instead_of_silently(self):
+        storage = PrivateS3Storage()
+        with self.assertRaises(ImproperlyConfigured):
+            storage._client()
+
+    @override_settings(DEBUG=False, TESTING=False, PRIVATE_MEDIA_ROOT=str(Path(__file__).resolve().parent.parent / 'private_media'))
+    def test_production_check_fails_when_private_media_root_is_inside_repo(self):
+        errors = private_storage_location_check(None)
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0].id, 'guests.E001')
+
+    @override_settings(DEBUG=False, TESTING=False, PRIVATE_MEDIA_ROOT='/var/data/dormer_private_media')
+    def test_production_check_passes_when_private_media_root_is_outside_repo(self):
+        self.assertEqual(private_storage_location_check(None), [])
+
+    @override_settings(DEBUG=False, TESTING=False, PRIVATE_STORAGE_BACKEND='s3', PRIVATE_STORAGE_BUCKET='dormer-guest-files')
+    def test_production_check_passes_for_configured_s3_backend(self):
+        self.assertEqual(private_storage_location_check(None), [])
+
+    @override_settings(DEBUG=False, TESTING=False, PRIVATE_STORAGE_BACKEND='s3', PRIVATE_STORAGE_BUCKET='')
+    def test_production_check_fails_for_s3_backend_without_bucket(self):
+        errors = private_storage_location_check(None)
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0].id, 'guests.E002')

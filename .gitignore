@@ -1,0 +1,35 @@
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+.venv-*/
+
+# Django local database and uploads
+db.sqlite3
+db.sqlite3-journal
+
+# Sensitive guest uploads and general media — never committed to Git.
+# Production storage location is controlled by PRIVATE_MEDIA_ROOT /
+# PRIVATE_STORAGE_BACKEND env vars (see dormer/settings.py + guests/storage.py).
+private_media/
+media/
+
+# Editor / OS cruft
+.DS_Store
+*.swp
+.idea/
+.vscode/

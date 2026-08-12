@@ -9,10 +9,7 @@ from django.db import models
 from django.utils import timezone
 
 
-from .storage import PrivateMediaStorage
-
-
-private_storage = PrivateMediaStorage()
+from .storage import get_private_storage
 
 
 def private_upload_path(instance, filename):
@@ -207,7 +204,7 @@ class GuestDocument(models.Model):
     document_type = models.CharField(max_length=16, choices=DocumentType.choices, default=DocumentType.ID_PROOF)
     file = models.FileField(
         upload_to=private_upload_path,
-        storage=private_storage,
+        storage=get_private_storage,
         validators=[FileExtensionValidator(['jpg', 'jpeg', 'png', 'webp', 'pdf'])],
     )
     original_filename = models.CharField(max_length=255)
@@ -236,7 +233,7 @@ class GuestLivePhoto(models.Model):
     session = models.ForeignKey(GuestCheckinSession, on_delete=models.SET_NULL, null=True, blank=True, related_name='live_photos')
     stay = models.ForeignKey(GuestStay, on_delete=models.SET_NULL, null=True, blank=True, related_name='live_photos')
     property = models.ForeignKey('properties.Property', on_delete=models.CASCADE, related_name='guest_live_photos')
-    file = models.ImageField(upload_to=private_upload_path, storage=private_storage)
+    file = models.ImageField(upload_to=private_upload_path, storage=get_private_storage)
     captured_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
     captured_at = models.DateTimeField(default=timezone.now)
     original_filename = models.CharField(max_length=255, blank=True)

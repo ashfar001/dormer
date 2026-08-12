@@ -10,10 +10,17 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import os
+import sys
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# True when running under `manage.py test` (Django's test runner forces
+# DEBUG=False, which would otherwise trip the production-only private
+# storage check in guests/checks.py).
+TESTING = 'test' in sys.argv or 'PYTEST_CURRENT_TEST' in os.environ
 
 
 # Quick-start development settings - unsuitable for production
@@ -131,7 +138,22 @@ STATICFILES_DIRS = [BASE_DIR / 'static']
 
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
-PRIVATE_MEDIA_ROOT = BASE_DIR / 'private_media'
+
+# Private storage for guest-sensitive files (ID proofs, passports, visas,
+# live photos). Never wired to a public URL (see dormer/urls.py — only
+# MEDIA_ROOT is served there). In production this MUST point outside the
+# Git working tree via the PRIVATE_MEDIA_ROOT env var, or use the S3
+# backend below — enforced by the system check in guests/checks.py.
+PRIVATE_STORAGE_BACKEND = os.environ.get('PRIVATE_STORAGE_BACKEND', 'filesystem')
+PRIVATE_MEDIA_ROOT = os.environ.get('PRIVATE_MEDIA_ROOT', str(BASE_DIR / 'private_media'))
+
+# Only used when PRIVATE_STORAGE_BACKEND=s3 (see guests/storage.py).
+PRIVATE_STORAGE_BUCKET = os.environ.get('PRIVATE_STORAGE_BUCKET', '')
+PRIVATE_STORAGE_REGION = os.environ.get('PRIVATE_STORAGE_REGION', '')
+PRIVATE_STORAGE_ENDPOINT_URL = os.environ.get('PRIVATE_STORAGE_ENDPOINT_URL') or None
+PRIVATE_STORAGE_ACCESS_KEY = os.environ.get('PRIVATE_STORAGE_ACCESS_KEY') or None
+PRIVATE_STORAGE_SECRET_KEY = os.environ.get('PRIVATE_STORAGE_SECRET_KEY') or None
+
 GUEST_FILE_RETENTION_DAYS = 180
 DOMESTIC_NATIONALITIES = ['india', 'indian']
 
