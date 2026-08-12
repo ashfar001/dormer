@@ -1,0 +1,13 @@
+<p>OTP sent to <strong>{{ guest.mobile_number }}</strong>. Ask the guest to read it out — it is never shown here.</p>
+<form method="post" action="{% url 'loyalty:verify-redeem' redemption.pk %}" class="ds-form">
+  {% csrf_token %}
+  <div class="ds-field">
+    <label for="id_otp">Enter the 6-digit code</label>
+    <input type="text" name="otp" id="id_otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="••••••" required>
+  </div>
+  <button class="button primary" type="submit"><i data-lucide="check"></i> Verify &amp; Apply</button>
+</form>
+<form method="post" action="{% url 'loyalty:send-otp' guest.pk %}" class="ds-form" style="margin-top:10px">
+  {% csrf_token %}
+  <button class="button ghost compact" type="submit"><i data-lucide="rotate-cw"></i> Resend OTP</button>
+</form>

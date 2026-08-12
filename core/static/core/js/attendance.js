@@ -1,0 +1,47 @@
+(function () {
+  const buttons = document.querySelectorAll('.attendance-btn');
+  if (!buttons.length) return;
+
+  buttons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      const status = document.getElementById(button.dataset.statusTarget);
+      if (!navigator.geolocation) {
+        if (status) status.textContent = 'Geolocation is not supported on this device.';
+        return;
+      }
+      button.disabled = true;
+      navigator.geolocation.getCurrentPosition(
+        function (position) {
+          const payload = new URLSearchParams();
+          payload.append('latitude', position.coords.latitude);
+          payload.append('longitude', position.coords.longitude);
+          fetch(button.dataset.url, {
+            method: 'POST',
+            headers: {
+              'X-CSRFToken': button.dataset.csrf,
+              'Content-Type': 'application/x-www-form-urlencoded'
+            },
+            body: payload
+          }).then((response) => response.json())
+            .then((data) => {
+              if (data.ok) {
+                window.location.reload();
+              } else {
+                button.disabled = false;
+                if (status) status.textContent = data.error || 'Action failed.';
+              }
+            })
+            .catch(() => {
+              button.disabled = false;
+              if (status) status.textContent = 'Action failed.';
+            });
+        },
+        function () {
+          button.disabled = false;
+          if (status) status.textContent = 'Location permission is required to clock in/out.';
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    });
+  });
+}());

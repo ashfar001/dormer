@@ -1,0 +1,33 @@
+{% for row in rows %}
+  {% with assignment=row.assignment record=row.record %}
+  <div class="premium-card" style="margin-bottom:1rem">
+    <h3>{{ assignment.property.name }}</h3>
+    <p class="muted">{{ assignment.get_attendance_mode_display }}</p>
+    <p id="status-{{ assignment.property_id }}">
+      {% if record.clock_in_at %}
+        Clocked in at {{ record.clock_in_at|time:"H:i" }}
+        {% if record.clock_out_at %} — clocked out at {{ record.clock_out_at|time:"H:i" }}{% endif %}
+      {% else %}
+        Not clocked in yet today.
+      {% endif %}
+    </p>
+    <div class="table-actions">
+      {% if not record.clock_in_at %}
+        <button class="button primary compact attendance-btn" data-action="clock-in"
+          data-url="{% url 'attendance:clock_in' assignment.property_id %}"
+          data-csrf="{{ csrf_token }}" data-status-target="status-{{ assignment.property_id }}">
+          <i data-lucide="log-in"></i> Clock In
+        </button>
+      {% elif assignment.attendance_mode == 'clock_in_out' and not record.clock_out_at %}
+        <button class="button ghost compact attendance-btn" data-action="clock-out"
+          data-url="{% url 'attendance:clock_out' assignment.property_id %}"
+          data-csrf="{{ csrf_token }}" data-status-target="status-{{ assignment.property_id }}">
+          <i data-lucide="log-out"></i> Clock Out
+        </button>
+      {% endif %}
+    </div>
+  </div>
+  {% endwith %}
+{% empty %}
+  <p class="empty">You have no active property assignments yet. Ask your manager or admin to assign you.</p>
+{% endfor %}

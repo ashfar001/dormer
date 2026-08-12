@@ -1,0 +1,12 @@
+<p><b class="status-badge good-status">✅ Loyalty discount verified</b></p>
+<p>{{ redemption.discount_percent_applied }}% off ({{ redemption.tier.name }}) — new balance due: <strong>₹{{ folio.balance_due }}</strong>.</p>
+{% if reload_to_refresh_bill %}
+<script>
+  // The surrounding page (e.g. the checkout modal's bill/amount-paid
+  // fields) was rendered before this discount existed — reload once to
+  // pick up the recalculated totals, then reopen the checkout modal.
+  window.setTimeout(function () {
+    window.location.href = window.location.pathname + '?open_checkout=1';
+  }, 900);
+</script>
+{% endif %}

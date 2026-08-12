@@ -1,3 +1,5 @@
+from django.conf import settings
+from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
@@ -7,6 +9,15 @@ class Property(models.Model):
     name = models.CharField(max_length=120)
     code = models.SlugField(unique=True)
     address = models.TextField(blank=True)
+    phone = models.CharField(max_length=20, blank=True)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    checkin_radius_meters = models.PositiveIntegerField(default=settings.ATTENDANCE_DEFAULT_RADIUS_METERS, blank=True)
+    # A shared password (never stored in plaintext, never hardcoded) that
+    # gates sensitive Inventory actions — Add Product and Stock In/Out — on
+    # top of the existing admin-only role check. Set from Settings > System
+    # by a Property Admin or Super Admin. See Property.set_stock_action_password.
+    stock_action_password = models.CharField(max_length=128, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -14,6 +25,18 @@ class Property(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def has_stock_action_password(self):
+        return bool(self.stock_action_password)
+
+    def set_stock_action_password(self, raw_password):
+        self.stock_action_password = make_password(raw_password)
+
+    def check_stock_action_password(self, raw_password):
+        if not self.stock_action_password or not raw_password:
+            return False
+        return check_password(raw_password, self.stock_action_password)
 
 
 class Floor(models.Model):
@@ -59,6 +82,7 @@ class Bed(models.Model):
         CLEANING = 'cleaning', 'Cleaning'
         MAINTENANCE = 'maintenance', 'Maintenance'
         RESERVED = 'reserved', 'Reserved'
+        BLOCKED = 'blocked', 'Blocked'
 
     room = models.ForeignKey(Room, on_delete=models.CASCADE, related_name='beds')
     label = models.CharField(max_length=40)
@@ -86,3 +110,52 @@ class Bed(models.Model):
     def clean(self):
         if self.locked_until and self.locked_until < timezone.now() and self.status == self.Status.RESERVED:
             raise ValidationError('Expired reserved beds should be released before saving.')
+
+
+class MaintenanceTicket(models.Model):
+    """A reported issue against a bed — what "Create ticket" on the
+    Maintenance page produces. Opening a ticket blocks the bed
+    (``Bed.status`` -> ``MAINTENANCE``); resolving it clears the block.
+
+    Kept separate from ``GuestStayNote`` (note_type=maintenance) because
+    that model requires a ``GuestStay`` and most maintenance issues — a
+    broken reading light, a jammed locker — are reported against an empty
+    bed with no guest currently in it.
+    """
+
+    class Priority(models.TextChoices):
+        LOW = 'low', 'Low'
+        MEDIUM = 'medium', 'Medium'
+        HIGH = 'high', 'High'
+
+    class Status(models.TextChoices):
+        OPEN = 'open', 'Open'
+        RESOLVED = 'resolved', 'Resolved'
+
+    bed = models.ForeignKey(Bed, on_delete=models.CASCADE, related_name='maintenance_tickets')
+    description = models.CharField(max_length=280)
+    priority = models.CharField(max_length=12, choices=Priority.choices, default=Priority.MEDIUM)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.OPEN)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.bed} — {self.get_priority_display()} ({self.get_status_display()})'
+
+    @property
+    def property(self):
+        return self.bed.room.property
+
+    def resolve(self, user):
+        self.status = self.Status.RESOLVED
+        self.resolved_by = user
+        self.resolved_at = timezone.now()
+        self.save(update_fields=['status', 'resolved_by', 'resolved_at'])
+        if self.bed.status == Bed.Status.MAINTENANCE:
+            self.bed.status = Bed.Status.AVAILABLE
+            self.bed.save(update_fields=['status'])

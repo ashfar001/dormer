@@ -7,7 +7,6 @@ from io import TextIOWrapper
 from xml.etree import ElementTree as ET
 
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required
 from django.contrib.staticfiles.storage import staticfiles_storage
 from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
@@ -15,8 +14,11 @@ from django.db.models import Count, DecimalField, ExpressionWrapper, F, Q, Sum
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
+from accounts.permissions import Role, role_required, scope_queryset
 from audit.utils import log_action
+from core.pagination import paginate
 from finance.models import Payment
 from properties.models import Property
 
@@ -30,14 +32,14 @@ REUSABLE_ASSET_KEYWORDS = [
     'room equipment',
 ]
 
-
-def _staff_property(user):
-    profile = getattr(user, 'staff_profile', None)
-    return getattr(profile, 'property', None)
-
-
-def _active_property(user):
-    return _staff_property(user) or Property.objects.first()
+# Inventory management is admin-only; role_required() with no extra roles
+# means ADMIN_ROLES (super_admin/property_admin) only. On top of that role
+# check, Add Product and Stock In/Out (inventory/forms.py's
+# StockActionPasswordMixin) also require the property's shared stock action
+# password, set under Settings > System. POS/guest purchases are untouched.
+INVENTORY_ROLES = ()
+# The POS is also operated by reception staff selling to guests at the desk.
+POS_ROLES = (Role.RECEPTIONIST,)
 
 
 def _convenience_products(queryset):
@@ -71,12 +73,12 @@ PRODUCT_IMAGE_MAP = {
 
 
 def _product_image_url(product):
+    # Trust the DB field rather than a storage.exists() stat call per
+    # product — that's a filesystem/network round trip on every dashboard
+    # and POS load. A stale reference (file manually deleted from disk)
+    # just 404s the <img>, same as any other broken image.
     if product.image:
-        try:
-            if product.image.storage.exists(product.image.name):
-                return product.image.url
-        except Exception:
-            pass
+        return product.image.url
     name = product.name.lower()
     filename = 'generic.png'
     for keyword, mapped in PRODUCT_IMAGE_MAP.items():
@@ -92,9 +94,8 @@ def _attach_product_images(products):
     return products
 
 
-@login_required
+@role_required(*INVENTORY_ROLES)
 def dashboard(request):
-    property_obj = _active_property(request.user)
     items = _convenience_products(
         InventoryItem.objects.select_related('property', 'supplier')
         .annotate(
@@ -109,10 +110,8 @@ def dashboard(request):
             ),
         )
     )
-    transactions = InventoryTransaction.objects.select_related('item', 'supplier', 'created_by', 'property')
-    if property_obj and not request.user.is_superuser:
-        items = items.filter(property=property_obj)
-        transactions = transactions.filter(property=property_obj)
+    items = scope_queryset(request, items)
+    transactions = scope_queryset(request, InventoryTransaction.objects.select_related('item', 'supplier', 'created_by', 'property'))
     query = request.GET.get('q', '')
     category = request.GET.get('category', '')
     stock_status = request.GET.get('stock_status', '')
@@ -184,19 +183,17 @@ def dashboard(request):
     ).values('item__name').annotate(total=Sum('quantity')).order_by('-total')
     most_sold_product = sold_rows.first()
     slow_moving_product = sold_rows.order_by('total').first()
-    filter_suppliers = Supplier.objects.all()
-    suppliers = Supplier.objects.all()
-    if property_obj and not request.user.is_superuser:
-        filter_suppliers = filter_suppliers.filter(property=property_obj)
-        suppliers = suppliers.filter(property=property_obj)
-    suppliers = suppliers.annotate(product_count=Count('products')).order_by('name')[:5]
+    filter_suppliers = scope_queryset(request, Supplier.objects.all())
+    suppliers = scope_queryset(request, Supplier.objects.all()).annotate(product_count=Count('products')).order_by('name')[:5]
 
-    item_list = _attach_product_images(list(items))
+    total_items_count = items.count()
+    item_page = paginate(request, items.order_by('name'), per_page=24)
+    _attach_product_images(item_page.object_list)
     return render(request, 'inventory/dashboard.html', {
-        'items': item_list,
+        'items': item_page,
         'low_stock_items': low_stock_items,
         'transactions': transactions[:20],
-        'total_items': len(item_list),
+        'total_items': total_items_count,
         'total_stock': items.aggregate(total=Sum('current_stock'))['total'] or 0,
         'low_stock_count': low_stock_items.count(),
         'out_of_stock_count': items.filter(current_stock__lte=0).count(),
@@ -220,12 +217,9 @@ def dashboard(request):
     })
 
 
-@login_required
+@role_required(*INVENTORY_ROLES)
 def item_detail(request, pk):
-    property_obj = _active_property(request.user)
-    items = _convenience_products(InventoryItem.objects.select_related('property', 'supplier'))
-    if property_obj and not request.user.is_superuser:
-        items = items.filter(property=property_obj)
+    items = scope_queryset(request, _convenience_products(InventoryItem.objects.select_related('property', 'supplier')))
     item = get_object_or_404(items, pk=pk)
     item.pos_image_url = _product_image_url(item)
     transactions = item.transactions.select_related('supplier', 'created_by', 'property')[:40]
@@ -259,27 +253,31 @@ def item_detail(request, pk):
     })
 
 
-@login_required
+@role_required(*INVENTORY_ROLES, require_property=True)
 def add_item(request):
-    return item_form(request)
+    return item_form(request, require_stock_password=True)
 
 
-@login_required
+@role_required(*INVENTORY_ROLES, require_property=True)
 def edit_item(request, pk):
+    # Editing an existing product's price/category/photo/etc. isn't gated —
+    # only creating one is. (current_stock is still editable here; see the
+    # note on inventory.forms.StockActionPasswordMixin if that changes.)
     return item_form(request, pk=pk)
 
 
-def item_form(request, pk=None):
-    property_obj = _active_property(request.user)
-    queryset = InventoryItem.objects.all()
-    if property_obj and not request.user.is_superuser:
-        queryset = queryset.filter(property=property_obj)
+def item_form(request, pk=None, require_stock_password=False):
+    property_obj = request.active_property
+    queryset = scope_queryset(request, InventoryItem.objects.all())
     item = get_object_or_404(queryset, pk=pk) if pk else None
     initial = {}
     scanned_barcode = request.GET.get('barcode', '')
     if scanned_barcode and not item:
         initial['barcode'] = scanned_barcode
-    form = InventoryItemForm(request.POST or None, request.FILES or None, property=property_obj, instance=item, initial=initial)
+    form = InventoryItemForm(
+        request.POST or None, request.FILES or None, property=property_obj, instance=item,
+        initial=initial, require_stock_password=require_stock_password,
+    )
     if request.method == 'POST' and form.is_valid():
         item = form.save(commit=False)
         if not item.property_id:
@@ -290,15 +288,45 @@ def item_form(request, pk=None):
         else:
             item.archived_at = None
         item.save()
-        log_action(request, 'inventory.item_updated' if pk else 'inventory.item_created', obj=item, property=item.property)
+        metadata = {'authorized_via': 'stock_action_password'} if require_stock_password else {}
+        log_action(request, 'inventory.item_updated' if pk else 'inventory.item_created', obj=item, property=item.property, metadata=metadata)
         messages.success(request, 'Product saved.')
         return redirect('inventory:dashboard')
     return render(request, 'inventory/item_form.html', {'form': form, 'item': item})
 
 
-@login_required
+@role_required(*INVENTORY_ROLES)
+def supplier_list(request):
+    suppliers = scope_queryset(request, Supplier.objects.annotate(product_count=Count('products'))).order_by('name')
+    return render(request, 'inventory/supplier_list.html', {'suppliers': suppliers})
+
+
+@role_required(*INVENTORY_ROLES, require_property=True)
+def add_supplier(request):
+    return supplier_form(request)
+
+
+@role_required(*INVENTORY_ROLES, require_property=True)
+def edit_supplier(request, pk):
+    return supplier_form(request, pk=pk)
+
+
+def supplier_form(request, pk=None):
+    property_obj = request.active_property
+    queryset = scope_queryset(request, Supplier.objects.all())
+    supplier = get_object_or_404(queryset, pk=pk) if pk else None
+    form = SupplierForm(request.POST or None, property=property_obj, instance=supplier)
+    if request.method == 'POST' and form.is_valid():
+        supplier = form.save()
+        log_action(request, 'inventory.supplier_updated' if pk else 'inventory.supplier_created', obj=supplier, property=supplier.property)
+        messages.success(request, f'Supplier "{supplier.name}" saved.')
+        return redirect('inventory:supplier_list')
+    return render(request, 'inventory/supplier_form.html', {'form': form, 'supplier': supplier, 'title': f'Edit {supplier.name}' if supplier else 'Add Supplier'})
+
+
+@role_required(*INVENTORY_ROLES, require_property=True)
 def add_transaction(request):
-    property_obj = _active_property(request.user)
+    property_obj = request.active_property
     initial = {}
     movement_type = request.GET.get('type')
     item_id = request.GET.get('item')
@@ -323,33 +351,31 @@ def add_transaction(request):
             if updates:
                 updates.append('updated_at')
                 transaction.item.save(update_fields=updates)
-        log_action(request, 'inventory.stock_moved', obj=transaction, property=property_obj)
+        log_action(
+            request, 'inventory.stock_moved', obj=transaction, property=property_obj,
+            metadata={'authorized_via': 'stock_action_password', 'movement_type': transaction.movement_type},
+        )
         messages.success(request, 'Stock movement recorded.')
         return redirect('inventory:dashboard')
     return render(request, 'inventory/transaction_form.html', {'form': form})
 
 
-@login_required
+@role_required(*INVENTORY_ROLES)
 def barcode_lookup(request):
-    property_obj = _active_property(request.user)
     barcode = request.GET.get('barcode', '').strip()
     if not barcode:
         return JsonResponse({'found': False, 'error': 'Barcode is required.'}, status=400)
-    products = InventoryItem.objects.filter(barcode=barcode, is_archived=False)
-    if property_obj and not request.user.is_superuser:
-        products = products.filter(property=property_obj)
+    products = scope_queryset(request, InventoryItem.objects.filter(barcode=barcode, is_archived=False))
     product = products.first()
     if product:
         return JsonResponse({'found': True, 'url': request.build_absolute_uri(product.get_absolute_url())})
     return JsonResponse({'found': False, 'add_url': request.build_absolute_uri(f'/inventory/items/add/?barcode={barcode}')})
 
 
-@login_required
+@role_required(*INVENTORY_ROLES)
+@require_POST
 def generate_barcode(request, pk):
-    property_obj = _active_property(request.user)
-    products = InventoryItem.objects.filter(is_archived=False)
-    if property_obj and not request.user.is_superuser:
-        products = products.filter(property=property_obj)
+    products = scope_queryset(request, InventoryItem.objects.filter(is_archived=False))
     product = get_object_or_404(products, pk=pk)
     if not product.barcode:
         product.barcode = f'DMR{product.property_id}{product.pk:08d}'
@@ -358,12 +384,10 @@ def generate_barcode(request, pk):
     return redirect('inventory:item_detail', pk=product.pk)
 
 
-@login_required
+@role_required(*INVENTORY_ROLES)
+@require_POST
 def generate_missing_barcodes(request):
-    property_obj = _active_property(request.user)
-    products = InventoryItem.objects.filter(is_archived=False, barcode='')
-    if property_obj and not request.user.is_superuser:
-        products = products.filter(property=property_obj)
+    products = scope_queryset(request, InventoryItem.objects.filter(is_archived=False, barcode=''))
     updated = 0
     for product in products:
         product.barcode = f'DMR{product.property_id}{product.pk:08d}'
@@ -373,12 +397,9 @@ def generate_missing_barcodes(request):
     return redirect('inventory:dashboard')
 
 
-@login_required
+@role_required(*INVENTORY_ROLES)
 def barcode_label(request, pk):
-    property_obj = _active_property(request.user)
-    products = InventoryItem.objects.filter(is_archived=False)
-    if property_obj and not request.user.is_superuser:
-        products = products.filter(property=property_obj)
+    products = scope_queryset(request, InventoryItem.objects.filter(is_archived=False))
     product = get_object_or_404(products, pk=pk)
     html = f"""
     <html><head><title>{product.name} Label</title><style>
@@ -389,12 +410,9 @@ def barcode_label(request, pk):
     return HttpResponse(html)
 
 
-@login_required
+@role_required(*INVENTORY_ROLES)
 def archive_item(request, pk):
-    property_obj = _active_property(request.user)
-    products = InventoryItem.objects.all()
-    if property_obj and not request.user.is_superuser:
-        products = products.filter(property=property_obj)
+    products = scope_queryset(request, InventoryItem.objects.all())
     product = get_object_or_404(products, pk=pk)
     if request.method == 'POST':
         product.archive()
@@ -404,12 +422,9 @@ def archive_item(request, pk):
     return redirect('inventory:item_detail', pk=product.pk)
 
 
-@login_required
+@role_required(*INVENTORY_ROLES)
 def delete_item(request, pk):
-    property_obj = _active_property(request.user)
-    products = InventoryItem.objects.all()
-    if property_obj and not request.user.is_superuser:
-        products = products.filter(property=property_obj)
+    products = scope_queryset(request, InventoryItem.objects.all())
     product = get_object_or_404(products, pk=pk)
     if request.method != 'POST':
         return redirect('inventory:item_detail', pk=product.pk)
@@ -420,15 +435,16 @@ def delete_item(request, pk):
         messages.success(request, 'Product has history, so it was archived and hidden from active inventory.')
         return redirect('inventory:dashboard')
     product_label = str(product)
+    product_property = product.property
     product.delete()
-    log_action(request, 'inventory.item_deleted', property=property_obj, metadata={'product': product_label})
+    log_action(request, 'inventory.item_deleted', property=product_property, metadata={'product': product_label})
     messages.success(request, 'Unused product permanently deleted.')
     return redirect('inventory:dashboard')
 
 
-@login_required
+@role_required(*INVENTORY_ROLES, require_property=True)
 def import_products(request):
-    property_obj = _active_property(request.user)
+    property_obj = request.active_property
     form = ExcelImportForm(request.POST or None, request.FILES or None)
     preview = None
     if request.method == 'POST' and request.POST.get('confirm') == '1':
@@ -454,7 +470,7 @@ def import_products(request):
     return render(request, 'inventory/import_products.html', {'form': form, 'preview': preview})
 
 
-@login_required
+@role_required(*INVENTORY_ROLES)
 def sample_import_template(request):
     headers = [
         'product_name', 'category', 'sku', 'barcode', 'current_stock', 'minimum_stock',
@@ -468,7 +484,7 @@ def sample_import_template(request):
     return response
 
 
-@login_required
+@role_required(*INVENTORY_ROLES)
 def sample_stock_update_template(request):
     headers = ['sku', 'barcode', 'product_name', 'category', 'quantity', 'movement_type', 'reason', 'notes']
     response = HttpResponse(content_type='text/csv')
@@ -480,14 +496,11 @@ def sample_stock_update_template(request):
     return response
 
 
-@login_required
+@role_required(*INVENTORY_ROLES)
 def export_report(request):
-    property_obj = _active_property(request.user)
-    products = _convenience_products(
+    products = scope_queryset(request, _convenience_products(
         InventoryItem.objects.select_related('supplier', 'property').annotate(total_sales=Sum('sale_items__quantity'))
-    )
-    if property_obj and not request.user.is_superuser:
-        products = products.filter(property=property_obj)
+    ))
     response = HttpResponse(content_type='text/csv')
     response['Content-Disposition'] = 'attachment; filename="dormer_inventory_report.csv"'
     writer = csv.writer(response)
@@ -518,24 +531,18 @@ def export_report(request):
     return response
 
 
-@login_required
+@role_required(*POS_ROLES)
 def guest_purchase(request):
-    property_obj = _active_property(request.user)
-    products = _convenience_products(
+    products = scope_queryset(request, _convenience_products(
         InventoryItem.objects.select_related('supplier', 'property')
         .filter(is_archived=False, is_active=True)
-    )
-    if property_obj and not request.user.is_superuser:
-        products = products.filter(property=property_obj)
+    ))
     products = _attach_product_images(list(products))
-    recent_purchases = (
+    recent_purchases = scope_queryset(request, (
         GuestPurchase.objects.select_related('guest', 'staff')
         .prefetch_related('items__product')
         .order_by('-created_at')
-    )
-    if property_obj and not request.user.is_superuser:
-        recent_purchases = recent_purchases.filter(property=property_obj)
-    recent_purchases = recent_purchases[:20]
+    ))[:20]
     categories = InventoryItem.Category.choices
     return render(request, 'inventory/guest_purchase.html', {
         'products': products,
@@ -544,16 +551,13 @@ def guest_purchase(request):
     })
 
 
-@login_required
+@role_required(*POS_ROLES)
 def pos_product_search(request):
-    property_obj = _active_property(request.user)
     query = request.GET.get('q', '').strip()
     category = request.GET.get('category', '').strip()
-    products = _convenience_products(
+    products = scope_queryset(request, _convenience_products(
         InventoryItem.objects.filter(is_archived=False, is_active=True)
-    )
-    if property_obj and not request.user.is_superuser:
-        products = products.filter(property=property_obj)
+    ))
     if query:
         products = products.filter(
             Q(name__icontains=query)
@@ -578,17 +582,14 @@ def pos_product_search(request):
     return JsonResponse({'products': data})
 
 
-@login_required
+@role_required(*POS_ROLES)
 def pos_barcode_add(request):
-    property_obj = _active_property(request.user)
     barcode = request.GET.get('barcode', '').strip()
     if not barcode:
         return JsonResponse({'found': False, 'error': 'Barcode required.'}, status=400)
-    products = _convenience_products(
+    products = scope_queryset(request, _convenience_products(
         InventoryItem.objects.filter(barcode=barcode, is_archived=False, is_active=True)
-    )
-    if property_obj and not request.user.is_superuser:
-        products = products.filter(property=property_obj)
+    ))
     product = products.first()
     if not product:
         return JsonResponse({'found': False, 'error': 'Product not found.'})
@@ -608,27 +609,86 @@ def pos_barcode_add(request):
     })
 
 
-@login_required
+@role_required(*POS_ROLES)
 def pos_guest_search(request):
     from guests.models import Guest
-    property_obj = _active_property(request.user)
     query = request.GET.get('q', '').strip()
-    guests = Guest.objects.all()
-    if property_obj and not request.user.is_superuser:
-        guests = guests.filter(stays__property=property_obj).distinct()
+    guests = scope_queryset(request, Guest.objects.all(), field='stays__property').distinct()
     if query:
         guests = guests.filter(
-            Q(name__icontains=query) | Q(mobile_number__icontains=query)
-        )
-    data = [{'id': g.pk, 'name': g.name, 'phone': g.mobile_number} for g in guests[:15]]
+            Q(name__icontains=query)
+            | Q(mobile_number__icontains=query)
+            | Q(id_number__icontains=query)
+            | Q(stays__bed__room__name__icontains=query)
+            | Q(stays__bed__label__icontains=query)
+        ).distinct()
+    data = [
+        {
+            'id': g.pk,
+            'name': g.name,
+            'phone': g.mobile_number,
+            'id_number': g.id_number,
+        }
+        for g in guests[:15]
+    ]
     return JsonResponse({'guests': data})
 
 
-@login_required
+def _create_pos_payment(property_obj, guest, total, payment_method, notes, staff):
+    """Record the finance-side payment for a POS sale, with model validation."""
+    finance_method = {
+        GuestPurchase.PaymentMethod.CASH: Payment.Method.CASH,
+        GuestPurchase.PaymentMethod.UPI: Payment.Method.UPI,
+        GuestPurchase.PaymentMethod.CARD: Payment.Method.CARD,
+    }.get(payment_method, Payment.Method.CASH)
+    payment = Payment(
+        property=property_obj,
+        guest=guest,
+        amount=total,
+        method=finance_method,
+        status=Payment.Status.COLLECTED,
+        reference='Inventory sale',
+        notes=notes or 'Guest convenience product purchase',
+        collected_by=staff,
+    )
+    payment.full_clean()
+    payment.save()
+    return payment
+
+
+def _record_sale_lines(purchase, lines, property_obj, guest, payment, staff):
+    """Create purchase line items and stock movements for locked products.
+
+    Callers must hold ``select_for_update`` locks on the products and run
+    inside a transaction; quantities are re-checked here under the lock.
+    """
+    for product, quantity in lines:
+        if product.current_stock < quantity:
+            raise ValidationError(f'Only {product.current_stock} {product.unit} of {product.name} in stock.')
+        GuestPurchaseItem.objects.create(
+            purchase=purchase,
+            product=product,
+            quantity=quantity,
+            unit_price=product.selling_price,
+            total_price=product.selling_price * quantity,
+        )
+        InventoryTransaction.objects.create(
+            property=property_obj,
+            item=product,
+            movement_type=InventoryTransaction.MovementType.SALE,
+            quantity=quantity,
+            reason=InventoryTransaction.Reason.SOLD_TO_GUEST,
+            guest=guest,
+            payment=payment,
+            created_by=staff,
+            notes=f'Sale bill {purchase.bill_number}',
+        )
+
+
+@role_required(*POS_ROLES, require_property=True)
+@require_POST
 def pos_api_sale(request):
-    if request.method != 'POST':
-        return JsonResponse({'error': 'POST required.'}, status=405)
-    property_obj = _active_property(request.user)
+    property_obj = request.active_property
     try:
         body = json.loads(request.body)
     except (json.JSONDecodeError, ValueError):
@@ -638,84 +698,68 @@ def pos_api_sale(request):
         return JsonResponse({'error': 'Cart is empty.'}, status=400)
     guest_id = body.get('guest_id')
     payment_method = body.get('payment_method', 'cash')
-    discount = Decimal(str(body.get('discount', 0)))
+    try:
+        discount = Decimal(str(body.get('discount', 0)))
+    except InvalidOperation:
+        return JsonResponse({'error': 'Invalid discount.'}, status=400)
+    if discount < 0:
+        return JsonResponse({'error': 'Discount cannot be negative.'}, status=400)
     notes = body.get('notes', '')
     guest = None
     if guest_id:
         from guests.models import Guest
-        guest = Guest.objects.filter(pk=guest_id).first()
-    # Validate cart items
-    lines = []
+        guest = Guest.objects.filter(pk=guest_id, stays__property=property_obj).distinct().first()
+        if guest is None:
+            return JsonResponse({'error': 'Guest not found for this property.'}, status=400)
+    quantities = {}
     for item in cart:
-        product = InventoryItem.objects.filter(
-            pk=item.get('product_id'), is_archived=False, is_active=True
-        ).first()
-        if not product:
-            return JsonResponse({'error': f'Product ID {item.get("product_id")} not found.'}, status=400)
-        qty = Decimal(str(item.get('quantity', 1)))
+        try:
+            qty = Decimal(str(item.get('quantity', 1)))
+        except InvalidOperation:
+            return JsonResponse({'error': 'Invalid quantity.'}, status=400)
         if qty <= 0:
-            return JsonResponse({'error': f'Invalid quantity for {product.name}.'}, status=400)
-        if product.current_stock < qty:
-            return JsonResponse({'error': f'Only {product.current_stock} {product.unit} of {product.name} in stock.'}, status=400)
-        lines.append((product, qty))
-    subtotal = sum((p.selling_price * q for p, q in lines), Decimal('0'))
-    total = max(subtotal - discount, Decimal('0'))
+            return JsonResponse({'error': 'Quantity must be greater than zero.'}, status=400)
+        product_id = item.get('product_id')
+        quantities[product_id] = quantities.get(product_id, Decimal('0')) + qty
     valid_methods = dict(GuestPurchase.PaymentMethod.choices)
     if payment_method not in valid_methods:
         payment_method = 'cash'
-    with db_transaction.atomic():
-        payment = None
-        if payment_method != GuestPurchase.PaymentMethod.ROOM_BILL and total > 0:
-            finance_method = {
-                GuestPurchase.PaymentMethod.CASH: Payment.Method.CASH,
-                GuestPurchase.PaymentMethod.UPI: Payment.Method.UPI,
-                GuestPurchase.PaymentMethod.CARD: Payment.Method.CARD,
-            }.get(payment_method, Payment.Method.CASH)
-            payment = Payment.objects.create(
+    try:
+        with db_transaction.atomic():
+            products = list(
+                InventoryItem.objects.select_for_update().filter(
+                    pk__in=quantities.keys(), property=property_obj, is_archived=False, is_active=True,
+                )
+            )
+            if len(products) != len(quantities):
+                found = {p.pk for p in products}
+                missing = next(pk for pk in quantities if pk not in found)
+                raise ValidationError(f'Product ID {missing} not found.')
+            lines = [(product, quantities[product.pk]) for product in products]
+            subtotal = sum((p.selling_price * q for p, q in lines), Decimal('0'))
+            total = max(subtotal - discount, Decimal('0'))
+            payment = None
+            if payment_method != GuestPurchase.PaymentMethod.ROOM_BILL and total > 0:
+                payment = _create_pos_payment(property_obj, guest, total, payment_method, notes, request.user)
+            purchase = GuestPurchase.objects.create(
                 property=property_obj,
                 guest=guest,
-                amount=total,
-                method=finance_method,
-                status=Payment.Status.COLLECTED,
-                reference='Inventory sale',
-                notes=notes or 'Guest convenience product purchase',
-                collected_by=request.user,
-            )
-        purchase = GuestPurchase.objects.create(
-            property=property_obj,
-            guest=guest,
-            staff=request.user,
-            payment=payment,
-            bill_number=GuestPurchase.next_bill_number(),
-            subtotal=subtotal,
-            discount=discount,
-            total=total,
-            payment_method=payment_method,
-            payment_status=(
-                GuestPurchase.PaymentStatus.PENDING
-                if payment_method == GuestPurchase.PaymentMethod.ROOM_BILL
-                else GuestPurchase.PaymentStatus.COLLECTED
-            ),
-        )
-        for product, quantity in lines:
-            GuestPurchaseItem.objects.create(
-                purchase=purchase,
-                product=product,
-                quantity=quantity,
-                unit_price=product.selling_price,
-                total_price=product.selling_price * quantity,
-            )
-            InventoryTransaction.objects.create(
-                property=property_obj,
-                item=product,
-                movement_type=InventoryTransaction.MovementType.SALE,
-                quantity=quantity,
-                reason=InventoryTransaction.Reason.SOLD_TO_GUEST,
-                guest=guest,
+                staff=request.user,
                 payment=payment,
-                created_by=request.user,
-                notes=f'Sale bill {purchase.bill_number}',
+                bill_number=GuestPurchase.next_bill_number(),
+                subtotal=subtotal,
+                discount=discount,
+                total=total,
+                payment_method=payment_method,
+                payment_status=(
+                    GuestPurchase.PaymentStatus.PENDING
+                    if payment_method == GuestPurchase.PaymentMethod.ROOM_BILL
+                    else GuestPurchase.PaymentStatus.COLLECTED
+                ),
             )
+            _record_sale_lines(purchase, lines, property_obj, guest, payment, request.user)
+    except ValidationError as exc:
+        return JsonResponse({'error': exc.messages[0]}, status=400)
     log_action(request, 'inventory.guest_purchase', obj=purchase, property=property_obj)
     return JsonResponse({
         'success': True,
@@ -724,12 +768,9 @@ def pos_api_sale(request):
     })
 
 
-@login_required
+@role_required(*POS_ROLES)
 def purchase_bill(request, pk):
-    property_obj = _active_property(request.user)
-    purchases = GuestPurchase.objects.select_related('guest', 'property', 'staff').prefetch_related('items__product')
-    if property_obj and not request.user.is_superuser:
-        purchases = purchases.filter(property=property_obj)
+    purchases = scope_queryset(request, GuestPurchase.objects.select_related('guest', 'property', 'staff').prefetch_related('items__product'))
     purchase = get_object_or_404(purchases, pk=pk)
     return render(request, 'inventory/purchase_bill.html', {'purchase': purchase})
 
@@ -983,32 +1024,25 @@ def _apply_stock_update_rows(rows, property_obj, staff):
 
 
 def _create_guest_purchase(form, property_obj, staff):
-    lines = list(form.line_items())
-    subtotal = sum((product.selling_price * quantity for product, quantity in lines), Decimal('0'))
+    quantities = {}
+    for product, quantity in form.line_items():
+        quantities[product.pk] = quantities.get(product.pk, Decimal('0')) + quantity
     discount = form.cleaned_data.get('discount') or Decimal('0')
-    total = max(subtotal - discount, Decimal('0'))
     payment_method = form.cleaned_data['payment_method']
+    guest = form.cleaned_data.get('guest')
     with db_transaction.atomic():
+        products = list(
+            InventoryItem.objects.select_for_update().filter(pk__in=quantities.keys(), property=property_obj)
+        )
+        lines = [(product, quantities[product.pk]) for product in products]
+        subtotal = sum((product.selling_price * quantity for product, quantity in lines), Decimal('0'))
+        total = max(subtotal - discount, Decimal('0'))
         payment = None
         if payment_method != GuestPurchase.PaymentMethod.ROOM_BILL and total > 0:
-            finance_method = {
-                GuestPurchase.PaymentMethod.CASH: Payment.Method.CASH,
-                GuestPurchase.PaymentMethod.UPI: Payment.Method.UPI,
-                GuestPurchase.PaymentMethod.CARD: Payment.Method.CARD,
-            }.get(payment_method, Payment.Method.CASH)
-            payment = Payment.objects.create(
-                property=property_obj,
-                guest=form.cleaned_data.get('guest'),
-                amount=total,
-                method=finance_method,
-                status=Payment.Status.COLLECTED,
-                reference='Inventory sale',
-                notes='Guest convenience product purchase',
-                collected_by=staff,
-            )
+            payment = _create_pos_payment(property_obj, guest, total, payment_method, '', staff)
         purchase = GuestPurchase.objects.create(
             property=property_obj,
-            guest=form.cleaned_data.get('guest'),
+            guest=guest,
             staff=staff,
             payment=payment,
             bill_number=GuestPurchase.next_bill_number(),
@@ -1018,23 +1052,5 @@ def _create_guest_purchase(form, property_obj, staff):
             payment_method=payment_method,
             payment_status=GuestPurchase.PaymentStatus.PENDING if payment_method == GuestPurchase.PaymentMethod.ROOM_BILL else GuestPurchase.PaymentStatus.COLLECTED,
         )
-        for product, quantity in lines:
-            GuestPurchaseItem.objects.create(
-                purchase=purchase,
-                product=product,
-                quantity=quantity,
-                unit_price=product.selling_price,
-                total_price=product.selling_price * quantity,
-            )
-            InventoryTransaction.objects.create(
-                property=property_obj,
-                item=product,
-                movement_type=InventoryTransaction.MovementType.SALE,
-                quantity=quantity,
-                reason=InventoryTransaction.Reason.SOLD_TO_GUEST,
-                guest=purchase.guest,
-                payment=payment,
-                created_by=staff,
-                notes=f'Sale bill {purchase.bill_number}',
-            )
+        _record_sale_lines(purchase, lines, property_obj, guest, payment, staff)
     return purchase

@@ -25,7 +25,33 @@ def convenience_product_queryset(queryset):
     return queryset.exclude(query) if query is not None else queryset
 
 
-class InventoryItemForm(forms.ModelForm):
+class StockActionPasswordMixin:
+    """Adds a `stock_action_password` field, checked against the active
+    property's shared password (Property.check_stock_action_password).
+    Gates Add Product and Stock In/Out — set once by a Property Admin or
+    Super Admin under Settings > System, then required from anyone (any
+    role that can already reach the page) performing the action. Not used
+    for editing an existing product, and never for POS/guest purchases.
+    """
+
+    def _add_stock_action_password_field(self):
+        self.fields['stock_action_password'] = forms.CharField(
+            widget=forms.PasswordInput, label='Stock action password',
+            help_text='Set by a Property Admin under Settings › System.',
+        )
+
+    def clean_stock_action_password(self):
+        raw = self.cleaned_data.get('stock_action_password', '')
+        if not self.property:
+            raise ValidationError('No active property — cannot verify the stock password.')
+        if not self.property.has_stock_action_password:
+            raise ValidationError('No stock action password has been set yet. Ask a Property Admin to set one under Settings › System.')
+        if not self.property.check_stock_action_password(raw):
+            raise ValidationError('Incorrect stock action password.')
+        return raw
+
+
+class InventoryItemForm(StockActionPasswordMixin, forms.ModelForm):
     class Meta:
         model = InventoryItem
         fields = [
@@ -38,13 +64,18 @@ class InventoryItemForm(forms.ModelForm):
             'notes': forms.Textarea(attrs={'rows': 3}),
         }
 
-    def __init__(self, *args, property=None, **kwargs):
+    def __init__(self, *args, property=None, require_stock_password=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.property = property or getattr(self.instance, 'property', None)
         for field_name in ['sku', 'barcode', 'supplier', 'expiry_date', 'notes']:
             self.fields[field_name].required = False
         if property:
             self.fields['supplier'].queryset = property.suppliers.all()
+        # Only Add Product asks for this — editing an existing product's
+        # other fields (price, category, photo, etc.) doesn't touch stock
+        # and isn't gated.
+        if require_stock_password:
+            self._add_stock_action_password_field()
 
     def clean_sku(self):
         sku = self.cleaned_data.get('sku', '').strip()
@@ -97,7 +128,7 @@ class InventoryItemForm(forms.ModelForm):
         return item
 
 
-class InventoryTransactionForm(forms.ModelForm):
+class InventoryTransactionForm(StockActionPasswordMixin, forms.ModelForm):
     class Meta:
         model = InventoryTransaction
         fields = ['item', 'movement_type', 'quantity', 'purchase_price', 'supplier', 'invoice_number', 'reason', 'notes', 'movement_date']
@@ -108,12 +139,44 @@ class InventoryTransactionForm(forms.ModelForm):
 
     def __init__(self, *args, property=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.property = property
         for field_name in ['purchase_price', 'supplier', 'invoice_number', 'reason', 'notes']:
             self.fields[field_name].required = False
         if property:
             self.fields['item'].queryset = InventoryItem.objects.filter(property=property, is_active=True)
             self.fields['supplier'].queryset = property.suppliers.all()
             self.fields['item'].queryset = convenience_product_queryset(self.fields['item'].queryset)
+        # Every movement recorded here — including Adjustment, where
+        # `quantity` is treated as the absolute corrected count rather than
+        # a delta (see InventoryTransaction.apply_to_stock) — requires the
+        # property's stock action password. This is the only place stock
+        # can be changed outside a guest sale.
+        self._add_stock_action_password_field()
+
+    def clean(self):
+        cleaned_data = super().clean()
+        # Adjustment's `quantity` is the corrected absolute count (see
+        # apply_to_stock), and the model requires quantity > 0 for every
+        # movement type — a plain "0" here would otherwise reach
+        # InventoryTransaction.full_clean() inside .save() uncaught. Zeroing
+        # out a product belongs to Stock Out, which already stocks-out
+        # exactly the remaining quantity.
+        #
+        # Deliberately `raise ValidationError(...)` (a non-field error)
+        # rather than `self.add_error('quantity', ...)` here: add_error on a
+        # specific field makes ModelForm._post_clean() exclude that field
+        # from construct_instance(), so self.instance.quantity would stay
+        # None — and InventoryTransaction.clean() unconditionally runs
+        # `self.quantity <= 0` regardless of the exclude list, crashing with
+        # a TypeError instead of surfacing a clean form error.
+        if cleaned_data.get('movement_type') == InventoryTransaction.MovementType.ADJUSTMENT:
+            item = cleaned_data.get('item')
+            quantity = cleaned_data.get('quantity')
+            if quantity is not None and quantity <= 0:
+                raise ValidationError('Corrected stock count must be greater than zero — to zero out a product, use Stock Out for the remaining quantity instead.')
+            elif item is not None and quantity is not None and quantity == item.current_stock:
+                raise ValidationError('That matches the current stock count — nothing to adjust.')
+        return cleaned_data
 
 
 class SupplierForm(forms.ModelForm):
@@ -124,6 +187,27 @@ class SupplierForm(forms.ModelForm):
             'address': forms.Textarea(attrs={'rows': 2}),
             'notes': forms.Textarea(attrs={'rows': 2}),
         }
+
+    def __init__(self, *args, property=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if property and not self.instance.pk:
+            self.instance.property = property
+
+    def clean_name(self):
+        """Enforce Supplier's (property, name) unique_together by hand —
+        `property` is set on the instance rather than exposed as a form
+        field, so Django's own unique_together check never fires and a
+        duplicate would otherwise reach the database as an IntegrityError.
+        """
+        name = self.cleaned_data['name'].strip()
+        if not self.instance.property_id:
+            return name
+        duplicates = Supplier.objects.filter(property_id=self.instance.property_id, name__iexact=name)
+        if self.instance.pk:
+            duplicates = duplicates.exclude(pk=self.instance.pk)
+        if duplicates.exists():
+            raise ValidationError(f'A supplier named “{name}” already exists for this property.')
+        return name
 
 
 class ExcelImportForm(forms.Form):

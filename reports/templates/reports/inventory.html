@@ -1,0 +1,154 @@
+{% extends "core/base.html" %}
+{% block title %}Inventory Report - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Reports</p>
+    <h1>Inventory &amp; Sales</h1>
+    <p>{{ date_from }} to {{ date_to }}</p>
+  </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'inventory:export_report' %}"><i data-lucide="package-open"></i> Product Master CSV</a>
+    <a class="button ghost compact" href="{% url 'reports:inventory_export_pdf' %}?{{ request.GET.urlencode }}"><i data-lucide="file-text"></i> Export PDF</a>
+    <a class="button primary compact" href="{% url 'reports:inventory_export_excel' %}?{{ request.GET.urlencode }}"><i data-lucide="table"></i> Export Excel</a>
+  </div>
+</section>
+
+{% include "reports/_tabs.html" with active_tab="inventory" %}
+
+<section class="premium-card">
+  <form method="get" class="inventory-search">
+    <input type="date" name="from" value="{{ date_from }}" aria-label="From date">
+    <input type="date" name="to" value="{{ date_to }}" aria-label="To date">
+    <button class="button primary compact" type="submit">Apply</button>
+  </form>
+  <div class="report-presets">
+    {% for label, from_date, to_date in presets %}
+      <a class="chip-link" href="?from={{ from_date }}&to={{ to_date }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="kpi-grid">
+  <article class="kpi-card"><small>Opening Stock Value</small><strong>₹{{ kpis.opening_value|floatformat:0 }}</strong><span>as of {{ date_from }}</span></article>
+  <article class="kpi-card good"><small>Purchases (Stock In)</small><strong>₹{{ kpis.purchase_value|floatformat:0 }}</strong><span>in range</span></article>
+  <article class="kpi-card good"><small>Sales Revenue</small><strong>₹{{ kpis.sales_revenue|floatformat:0 }}</strong><span>collected sales, in range</span></article>
+  <article class="kpi-card"><small>Cost of Goods Sold</small><strong>₹{{ kpis.cogs|floatformat:0 }}</strong><span>at current purchase price</span></article>
+  <article class="kpi-card urgent"><small>Wastage</small><strong>₹{{ kpis.wastage_value|floatformat:0 }}</strong><span>damaged / expired</span></article>
+  <article class="kpi-card"><small>Closing Stock Value</small><strong>₹{{ kpis.closing_value|floatformat:0 }}</strong><span>as of {{ date_to }}</span></article>
+  <article class="kpi-card good"><small>Gross Profit</small><strong>₹{{ kpis.gross_profit|floatformat:0 }}</strong><span>revenue minus COGS</span></article>
+  <article class="kpi-card urgent"><small>Low Stock</small><strong>{{ low_stock_count }}</strong><span>of {{ total_items }} active, right now</span></article>
+</section>
+
+<section class="module-grid reports-grid">
+  <section class="panel">
+    <div class="panel-head"><div><h2>Stock Movement by Category</h2><p>Opening → in/out → closing, for the selected range.</p></div></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table">
+        <thead><tr><th>Category</th><th>Opening</th><th>Stock In</th><th>Sold</th><th>Wastage</th><th>Closing</th></tr></thead>
+        <tbody>
+          {% for category, row in category_summary %}
+            <tr>
+              <td>{{ row.category_label|default:category }}</td>
+              <td class="number-cell">{{ row.opening_qty|floatformat:0 }}</td>
+              <td class="number-cell">{{ row.stock_in_qty|floatformat:0 }}</td>
+              <td class="number-cell">{{ row.sold_qty|floatformat:0 }}</td>
+              <td class="number-cell">{{ row.wastage_qty|floatformat:0 }}</td>
+              <td class="number-cell">{{ row.closing_qty|floatformat:0 }}</td>
+            </tr>
+          {% empty %}<tr><td colspan="6"><p class="empty">No products found.</p></td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel reports-grid-full">
+    <div class="panel-head"><div><h2>Item Stock Detail</h2><p>Every item, every category — how much of each was, and is, in stock.</p></div></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table">
+        <thead>
+          <tr>
+            <th>Item</th><th>Category</th><th>Opening</th><th>Stock In</th><th>Sold</th><th>Wastage</th>
+            <th>Closing (as of {{ date_to }})</th><th>Current Stock</th>
+            <th>Purchase Price</th><th>Selling Price</th><th>Purchase Total</th><th>Sales Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in item_detail_rows %}
+            <tr>
+              <td><a href="{% url 'inventory:item_detail' row.item.pk %}">{{ row.item.name }}</a></td>
+              <td>{{ row.category_label }}</td>
+              <td class="number-cell">{{ row.opening_qty|floatformat:0 }}</td>
+              <td class="number-cell">{{ row.stock_in_qty|floatformat:0 }}</td>
+              <td class="number-cell">{{ row.sold_qty|floatformat:0 }}</td>
+              <td class="number-cell">{{ row.wastage_qty|floatformat:0 }}</td>
+              <td class="number-cell">{{ row.closing_qty|floatformat:0 }}</td>
+              <td class="number-cell">{{ row.current_stock|floatformat:0 }}</td>
+              <td class="number-cell">₹{{ row.purchase_price|floatformat:2 }}</td>
+              <td class="number-cell">₹{{ row.selling_price|floatformat:2 }}</td>
+              <td class="number-cell">₹{{ row.purchase_total|floatformat:0 }}</td>
+              <td class="number-cell">₹{{ row.sales_total|floatformat:0 }}</td>
+            </tr>
+          {% empty %}<tr><td colspan="12"><p class="empty">No products found.</p></td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><div><h2>Sales Register (by product)</h2><p>{{ sale_items|length }} line item{{ sale_items|length|pluralize }} in range.</p></div></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table">
+        <thead><tr><th>Product</th><th>Category</th><th>Qty Sold</th><th>Revenue</th></tr></thead>
+        <tbody>
+          {% for name, row in sales_by_product %}
+            <tr><td>{{ name }}</td><td>{{ row.category }}</td><td class="number-cell">{{ row.qty|floatformat:0 }}</td><td class="number-cell">₹{{ row.revenue|floatformat:0 }}</td></tr>
+          {% empty %}<tr><td colspan="4"><p class="empty">No sales in this range.</p></td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><div><h2>Purchase Register (stock in)</h2><p>What was bought into stock, in range.</p></div></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table">
+        <thead><tr><th>Product</th><th>Supplier</th><th>Qty In</th><th>Value</th></tr></thead>
+        <tbody>
+          {% for row in purchase_register %}
+            <tr><td>{{ row.item.name }}</td><td>{{ row.supplier }}</td><td class="number-cell">{{ row.qty|floatformat:0 }}</td><td class="number-cell">₹{{ row.value|floatformat:0 }}</td></tr>
+          {% empty %}<tr><td colspan="4"><p class="empty">No stock received in this range.</p></td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><div><h2>Wastage (damaged / expired)</h2><p>Write-offs in range.</p></div></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table">
+        <thead><tr><th>Product</th><th>Qty</th><th>Value</th></tr></thead>
+        <tbody>
+          {% for row in wastage_register %}
+            <tr><td>{{ row.item.name }}</td><td class="number-cell">{{ row.qty|floatformat:0 }}</td><td class="number-cell">₹{{ row.value|floatformat:0 }}</td></tr>
+          {% empty %}<tr><td colspan="3"><p class="empty">No wastage recorded in this range.</p></td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><div><h2>Low Stock (current)</h2><p>Not date-ranged — this is right now, so reordering isn't delayed.</p></div></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table">
+        <thead><tr><th>Product</th><th>Stock</th><th>Threshold</th></tr></thead>
+        <tbody>
+          {% for item in low_stock_items %}
+            <tr><td><a href="{% url 'inventory:item_detail' item.pk %}">{{ item.name }}</a></td><td class="number-cell">{{ item.current_stock|floatformat:0 }}</td><td class="number-cell">{{ item.low_stock_threshold|floatformat:0 }}</td></tr>
+          {% empty %}<tr><td colspan="3"><p class="empty">Nothing is low on stock.</p></td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</section>
+{% endblock %}

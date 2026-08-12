@@ -1,0 +1,818 @@
+/*
+  Dormer — mobile staff shell.
+
+  Loaded only when `staff_shell` is true (non-admin staff roles). It layers a
+  mobile-first app bar, tab bar and account sheet over the existing shell and
+  styles the role-aware staff dashboard (`.sd`).
+
+  Palette comes entirely from the canonical --ds-* tokens in
+  design-system.css; the tints below are soft washes of those same hues, not
+  a second palette.
+*/
+
+.staff-shell {
+  --sd-navy: var(--ds-primary);
+  --sd-navy-soft: #eef0ff;
+  --sd-navy-line: #dcdffb;
+  --sd-success: var(--ds-success);
+  --sd-success-soft: #e8f8ee;
+  --sd-warning: #ea8a1f;
+  --sd-warning-soft: #fff3e2;
+  --sd-danger: var(--ds-danger);
+  --sd-danger-soft: #ffeded;
+  --sd-accent: #b8730a;
+  --sd-accent-soft: #fff4de;
+  --sd-info: #1d4ed8;
+  --sd-info-soft: #e8efff;
+  --sd-card: var(--ds-surface);
+  --sd-line: var(--ds-border);
+  --sd-muted: var(--ds-muted);
+  --sd-ink: var(--ds-text);
+  --sd-r: 18px;
+  --sd-r-sm: 14px;
+  --sd-shadow: 0 2px 10px rgba(17, 24, 39, .05);
+  --sd-safe-b: env(safe-area-inset-bottom, 0px);
+  --sd-safe-t: env(safe-area-inset-top, 0px);
+  --sd-tabbar-h: 66px;
+}
+
+/* ---------------------------------------------------------------- app bar */
+
+.staff-appbar { display: none; }
+
+.staff-appbar-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--sd-line);
+  border-radius: 13px;
+  background: var(--sd-card);
+  color: var(--sd-ink);
+  box-shadow: var(--sd-shadow);
+  cursor: pointer;
+}
+
+.staff-appbar-btn .lucide { width: 20px; height: 20px; }
+
+.staff-appbar-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 2px solid var(--sd-card);
+  background: var(--sd-danger);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.staff-appbar-brand { display: grid; place-items: center; }
+.staff-appbar-brand img { height: 34px; width: auto; object-fit: contain; }
+
+/* ------------------------------------------------------------ dashboard */
+
+.sd {
+  display: grid;
+  gap: 24px;
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
+}
+
+.sd-h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -.01em;
+  color: var(--sd-ink);
+}
+
+.sd-section { display: grid; gap: 12px; }
+
+.sd-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sd-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sd-navy);
+}
+
+.sd-link .lucide { width: 15px; height: 15px; }
+
+/* Tinted icon chip, shared by stats, tasks, alerts and quick actions. */
+.sd-ico {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  flex: none;
+}
+
+.sd-ico .lucide { width: 20px; height: 20px; }
+
+.tone-primary { background: var(--sd-navy-soft); color: var(--sd-navy); }
+.tone-success { background: var(--sd-success-soft); color: var(--sd-success); }
+.tone-warning { background: var(--sd-warning-soft); color: var(--sd-warning); }
+.tone-danger  { background: var(--sd-danger-soft);  color: var(--sd-danger); }
+.tone-accent  { background: var(--sd-accent-soft);  color: var(--sd-accent); }
+.tone-info    { background: var(--sd-info-soft);    color: var(--sd-info); }
+
+.tone-success-text { color: var(--sd-success) !important; }
+.tone-accent-text  { color: var(--sd-accent) !important; }
+
+/* ------------------------------------------------------------------ hero */
+
+.sd-hero { display: grid; gap: 16px; }
+
+.sd-greeting p {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--sd-ink);
+}
+
+.sd-greeting h1 {
+  margin: 0 0 6px;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -.03em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.sd-greeting-sub {
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  color: var(--sd-muted) !important;
+  max-width: 30ch;
+}
+
+.sd-attend {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border-radius: var(--sd-r);
+  border: 1px solid var(--sd-line);
+  background: var(--sd-card);
+  box-shadow: var(--sd-shadow);
+}
+
+.sd-attend--in {
+  border-color: #c9ecd6;
+  background: linear-gradient(180deg, #f4fdf7, var(--sd-card) 65%);
+}
+
+.sd-attend--out { border-color: var(--sd-navy-line); }
+
+.sd-attend header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sd-attend header small {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--sd-muted);
+}
+
+.sd-attend header strong {
+  display: block;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -.02em;
+}
+
+.sd-attend--in header strong { color: var(--sd-success); }
+.sd-attend--done header strong { color: var(--sd-muted); }
+.sd-attend--out header strong,
+.sd-attend--unassigned header strong { color: var(--sd-navy); }
+
+.sd-attend-mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--sd-navy-soft);
+  color: var(--sd-navy);
+}
+
+.sd-attend--in .sd-attend-mark { background: var(--sd-success); color: #fff; }
+.sd-attend--done .sd-attend-mark { background: #eef0f4; color: var(--sd-muted); }
+
+.sd-attend-time {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+}
+
+.sd-attend-time span { color: var(--sd-muted); font-weight: 600; }
+
+.sd-attend-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--sd-muted);
+}
+
+.sd-attend-place {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sd-muted);
+}
+
+.sd-attend-place .lucide { width: 15px; height: 15px; color: var(--sd-success); flex: none; }
+.sd-attend-place em { font-style: normal; font-weight: 500; opacity: .8; }
+
+.sd-attend-error:empty { display: none; }
+
+.sd-attend-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--sd-danger-soft);
+  color: var(--sd-danger);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.sd-attend-cta {
+  margin-top: 4px;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: 13px;
+  background: var(--sd-navy);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sd-attend-cta.ghost {
+  background: var(--sd-card);
+  color: var(--sd-navy);
+  border: 1.5px solid var(--sd-navy-line);
+}
+
+.sd-attend-cta[disabled] { opacity: .55; cursor: progress; }
+
+/* --------------------------------------------------------------- glance */
+
+.sd-glance {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 45%;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  /* Bleed to the screen edge so the row reads as scrollable. */
+  margin-inline: calc(var(--ds-page-pad-mobile) * -1);
+  padding-inline: var(--ds-page-pad-mobile);
+  padding-bottom: 2px;
+}
+
+.sd-glance::-webkit-scrollbar { display: none; }
+
+.sd-stat {
+  scroll-snap-align: start;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 14px;
+  border-radius: var(--sd-r-sm);
+  border: 1px solid var(--sd-line);
+  background: var(--sd-card);
+  box-shadow: var(--sd-shadow);
+}
+
+.sd-stat .sd-ico { margin-bottom: 6px; }
+
+.sd-stat small {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--sd-muted);
+  line-height: 1.25;
+}
+
+.sd-stat strong {
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -.03em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.sd-stat strong i {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 700;
+  margin-left: 2px;
+  color: var(--sd-muted);
+}
+
+.sd-stat em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sd-muted);
+}
+
+.sd-bar {
+  display: block;
+  height: 5px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: #eceefb;
+  overflow: hidden;
+}
+
+.sd-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--sd-navy);
+  transition: width .4s ease;
+}
+
+/* ------------------------------------------------------- lists and rows */
+
+.sd-list {
+  display: grid;
+  border-radius: var(--sd-r);
+  border: 1px solid var(--sd-line);
+  background: var(--sd-card);
+  box-shadow: var(--sd-shadow);
+  overflow: hidden;
+}
+
+.sd-row,
+.sd-alert {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 68px;
+  padding: 12px 14px;
+  color: inherit;
+  border-top: 1px solid var(--sd-line);
+}
+
+.sd-list > :first-child { border-top: 0; }
+.sd-row:active, .sd-alert:active { background: #f6f7fc; }
+
+.sd-row-body { display: grid; gap: 2px; min-width: 0; }
+
+.sd-row-body strong {
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.3;
+}
+
+.sd-row-body small {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--sd-muted);
+  line-height: 1.35;
+}
+
+.sd-chev { width: 18px; height: 18px; color: #b9bece; flex: none; }
+
+.sd-pri {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.sd-pri--high   { background: var(--sd-navy-soft);    color: var(--sd-navy); }
+.sd-pri--medium { background: var(--sd-success-soft); color: var(--sd-success); }
+.sd-pri--low    { background: var(--sd-info-soft);    color: var(--sd-info); }
+
+/* Alerts carry the tone on a left rail so urgency reads before the text. */
+.sd-alert { grid-template-columns: 40px minmax(0, 1fr) auto; }
+.sd-alert--danger  { box-shadow: inset 3px 0 0 var(--sd-danger); }
+.sd-alert--warning { box-shadow: inset 3px 0 0 var(--sd-warning); }
+.sd-alert--primary { box-shadow: inset 3px 0 0 var(--sd-navy); }
+.sd-alert--success { box-shadow: inset 3px 0 0 var(--sd-success); }
+.sd-alert--danger .sd-chev { color: var(--sd-danger); }
+
+.sd-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 26px 18px;
+  text-align: center;
+  border-radius: var(--sd-r);
+  border: 1px dashed var(--sd-navy-line);
+  background: var(--sd-card);
+}
+
+.sd-empty strong { font-size: 15px; font-weight: 700; }
+.sd-empty p { margin: 0; font-size: 13px; color: var(--sd-muted); max-width: 34ch; }
+
+/* -------------------------------------------------------------- payroll */
+
+.sd-payroll {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: 18px 16px;
+  border-radius: var(--sd-r);
+  border: 1px solid var(--sd-navy-line);
+  background:
+    radial-gradient(120% 140% at 100% 0%, #f0f1ff 0%, rgba(240, 241, 255, 0) 60%),
+    linear-gradient(135deg, #f6f5ff, #eef0ff);
+}
+
+.sd-payroll-mark {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  background: var(--sd-card);
+  color: var(--sd-navy);
+  box-shadow: 0 2px 8px rgba(11, 15, 138, .12);
+}
+
+.sd-payroll-body { display: grid; gap: 2px; min-width: 0; }
+
+.sd-payroll-body small {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #4b4f86;
+}
+
+.sd-payroll-body strong {
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: -.03em;
+  line-height: 1.1;
+  color: var(--sd-navy);
+  font-variant-numeric: tabular-nums;
+}
+
+.sd-payroll-body em {
+  font-style: normal;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #5b5f92;
+}
+
+.sd-payroll-cta {
+  grid-column: 1 / -1;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 12px;
+  background: var(--sd-card);
+  color: var(--sd-navy);
+  font-size: 13.5px;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(11, 15, 138, .1);
+}
+
+.sd-payroll-cta .lucide { width: 16px; height: 16px; }
+
+.sd-payroll-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #6b6f9e;
+}
+
+/* -------------------------------------------------------- quick actions */
+
+.sd-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sd-action {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 7px;
+  padding: 13px 6px;
+  text-align: center;
+  border-radius: var(--sd-r-sm);
+  border: 1px solid var(--sd-line);
+  background: var(--sd-card);
+  box-shadow: var(--sd-shadow);
+  color: inherit;
+}
+
+.sd-action:active { transform: translateY(1px); }
+
+.sd-action small {
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  /* Hyphenate rather than break anywhere, so "Maintenance" never splits as
+     "Maintenan / ce" in a narrow tile. */
+  hyphens: auto;
+  overflow-wrap: break-word;
+}
+
+/* ------------------------------------------------------------- tab bar */
+
+.staff-tabbar { display: none; }
+
+.staff-tab {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--sd-tabbar-h);
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--sd-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.staff-tab .lucide { width: 21px; height: 21px; }
+.staff-tab span { white-space: nowrap; }
+.staff-tab.is-active { color: var(--sd-navy); }
+.staff-tab.is-active .lucide { stroke-width: 2.5; }
+
+.staff-tab-primary { color: var(--sd-navy); }
+
+.staff-tab-orb {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-top: -26px;
+  border-radius: 999px;
+  border: 4px solid var(--sd-card);
+  background: linear-gradient(150deg, #2a2fd6, var(--sd-navy));
+  color: #fff;
+  box-shadow: 0 10px 22px rgba(11, 15, 138, .3);
+}
+
+.staff-tab-orb .lucide { width: 23px; height: 23px; }
+
+/* -------------------------------------------------------- account sheet */
+
+/* An explicit `display` would otherwise beat the [hidden] attribute, so the
+   sheet must opt back out by hand. */
+.account-sheet[hidden],
+.sheet-backdrop[hidden] { display: none !important; }
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(9, 11, 63, .4);
+  backdrop-filter: blur(2px);
+}
+
+.account-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 41;
+  display: grid;
+  gap: 14px;
+  padding: 10px 18px calc(20px + var(--sd-safe-b));
+  border-radius: 22px 22px 0 0;
+  background: var(--sd-card);
+  box-shadow: 0 -16px 40px rgba(9, 11, 63, .18);
+  animation: sd-sheet-up .22s ease;
+}
+
+@keyframes sd-sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+.sheet-grip {
+  justify-self: center;
+  width: 42px;
+  height: 4px;
+  border-radius: 999px;
+  background: #dfe2ee;
+}
+
+.account-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.account-avatar {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  background: var(--sd-navy-soft);
+  color: var(--sd-navy);
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.account-identity strong { font-size: 17px; font-weight: 800; }
+.account-identity p { margin: 0; font-size: 13px; color: var(--sd-muted); font-weight: 600; }
+
+.account-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.account-facts > div {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ds-bg);
+}
+
+.account-facts dt { font-size: 11.5px; font-weight: 700; color: var(--sd-muted); }
+.account-facts dd { margin: 2px 0 0; font-size: 13.5px; font-weight: 700; }
+
+.account-links { display: grid; }
+
+.account-links a,
+.account-links button {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 50px;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--sd-line);
+  background: none;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-links :first-child { border-top: 0; }
+.account-links .lucide { width: 19px; height: 19px; color: var(--sd-muted); }
+
+.account-signout {
+  width: 100%;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--sd-danger-soft);
+  border-radius: 13px;
+  background: var(--sd-danger-soft);
+  color: var(--sd-danger);
+  font-size: 14.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------- mobile activation */
+
+@media (max-width: 980px) {
+  /* The dense desktop topbar is replaced wholesale on phones. */
+  .staff-shell .app-topbar { display: none; }
+  .staff-shell .bottom-nav,
+  .staff-shell .fab-action { display: none !important; }
+
+  .staff-shell .app-shell,
+  .staff-shell.app-shell { padding-bottom: 0; }
+
+  .staff-appbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr) 42px;
+    align-items: center;
+    gap: 10px;
+    padding: calc(10px + var(--sd-safe-t)) var(--ds-page-pad-mobile) 10px;
+    background: var(--ds-bg);
+  }
+
+  .staff-shell .content {
+    /* Tab bar height + orb overhang + safe area. */
+    padding: 16px var(--ds-page-pad-mobile) calc(var(--sd-tabbar-h) + 28px + var(--sd-safe-b));
+  }
+
+  .staff-tabbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 22;
+    display: flex;
+    align-items: stretch;
+    padding-bottom: var(--sd-safe-b);
+    background: var(--sd-card);
+    border-top: 1px solid var(--sd-line);
+    box-shadow: 0 -10px 28px rgba(11, 15, 138, .07);
+  }
+}
+
+/* Below ~430px a 4-up action grid leaves each label under ~80px, which is
+   not enough for a word like "Maintenance". Drop to three wider tiles. */
+@media (max-width: 419px) {
+  .sd-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* 360px-class phones also need the glance cards to claim more width. */
+@media (max-width: 380px) {
+  .sd-glance { grid-auto-columns: 52%; }
+  .sd-greeting h1 { font-size: 27px; }
+  .sd-pri { padding: 4px 8px; font-size: 11px; }
+}
+
+/* Narrow phones drop the priority pill onto its own line under the title so
+   a long task name never squeezes it. Every child is placed by name —
+   leaving any of them to auto-placement reshuffles the whole row. */
+@media (max-width: 419px) {
+  .sd-row {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "ico body chev"
+      "ico pri  chev";
+    row-gap: 8px;
+  }
+  .sd-row > .sd-ico { grid-area: ico; align-self: start; }
+  .sd-row > .sd-row-body { grid-area: body; }
+  .sd-row > .sd-pri { grid-area: pri; justify-self: start; }
+  .sd-row > .sd-chev { grid-area: chev; }
+}
+
+/* Desktop keeps the existing shell chrome; the dashboard just centres and
+   spreads into two columns instead of one long scroll. */
+@media (min-width: 981px) {
+  /* Phone chrome stays off desktop entirely — the existing sidebar and
+     topbar already cover navigation and the account menu there. */
+  .staff-appbar,
+  .staff-tabbar,
+  .account-sheet,
+  .sheet-backdrop { display: none !important; }
+  .sd { max-width: 980px; gap: 28px; }
+  .sd-hero { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); align-items: center; }
+  .sd-glance {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    overflow: visible;
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+  .sd-actions { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .sd-payroll { grid-template-columns: 46px minmax(0, 1fr) auto; }
+  .sd-payroll-cta { grid-column: auto; }
+  .sd-payroll-note { grid-column: 2 / -1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-sheet { animation: none; }
+  .sd-bar i { transition: none; }
+}

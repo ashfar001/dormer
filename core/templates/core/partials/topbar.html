@@ -7,21 +7,31 @@
     <img src="{% static 'resources/logo.png' %}" alt="The Dormer Community">
     <div>
       <span>Current property</span>
-      <strong>{{ current_property.name|default:"Dormer Main Hostel" }} <i data-lucide="chevron-down"></i></strong>
+      <strong>{{ current_property.name|default:"All properties" }}</strong>
     </div>
   </div>
+  {% if 'reception' in visible_nav %}
   <form class="global-search" action="{% url 'reception:guest_register' %}" method="get">
     <i data-lucide="search"></i>
-    <input name="q" placeholder="Search guests, rooms, bookings, invoices..." autocomplete="off">
+    <input name="q" placeholder="Search guests, mobile, ID number, room/bed, booking ID..." autocomplete="off">
   </form>
+  {% endif %}
   <div class="top-actions">
+    {% if 'reception' in visible_nav %}
     <a class="mini-button primary" href="{% url 'reception:desk_qr' %}"><i data-lucide="qr-code"></i> Desk QR</a>
     <a class="mini-button has-count" href="{% url 'reception:dashboard' %}"><i data-lucide="clipboard-check"></i> Queue{% if pending_reception_count %}<span>{{ pending_reception_count }}</span>{% endif %}</a>
+    {% endif %}
     <span class="date-chip"><i data-lucide="calendar"></i><b>{{ current_date|date:"M d, Y" }}</b><small>{{ current_date|date:"l" }}</small></span>
+    {% if 'reception' in visible_nav %}
     <a class="icon-button notification" href="{% url 'reception:dashboard' %}" aria-label="Pending verifications">
       <i data-lucide="bell"></i>
       {% if pending_reception_count %}<span>{{ pending_reception_count }}</span>{% endif %}
     </a>
+    {% else %}
+    <a class="icon-button notification" href="{% url 'attendance:my_attendance' %}" aria-label="Attendance and leave">
+      <i data-lucide="bell"></i>
+    </a>
+    {% endif %}
     <span class="profile-chip"><i data-lucide="user-round"></i><b>{{ request.user.username }}</b><small>{{ request.user.staff_profile.get_role_display|default:"Super Admin" }}</small></span>
     <form action="{% url 'logout' %}" method="post">
       {% csrf_token %}

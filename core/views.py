@@ -1,39 +1,89 @@
+from datetime import timedelta
+
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
+from django.core.cache import cache
 from django.db.models import Count, F, Q, Sum
 from django.http import JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from audit.models import AuditLog
+from audit.utils import log_action
 from accounts.models import StaffProfile
+from accounts.permissions import Role, role_required, scope_queryset
 from bookings.models import Booking
 from finance.models import Payment
 from guests.models import GuestCheckinSession, GuestStay, GuestStayNote
-from inventory.models import InventoryItem
-from properties.models import Bed, Property
+from inventory.models import GuestPurchase, InventoryItem
+from properties.models import Bed, MaintenanceTicket, Property, Room
+
+from .pagination import paginate
+from .staff_dashboard import build_context as build_staff_dashboard
+
+ALL_STAFF_ROLES = (Role.RECEPTIONIST, Role.ACCOUNTANT, Role.STAFF, Role.MANAGER)
+OPS_ROLES = (Role.RECEPTIONIST,)
+MAINTENANCE_ROLES = (Role.RECEPTIONIST, Role.STAFF)
+# Roles that get the mobile-first personal staff dashboard instead of the
+# full operational one. Admins keep the wide `core/home.html` board.
+# Accountants are deliberately excluded — their home is the Finance
+# dashboard (see `home()` below), not the attendance-first mobile card,
+# since accounting work isn't tied to being on-site every shift.
+STAFF_DASHBOARD_ROLES = (Role.RECEPTIONIST, Role.STAFF, Role.MANAGER)
 
 
-def _dashboard_metrics(user):
+def health(request):
+    return JsonResponse({'status': 'ok'})
+
+
+@login_required
+def no_property(request):
+    return render(request, 'core/no_property.html')
+
+
+@login_required
+@require_POST
+def switch_property(request):
+    from django.utils.http import url_has_allowed_host_and_scheme
+
+    from accounts.permissions import ACTIVE_PROPERTY_SESSION_KEY, is_global_admin
+
+    if is_global_admin(request.user):
+        property_id = request.POST.get('property_id')
+        if property_id:
+            request.session[ACTIVE_PROPERTY_SESSION_KEY] = int(property_id)
+        else:
+            request.session.pop(ACTIVE_PROPERTY_SESSION_KEY, None)
+    next_url = request.POST.get('next') or request.META.get('HTTP_REFERER') or ''
+    if not url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        next_url = 'core:home'
+    return redirect(next_url)
+
+
+def terms(request):
+    return render(request, 'core/terms.html')
+
+
+def privacy(request):
+    return render(request, 'core/privacy.html')
+
+
+def _dashboard_metrics(request):
     today = timezone.localdate()
-    staff_property = getattr(getattr(user, 'staff_profile', None), 'property', None)
-    sessions = GuestCheckinSession.objects.select_related('guest', 'property').pending()
-    stays = GuestStay.objects.select_related('guest', 'property', 'bed', 'bed__room')
-    beds = Bed.objects.select_related('room', 'room__property')
-    activity = AuditLog.objects.select_related('actor', 'property')
-    payments = Payment.objects.select_related('property')
-    bookings = Booking.objects.select_related('guest', 'property')
-    low_stock = InventoryItem.objects.select_related('property').filter(is_active=True)
-    notes = GuestStayNote.objects.select_related('stay', 'stay__guest', 'stay__bed', 'stay__bed__room', 'created_by')
-    if staff_property and not user.is_superuser:
-        sessions = sessions.filter(property=staff_property)
-        stays = stays.filter(property=staff_property)
-        beds = beds.filter(room__property=staff_property)
-        activity = activity.filter(property=staff_property)
-        payments = payments.filter(property=staff_property)
-        bookings = bookings.filter(property=staff_property)
-        low_stock = low_stock.filter(property=staff_property)
-        notes = notes.filter(stay__property=staff_property)
+    sessions = scope_queryset(request, GuestCheckinSession.objects.select_related('guest', 'property').prefetch_related('live_photos').pending())
+    stays = scope_queryset(request, GuestStay.objects.select_related('guest', 'property', 'bed', 'bed__room'))
+    beds = scope_queryset(request, Bed.objects.select_related('room', 'room__property'), field='room__property')
+    activity = scope_queryset(request, AuditLog.objects.select_related('actor', 'property'))
+    payments = scope_queryset(request, Payment.objects.select_related('property'))
+    bookings = scope_queryset(request, Booking.objects.select_related('guest', 'property'))
+    low_stock = scope_queryset(request, InventoryItem.objects.select_related('property').filter(is_active=True))
+    notes = scope_queryset(
+        request,
+        GuestStayNote.objects.select_related('stay', 'stay__guest', 'stay__bed', 'stay__bed__room', 'created_by'),
+        field='stay__property',
+    )
 
     bed_counts = {row['status']: row['total'] for row in beds.values('status').annotate(total=Count('id'))}
     total_beds_count = beds.count()
@@ -97,18 +147,101 @@ def _dashboard_metrics(user):
     }
 
 
-@login_required
+def _dashboard_trends(request, today):
+    """Extra, more expensive dashboard context (7/30-day trends, room board,
+    recent purchases) — split out from `_dashboard_metrics` so the 20s-cached
+    polling endpoint doesn't pay for it on every tick."""
+    sessions_all = scope_queryset(request, GuestCheckinSession.objects.all())
+    stays = scope_queryset(request, GuestStay.objects.select_related('guest', 'bed', 'bed__room'))
+    payments = scope_queryset(request, Payment.objects.filter(status=Payment.Status.COLLECTED))
+    rooms = scope_queryset(
+        request,
+        Room.objects.filter(is_active=True).annotate(
+            occupied_count=Count('beds', filter=Q(beds__status=Bed.Status.OCCUPIED)),
+            available_count=Count('beds', filter=Q(beds__status=Bed.Status.AVAILABLE)),
+            reserved_count=Count('beds', filter=Q(beds__status=Bed.Status.RESERVED)),
+            cleaning_count=Count('beds', filter=Q(beds__status=Bed.Status.CLEANING)),
+            maintenance_count=Count('beds', filter=Q(beds__status=Bed.Status.MAINTENANCE)),
+            capacity=Count('beds'),
+        ),
+    )
+    purchases = scope_queryset(
+        request,
+        GuestPurchase.objects.select_related('guest', 'staff').prefetch_related('items__product'),
+    )
+    activity = scope_queryset(request, AuditLog.objects.select_related('actor', 'property'))
+
+    week = [today - timedelta(days=offset) for offset in range(6, -1, -1)]
+    month = [today - timedelta(days=offset) for offset in range(29, -1, -1)]
+
+    def series(queryset, date_field, days, amount=False):
+        start, end = days[0], days[-1]
+        agg = Sum('amount') if amount else Count('id')
+        rows = queryset.filter(**{f'{date_field}__gte': start, f'{date_field}__lte': end}).values(date_field).annotate(total=agg)
+        by_day = {row[date_field]: row['total'] for row in rows}
+        if amount:
+            return [float(by_day.get(day) or 0) for day in days]
+        return [int(by_day.get(day) or 0) for day in days]
+
+    revenue_week = series(payments, 'paid_at__date', week, amount=True)
+    revenue_month = series(payments, 'paid_at__date', month, amount=True)
+    checkins_week = series(stays, 'check_in_date', week)
+    checkouts_week = series(stays, 'checkout_date', week)
+    verifications_week = series(sessions_all, 'created_at__date', week)
+
+    yesterday = today - timedelta(days=1)
+    method_totals = {
+        row['method']: row['total']
+        for row in payments.filter(paid_at__date=today).values('method').annotate(total=Sum('amount'))
+    }
+    payments_by_method = [
+        {'label': label, 'amount': float(method_totals.get(value, 0) or 0)}
+        for value, label in Payment.Method.choices
+    ]
+    revenue_today_total = sum(row['amount'] for row in payments_by_method) or 1
+
+    return {
+        'rooms_status': rooms.order_by('name')[:12],
+        'rooms_status_total': rooms.count(),
+        'recent_purchases': purchases.filter(created_at__date=today).order_by('-created_at')[:8],
+        'today_activity': activity.filter(created_at__date=today).order_by('-created_at')[:8],
+        'revenue_week_labels': [day.strftime('%d %b') for day in week],
+        'revenue_week': revenue_week,
+        'revenue_month_labels': [day.strftime('%d %b') for day in month],
+        'revenue_month': revenue_month,
+        'checkins_week': checkins_week,
+        'checkouts_week': checkouts_week,
+        'verifications_week': verifications_week,
+        'payments_by_method': payments_by_method,
+        'revenue_today_total': revenue_today_total,
+        'revenue_yesterday': revenue_week[-2] if len(revenue_week) > 1 else 0,
+        'checkins_yesterday': checkins_week[-2] if len(checkins_week) > 1 else 0,
+        'checkouts_yesterday': checkouts_week[-2] if len(checkouts_week) > 1 else 0,
+        'verifications_yesterday': verifications_week[-2] if len(verifications_week) > 1 else 0,
+    }
+
+
+@role_required(*ALL_STAFF_ROLES)
 def home(request):
-    context = _dashboard_metrics(request.user) | {
+    profile = getattr(request.user, 'staff_profile', None)
+    if not request.user.is_superuser and profile is not None and profile.role == Role.ACCOUNTANT:
+        return redirect('finance:dashboard')
+    if not request.user.is_superuser and profile is not None and profile.role in STAFF_DASHBOARD_ROLES:
+        return render(request, 'core/staff_dashboard.html', build_staff_dashboard(request, profile))
+    today = timezone.localdate()
+    context = _dashboard_metrics(request) | _dashboard_trends(request, today) | {
         'properties_count': Property.objects.count(),
     }
+    context['revenue_week_total'] = sum(context['revenue_week'])
+    context['revenue_delta'] = float(context['today_revenue']) - context['revenue_yesterday']
+    context['checkins_delta'] = context['today_checkins_count'] - context['checkins_yesterday']
+    context['checkouts_delta'] = context['today_checkouts_count'] - context['checkouts_yesterday']
     return render(request, 'core/home.html', context)
 
 
-@login_required
-def dashboard_status(request):
-    metrics = _dashboard_metrics(request.user)
-    return JsonResponse({
+def _dashboard_status_payload(request):
+    metrics = _dashboard_metrics(request)
+    return {
         'pending_count': metrics['pending_count'],
         'today_checkins_count': metrics['today_checkins_count'],
         'today_checkouts_count': metrics['today_checkouts_count'],
@@ -128,22 +261,28 @@ def dashboard_status(request):
             }
             for log in metrics['recent_activity'][:5]
         ],
-    })
+    }
 
 
-@login_required
-def placeholder_page(request, title, section):
-    return render(request, 'core/placeholder.html', {'title': title, 'section': section})
+@role_required(*ALL_STAFF_ROLES)
+def dashboard_status(request):
+    # Polled every 30s by the shell's [data-poll-url] mechanism — cache the
+    # (already JSON-safe) payload for a slice of that interval so a busy
+    # dashboard doesn't re-run the full metrics query set on every tick.
+    property_key = request.active_property.pk if request.active_property else 'all'
+    cache_key = f'dashboard_status:{property_key}'
+    payload = cache.get_or_set(cache_key, lambda: _dashboard_status_payload(request), timeout=20)
+    return JsonResponse(payload)
 
 
-@login_required
+@role_required(*OPS_ROLES)
 def housekeeping_page(request):
-    staff_property = getattr(getattr(request.user, 'staff_profile', None), 'property', None)
-    beds = Bed.objects.select_related('room', 'room__property')
-    notes = GuestStayNote.objects.select_related('stay', 'stay__guest', 'stay__bed', 'stay__bed__room', 'created_by').filter(note_type=GuestStayNote.NoteType.CLEANING)
-    if staff_property and not request.user.is_superuser:
-        beds = beds.filter(room__property=staff_property)
-        notes = notes.filter(stay__property=staff_property)
+    beds = scope_queryset(request, Bed.objects.select_related('room', 'room__property'), field='room__property')
+    notes = scope_queryset(
+        request,
+        GuestStayNote.objects.select_related('stay', 'stay__guest', 'stay__bed', 'stay__bed__room', 'created_by').filter(note_type=GuestStayNote.NoteType.CLEANING),
+        field='stay__property',
+    )
     return render(request, 'core/housekeeping.html', {
         'ready_count': beds.filter(status=Bed.Status.AVAILABLE).count(),
         'cleaning_count': beds.filter(status=Bed.Status.CLEANING).count(),
@@ -154,42 +293,88 @@ def housekeeping_page(request):
     })
 
 
-@login_required
+MAINTENANCE_PRIORITY_RANK = {
+    MaintenanceTicket.Priority.HIGH: 0,
+    MaintenanceTicket.Priority.MEDIUM: 1,
+    MaintenanceTicket.Priority.LOW: 2,
+}
+
+
+@role_required(*MAINTENANCE_ROLES)
 def maintenance_page(request):
-    staff_property = getattr(getattr(request.user, 'staff_profile', None), 'property', None)
-    beds = Bed.objects.select_related('room', 'room__property')
-    notes = GuestStayNote.objects.select_related('stay', 'stay__guest', 'stay__bed', 'stay__bed__room', 'created_by').filter(note_type=GuestStayNote.NoteType.MAINTENANCE)
-    if staff_property and not request.user.is_superuser:
-        beds = beds.filter(room__property=staff_property)
-        notes = notes.filter(stay__property=staff_property)
+    beds = scope_queryset(request, Bed.objects.select_related('room', 'room__property'), field='room__property')
+    notes = scope_queryset(
+        request,
+        GuestStayNote.objects.select_related('stay', 'stay__guest', 'stay__bed', 'stay__bed__room', 'created_by').filter(note_type=GuestStayNote.NoteType.MAINTENANCE),
+        field='stay__property',
+    )
+    tickets = scope_queryset(
+        request,
+        MaintenanceTicket.objects.select_related('bed', 'bed__room', 'bed__room__property', 'created_by', 'resolved_by'),
+        field='bed__room__property',
+    )
+    open_tickets_qs = tickets.filter(status=MaintenanceTicket.Status.OPEN)
+    high_priority_count = open_tickets_qs.filter(priority=MaintenanceTicket.Priority.HIGH).count()
+
+    priority = request.GET.get('priority', '')
+    if priority not in MaintenanceTicket.Priority.values:
+        priority = ''
+    if priority:
+        open_tickets_qs = open_tickets_qs.filter(priority=priority)
+
+    # A bed can be in Bed.Status.MAINTENANCE without a ticket (blocked
+    # directly from Rooms & Beds), so attach the open ticket — priority,
+    # description, reporter, a resolve action — only when one actually exists.
+    open_tickets = {ticket.bed_id: ticket for ticket in open_tickets_qs}
+    maintenance_beds = list(beds.filter(status=Bed.Status.MAINTENANCE))
+    if priority:
+        # Filtering by priority only makes sense for beds that carry a
+        # ticket of that priority — a bed blocked with no ticket has no
+        # priority to match against.
+        maintenance_beds = [bed for bed in maintenance_beds if bed.pk in open_tickets]
+    for bed in maintenance_beds:
+        bed.open_ticket = open_tickets.get(bed.pk)
+    maintenance_beds.sort(
+        key=lambda bed: MAINTENANCE_PRIORITY_RANK.get(bed.open_ticket.priority, 3) if bed.open_ticket else 3
+    )
+    maintenance_beds = maintenance_beds[:30]
+
+    resolved_since = timezone.now() - timedelta(days=7)
+    recently_resolved = list(
+        tickets.filter(status=MaintenanceTicket.Status.RESOLVED, resolved_at__gte=resolved_since).order_by('-resolved_at')[:8]
+    )
+
     return render(request, 'core/maintenance.html', {
         'open_count': beds.filter(status=Bed.Status.MAINTENANCE).count() + notes.count(),
-        'maintenance_beds': beds.filter(status=Bed.Status.MAINTENANCE)[:30],
+        'high_priority_count': high_priority_count,
+        'resolved_week_count': tickets.filter(status=MaintenanceTicket.Status.RESOLVED, resolved_at__gte=resolved_since).count(),
+        'maintenance_beds': maintenance_beds,
         'maintenance_notes': notes[:20],
+        'recently_resolved': recently_resolved,
+        'priority_filter': priority,
+        'priority_choices': MaintenanceTicket.Priority.choices,
     })
 
 
-@login_required
+@role_required()
 def staff_page(request):
-    staff_property = getattr(getattr(request.user, 'staff_profile', None), 'property', None)
-    staff = StaffProfile.objects.select_related('user', 'property')
-    activity = AuditLog.objects.select_related('actor', 'property')
-    if staff_property and not request.user.is_superuser:
-        staff = staff.filter(property=staff_property)
-        activity = activity.filter(property=staff_property)
+    staff = scope_queryset(request, StaffProfile.objects.select_related('user', 'property'))
+    activity = scope_queryset(request, AuditLog.objects.select_related('actor', 'property'))
     return render(request, 'core/staff.html', {
-        'staff_profiles': staff[:80],
+        'staff_profiles': paginate(request, staff.order_by('user__username'), per_page=40),
         'recent_activity': activity[:30],
     })
 
 
-@login_required
+@role_required()
 def audit_logs(request):
-    logs = AuditLog.objects.select_related('actor', 'property')
-    staff_property = getattr(getattr(request.user, 'staff_profile', None), 'property', None)
-    if staff_property and not request.user.is_superuser:
-        logs = logs.filter(property=staff_property)
+    logs = scope_queryset(request, AuditLog.objects.select_related('actor', 'property'))
     query = request.GET.get('q', '')
+    date_from = request.GET.get('date_from', '')
+    date_to = request.GET.get('date_to', '')
+    actor = request.GET.get('actor', '')
+    property_name = request.GET.get('property', '')
+    action = request.GET.get('action', '')
     if query:
         logs = logs.filter(
             Q(action__icontains=query)
@@ -197,20 +382,92 @@ def audit_logs(request):
             | Q(actor__username__icontains=query)
             | Q(property__name__icontains=query)
         )
-    return render(request, 'core/audit_logs.html', {'logs': logs[:150], 'query': query})
+    if date_from:
+        logs = logs.filter(created_at__date__gte=date_from)
+    if date_to:
+        logs = logs.filter(created_at__date__lte=date_to)
+    if actor:
+        logs = logs.filter(actor__username__icontains=actor)
+    if property_name:
+        logs = logs.filter(property__name__icontains=property_name)
+    if action:
+        logs = logs.filter(action__icontains=action)
+    return render(request, 'core/audit_logs.html', {
+        'logs': paginate(request, logs, per_page=50),
+        'query': query,
+        'date_from': date_from,
+        'date_to': date_to,
+        'actor': actor,
+        'property_name': property_name,
+        'action': action,
+    })
 
 
-@login_required
+@role_required()
 def settings_page(request):
-    staff_property = getattr(getattr(request.user, 'staff_profile', None), 'property', None)
-    properties = Property.objects.all()
-    staff = StaffProfile.objects.select_related('user', 'property')
-    if staff_property and not request.user.is_superuser:
-        properties = properties.filter(pk=staff_property.pk)
-        staff = staff.filter(property=staff_property)
-    return render(request, 'core/settings.html', {
-        'properties': properties,
-        'staff_profiles': staff[:80],
+    properties = scope_queryset(request, Property.objects.all(), field='pk')
+    return render(request, 'core/settings.html', {'properties': properties})
+
+
+@role_required()
+def settings_roles(request):
+    role_access = [
+        (StaffProfile.Role.RECEPTIONIST, 'Reception, guest check-in/checkout, room changes, bookings, POS purchases.'),
+        (StaffProfile.Role.ACCOUNTANT, 'Finance (payments, expenses, daily closing) and operational reports.'),
+        (StaffProfile.Role.STAFF, 'Attendance (clock in/out, leave requests) and maintenance — general operational staff.'),
+        (StaffProfile.Role.MANAGER, 'Assigns staff to properties for attendance and reviews attendance records — scoped to their own property.'),
+        (StaffProfile.Role.PROPERTY_ADMIN, 'Everything above, plus staff management, settings, and audit logs — scoped to their own property.'),
+        (StaffProfile.Role.SUPER_ADMIN, 'Everything, across every property.'),
+    ]
+    return render(request, 'core/settings_roles.html', {'role_access': role_access})
+
+
+@role_required()
+def settings_security(request):
+    context = {
+        'debug_mode': settings.DEBUG,
+        'https_enforced': getattr(settings, 'SECURE_SSL_REDIRECT', False),
+        'session_cookie_secure': getattr(settings, 'SESSION_COOKIE_SECURE', False),
+        'csrf_cookie_secure': getattr(settings, 'CSRF_COOKIE_SECURE', False),
+        'hsts_seconds': getattr(settings, 'SECURE_HSTS_SECONDS', 0),
+        'allowed_hosts': settings.ALLOWED_HOSTS,
+    }
+    return render(request, 'core/settings_security.html', context)
+
+
+@role_required()
+def settings_retention(request):
+    return render(request, 'core/settings_retention.html', {
         'retention_days': getattr(settings, 'GUEST_FILE_RETENTION_DAYS', 180),
+    })
+
+
+@role_required()
+def settings_storage(request):
+    return render(request, 'core/settings_storage.html', {
         'private_media_root': getattr(settings, 'PRIVATE_MEDIA_ROOT', ''),
+        'media_root': getattr(settings, 'MEDIA_ROOT', ''),
+        'is_hosted': getattr(settings, 'IS_HOSTED', False),
+    })
+
+
+@role_required(require_property=True)
+def settings_system(request):
+    from properties.forms import StockActionPasswordForm
+
+    property_obj = request.active_property
+    had_password = property_obj.has_stock_action_password
+    form = StockActionPasswordForm(request.POST or None, property=property_obj)
+    if request.method == 'POST' and form.is_valid():
+        property_obj.set_stock_action_password(form.cleaned_data['new_password'])
+        property_obj.save(update_fields=['stock_action_password'])
+        log_action(request, 'inventory.stock_password_changed', property=property_obj)
+        messages.success(
+            request,
+            'Stock action password changed successfully.' if had_password else 'Stock action password set successfully.',
+        )
+        return redirect('core:settings_system')
+    return render(request, 'core/settings_system.html', {
+        'form': form,
+        'has_stock_password': property_obj.has_stock_action_password,
     })

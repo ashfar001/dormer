@@ -5,20 +5,20 @@
   <div>
     <p class="section-kicker">Security Trail</p>
     <h1>Audit Logs</h1>
-    <p>Staff actions, document access, approvals, rejections, and operational changes.</p>
+    <p>Staff actions, document access, approvals, rejections, and operational changes — search by guest/staff name to pull up someone's full trail, or filter by date to see who was active on a given day.</p>
   </div>
-  <form method="get" class="inline-filter">
-    <input name="q" value="{{ query }}" placeholder="Action, staff, property">
-    <button class="button primary compact" type="submit">Search</button>
-  </form>
 </section>
 
-<section class="enterprise-toolbar audit-filters">
-  <input type="date" aria-label="Date filter">
-  <input placeholder="User">
-  <input placeholder="Property">
-  <input placeholder="Action type">
-  <button class="button ghost compact" type="button"><i data-lucide="filter"></i> Apply filters</button>
+<section class="premium-card">
+  <form method="get" class="inventory-search">
+    <input name="q" value="{{ query }}" placeholder="Action, object, staff, property">
+    <input type="date" name="date_from" value="{{ date_from }}" aria-label="From date">
+    <input type="date" name="date_to" value="{{ date_to }}" aria-label="To date">
+    <input name="actor" value="{{ actor }}" placeholder="Staff username">
+    <input name="property" value="{{ property_name }}" placeholder="Property">
+    <input name="action" value="{{ action }}" placeholder="Action type, e.g. checkin.approved">
+    <button class="button primary compact" type="submit"><i data-lucide="filter"></i> Filter</button>
+  </form>
 </section>
 
 <section class="panel">
@@ -38,7 +38,7 @@
     {% for log in logs %}
         <tr>
           <td>{{ log.created_at|date:"d M H:i" }}</td>
-          <td><b class="status-badge action-badge">{{ log.action }}</b></td>
+          <td>{{ log.action }}</td>
           <td class="truncate-cell">{{ log.object_label|default:"System" }}</td>
           <td>{{ log.actor.get_username|default:"System" }}</td>
           <td>{{ log.property.name|default:"-" }}</td>
@@ -50,5 +50,6 @@
       </tbody>
     </table>
   </div>
+  {% include "core/partials/pagination.html" with page_obj=logs %}
 </section>
 {% endblock %}

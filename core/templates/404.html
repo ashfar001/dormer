@@ -1,0 +1,10 @@
+{% extends "core/base.html" %}
+{% block title %}Page not found - The Dormer Community{% endblock %}
+{% block content %}
+<section class="premium-card empty-module">
+  <i data-lucide="map-pin-off"></i>
+  <h2>Page not found</h2>
+  <p>The page you're looking for doesn't exist, or you may not have access to it.</p>
+  <p><a class="button" href="{% url 'core:home' %}">Back to dashboard</a></p>
+</section>
+{% endblock %}

@@ -7,19 +7,9 @@
     <h1>Operational Reports</h1>
     <p>Daily operating summary for occupancy, revenue, inventory, arrivals, and departures.</p>
   </div>
-  <div class="header-actions">
-    <button class="button ghost compact" type="button"><i data-lucide="download"></i> Export CSV</button>
-    <button class="button primary compact" type="button"><i data-lucide="file-text"></i> Export PDF</button>
-  </div>
 </section>
 
-<nav class="report-tabs" aria-label="Report sections">
-  <a class="active" href="#"><i data-lucide="bed-double"></i> Occupancy</a>
-  <a href="#"><i data-lucide="wallet"></i> Revenue</a>
-  <a href="#"><i data-lucide="package-open"></i> Inventory</a>
-  <a href="#"><i data-lucide="users-round"></i> Guests</a>
-  <a href="#"><i data-lucide="activity"></i> Operations</a>
-</nav>
+{% include "reports/_tabs.html" with active_tab="occupancy" %}
 
 <section class="kpi-grid">
   <article class="kpi-card"><small>Occupancy Summary</small><strong>{{ active_stays }} / {{ occupancy_total }}</strong><span>Active stays / total beds</span></article>

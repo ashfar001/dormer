@@ -1,0 +1,19 @@
+{% if page_obj.paginator.num_pages > 1 %}
+<nav class="pms-pagination" aria-label="Pagination">
+  {% if page_obj.has_previous %}
+    <a class="button ghost compact" href="?{% for key, value in request.GET.items %}{% if key != 'page' %}{{ key }}={{ value|urlencode }}&{% endif %}{% endfor %}page={{ page_obj.previous_page_number }}">
+      <i data-lucide="chevron-left"></i> Previous
+    </a>
+  {% else %}
+    <span class="button ghost compact is-disabled" aria-disabled="true"><i data-lucide="chevron-left"></i> Previous</span>
+  {% endif %}
+  <span class="pms-pagination-status">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} &middot; {{ page_obj.paginator.count }} total</span>
+  {% if page_obj.has_next %}
+    <a class="button ghost compact" href="?{% for key, value in request.GET.items %}{% if key != 'page' %}{{ key }}={{ value|urlencode }}&{% endif %}{% endfor %}page={{ page_obj.next_page_number }}">
+      Next <i data-lucide="chevron-right"></i>
+    </a>
+  {% else %}
+    <span class="button ghost compact is-disabled" aria-disabled="true">Next <i data-lucide="chevron-right"></i></span>
+  {% endif %}
+</nav>
+{% endif %}

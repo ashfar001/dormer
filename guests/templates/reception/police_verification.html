@@ -8,7 +8,9 @@
     <p>Search stay history with ID availability, live photo status, room/bed, and nationality.</p>
   </div>
   <form method="get" class="inline-filter">
-    <input name="q" value="{{ query }}" placeholder="Name, mobile, date, room, ID, nationality">
+    <input name="q" value="{{ query }}" placeholder="Name, mobile, room, ID, nationality">
+    <input type="date" name="from" value="{{ date_from }}" aria-label="Check-in from">
+    <input type="date" name="to" value="{{ date_to }}" aria-label="Check-in to">
     <button class="button primary compact" type="submit">Search</button>
   </form>
 </section>
@@ -16,7 +18,7 @@
   <div class="pms-table-wrap">
     <table class="pms-table police-ledger">
       <thead>
-        <tr><th>Guest</th><th>Room / Bed</th><th>ID Type</th><th>Nationality</th><th>Media</th><th>Stay</th></tr>
+        <tr><th>Guest</th><th>Room / Bed</th><th>ID Type</th><th>Nationality</th><th>Media</th><th>Stay</th><th>Action</th></tr>
       </thead>
       <tbody>
     {% for stay in stays %}
@@ -30,12 +32,14 @@
           <b class="status-badge {% if stay.guest.live_photos.exists %}good-status{% else %}warn{% endif %}">Photo {{ stay.guest.live_photos.exists|yesno:"Yes,No" }}</b>
           </td>
           <td>{{ stay.check_in_date|date:"d M" }} - {{ stay.checkout_date|date:"d M, Y" }}</td>
+          <td><a class="review-button" href="{% url 'reception:guest_profile' stay.guest.pk %}">View Profile</a></td>
         </tr>
     {% empty %}
-        <tr><td colspan="6"><p class="empty">No records found.</p></td></tr>
+        <tr><td colspan="7"><p class="empty">No records found.</p></td></tr>
     {% endfor %}
       </tbody>
     </table>
   </div>
+  {% include "core/partials/pagination.html" with page_obj=stays %}
 </section>
 {% endblock %}

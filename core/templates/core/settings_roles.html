@@ -1,0 +1,14 @@
+{% extends "core/base.html" %}
+{% block title %}Roles - Settings{% endblock %}
+{% block content %}
+<section class="screen-header"><div><p class="section-kicker">Configuration</p><h1>Settings</h1></div></section>
+{% include "core/partials/settings_tabs.html" with active_tab="roles" %}
+<section class="panel">
+  <div class="panel-head"><div><h2>Role Access</h2><p>What each role can see and do. Assign roles from the Users tab.</p></div></div>
+  <div class="settings-list">
+    {% for role, description in role_access %}
+      <article><strong>{{ role.label }}</strong><span>{{ description }}</span></article>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

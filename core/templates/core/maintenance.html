@@ -7,33 +7,71 @@
     <h1>Maintenance</h1>
     <p>Blocked beds, room issues, staff notes, and open maintenance work that affects check-ins.</p>
   </div>
-  <button class="button primary compact" type="button"><i data-lucide="wrench"></i> Create ticket</button>
+  <a class="button primary compact" href="{% url 'properties:create_maintenance_ticket' %}"><i data-lucide="wrench"></i> Create ticket</a>
 </section>
 
 <section class="kpi-grid">
   <article class="kpi-card urgent"><small>Open Work</small><strong>{{ open_count }}</strong><span>beds and notes</span></article>
+  <article class="kpi-card {% if high_priority_count %}urgent{% endif %}"><small>High Priority</small><strong>{{ high_priority_count }}</strong><span>needs attention now</span></article>
   <article class="kpi-card"><small>Blocked Beds</small><strong>{{ maintenance_beds|length }}</strong><span>maintenance status</span></article>
-  <article class="kpi-card"><small>Logged Notes</small><strong>{{ maintenance_notes|length }}</strong><span>recent issues</span></article>
+  <article class="kpi-card good"><small>Resolved (7d)</small><strong>{{ resolved_week_count }}</strong><span>tickets closed out</span></article>
 </section>
+
+<div class="report-presets">
+  <a class="chip-link{% if not priority_filter %} active{% endif %}" href="{% url 'core:maintenance' %}">All priorities</a>
+  {% for value, label in priority_choices %}
+    <a class="chip-link{% if priority_filter == value %} active{% endif %}" href="?priority={{ value }}">{{ label }}</a>
+  {% endfor %}
+</div>
 
 <section class="ops-grid">
   <article class="panel">
-    <div class="panel-head"><div><h2>Maintenance Beds</h2><p>Rooms unavailable until resolved.</p></div></div>
+    <div class="panel-head"><div><h2>Maintenance Beds</h2><p>Rooms unavailable until resolved, highest priority first.</p></div></div>
     <div class="pms-table-wrap">
       <table class="pms-table rooms-ledger">
-        <thead><tr><th>Room</th><th>Bed</th><th>Property</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead>
+        <thead><tr><th>Room</th><th>Bed</th><th>Property</th><th>Issue</th><th>Reported</th><th>Priority</th><th>Time Open</th><th>Status</th><th>Action</th></tr></thead>
         <tbody>
         {% for bed in maintenance_beds %}
           <tr>
             <td><strong>{{ bed.room.name }}</strong></td>
             <td>{{ bed.label }}</td>
             <td>{{ bed.room.property.name }}</td>
-            <td><b class="status-badge danger-status">High</b></td>
+            <td>{{ bed.open_ticket.description|default:"—" }}</td>
+            <td>
+              {% if bed.open_ticket %}
+                {{ bed.open_ticket.created_by.get_username|default:"System" }}
+              {% else %}
+                <span class="empty">—</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if bed.open_ticket %}
+                <b class="status-badge {% if bed.open_ticket.priority == 'high' %}danger-status{% elif bed.open_ticket.priority == 'low' %}good-status{% else %}warn{% endif %}">{{ bed.open_ticket.get_priority_display }}</b>
+              {% else %}
+                <span class="empty">—</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if bed.open_ticket %}
+                {{ bed.open_ticket.created_at|timesince }} ago
+              {% else %}
+                <span class="empty">—</span>
+              {% endif %}
+            </td>
             <td><b class="status-badge warn">{{ bed.get_status_display }}</b></td>
-            <td><a class="review-button" href="{% url 'properties:rooms_beds' %}">Open room</a></td>
+            <td>
+              {% if bed.open_ticket %}
+                <form method="post" action="{% url 'properties:resolve_maintenance_ticket' bed.open_ticket.pk %}" style="display:contents" data-confirm="Mark {{ bed.room.name }} / {{ bed.label }} as resolved and make the bed available again?">
+                  {% csrf_token %}
+                  <button class="review-button" type="submit">Resolve</button>
+                </form>
+              {% else %}
+                <a class="review-button" href="{% url 'properties:rooms_beds' %}">Open room</a>
+              {% endif %}
+            </td>
           </tr>
         {% empty %}
-          <tr><td colspan="6"><p class="empty">No beds are blocked for maintenance.</p></td></tr>
+          <tr><td colspan="9"><p class="empty">{% if priority_filter %}No {{ priority_filter }}-priority tickets open right now.{% else %}No beds are blocked for maintenance.{% endif %}</p></td></tr>
         {% endfor %}
         </tbody>
       </table>
@@ -48,6 +86,24 @@
           <article><span class="feed-icon"><i data-lucide="wrench"></i></span><div><strong>{{ note.stay.bed.room.name|default:"Room issue" }}</strong><p>{{ note.body|truncatechars:72 }}</p></div><time>{{ note.created_at|time:"H:i" }}</time></article>
         {% empty %}
           <p class="empty">No maintenance notes yet.</p>
+        {% endfor %}
+      </div>
+    </article>
+
+    <article class="panel">
+      <div class="panel-head"><div><h2>Recently Resolved</h2><p>Closed out in the last 7 days.</p></div></div>
+      <div class="activity-feed">
+        {% for ticket in recently_resolved %}
+          <article>
+            <span class="feed-icon"><i data-lucide="check-circle"></i></span>
+            <div>
+              <strong>{{ ticket.bed.room.name }} / {{ ticket.bed.label }}</strong>
+              <p>{{ ticket.description|truncatechars:72 }} — closed by {{ ticket.resolved_by.get_username|default:"System" }} in {{ ticket.resolved_at|timesince:ticket.created_at }}</p>
+            </div>
+            <time>{{ ticket.resolved_at|date:"d M H:i" }}</time>
+          </article>
+        {% empty %}
+          <p class="empty">Nothing resolved this week yet.</p>
         {% endfor %}
       </div>
     </article>

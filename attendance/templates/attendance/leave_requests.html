@@ -1,0 +1,58 @@
+{% extends "core/base.html" %}
+{% block title %}Leave Requests - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Management</p>
+    <h1>Leave Requests</h1>
+    <p>Approve or reject time-off requests from your team.</p>
+  </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'attendance:records' %}"><i data-lucide="clock"></i> Attendance records</a>
+  </div>
+</section>
+
+<section class="premium-card">
+  <form method="get" class="inventory-search">
+    <select name="status" aria-label="Status filter" onchange="this.form.requestSubmit()">
+      {% for value, label in status_choices %}<option value="{{ value }}" {% if value == status_filter %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      <option value="" {% if not status_filter %}selected{% endif %}>All statuses</option>
+    </select>
+  </form>
+
+  <div class="pms-table-wrap">
+    <table class="pms-table settings-ledger">
+      <thead><tr><th>Staff</th><th>Type</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for leave in leaves %}
+          <tr>
+            <td><strong>{{ leave.staff.user.username }}</strong></td>
+            <td>{{ leave.get_leave_type_display }}</td>
+            <td>{{ leave.start_date|date:"d M" }}{% if leave.end_date != leave.start_date %} – {{ leave.end_date|date:"d M" }}{% endif %}</td>
+            <td class="number-cell">{{ leave.days }}</td>
+            <td class="truncate-cell">{{ leave.reason|default:"-" }}</td>
+            <td><b class="status-badge {{ leave.status_css_class }}">{{ leave.get_status_display }}</b></td>
+            <td class="table-actions">
+              {% if leave.status == 'pending' %}
+                <form method="post" action="{% url 'attendance:leave_decide' leave.pk 'approve' %}" style="display:contents">
+                  {% csrf_token %}
+                  <button class="button primary compact" type="submit">Approve</button>
+                </form>
+                <form method="post" action="{% url 'attendance:leave_decide' leave.pk 'reject' %}" style="display:contents" data-confirm="Reject {{ leave.staff.user.username }}'s leave request?">
+                  {% csrf_token %}
+                  <button class="button ghost compact" type="submit">Reject</button>
+                </form>
+              {% else %}
+                <span class="muted">{{ leave.decided_by.get_username|default:"-" }}</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7"><p class="empty">No leave requests match this filter.</p></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "core/partials/pagination.html" with page_obj=leaves %}
+</section>
+{% endblock %}

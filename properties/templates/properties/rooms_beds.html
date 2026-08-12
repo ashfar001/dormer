@@ -8,24 +8,42 @@
     <p>Track room capacity, occupied beds, cleaning queue, maintenance, and available inventory.</p>
   </div>
   <div class="header-actions">
-    <button class="button ghost compact" type="button"><i data-lucide="layers-3"></i> Floor view</button>
-    <button class="button primary compact" type="button"><i data-lucide="bed-double"></i> Assign bed</button>
+    <a class="button primary compact" href="{% url 'properties:add_room' %}"><i data-lucide="door-open"></i> Add room</a>
   </div>
 </section>
 
-<section class="room-status-strip" aria-label="Bed status summary">
-  <article class="available"><i data-lucide="bed"></i><div><strong>{{ available_beds }}</strong><span>Available</span></div></article>
-  <article class="occupied"><i data-lucide="bed-double"></i><div><strong>{{ occupied_beds }}</strong><span>Occupied</span></div></article>
-  <article class="cleaning"><i data-lucide="sparkles"></i><div><strong>{{ cleaning_beds }}</strong><span>Cleaning</span></div></article>
-  <article class="maintenance"><i data-lucide="wrench"></i><div><strong>{{ maintenance_beds }}</strong><span>Maintenance</span></div></article>
-  <article class="reserved"><i data-lucide="calendar-clock"></i><div><strong>{{ reserved_beds }}</strong><span>Reserved</span></div></article>
+<section class="stat-grid">
+  <div class="stat-tile green no-icon">
+    <span class="stat-label">Available</span>
+    <span class="stat-value">{{ available_beds }}</span>
+  </div>
+  <div class="stat-tile blue no-icon">
+    <span class="stat-label">Occupied</span>
+    <span class="stat-value">{{ occupied_beds }}</span>
+  </div>
+  <div class="stat-tile amber no-icon">
+    <span class="stat-label">Cleaning</span>
+    <span class="stat-value">{{ cleaning_beds }}</span>
+  </div>
+  <div class="stat-tile red no-icon">
+    <span class="stat-label">Maintenance</span>
+    <span class="stat-value">{{ maintenance_beds }}</span>
+  </div>
+  <div class="stat-tile purple no-icon">
+    <span class="stat-label">Reserved</span>
+    <span class="stat-value">{{ reserved_beds }}</span>
+  </div>
+  <div class="stat-tile no-icon">
+    <span class="stat-label">Blocked</span>
+    <span class="stat-value">{{ blocked_beds }}</span>
+  </div>
 </section>
 
 <section class="room-map-board">
   <div class="panel-head">
     <div>
-      <h2>Visual Bed Map</h2>
-      <p>Reception-first view of every configured bed by room.</p>
+      <h2>Bed Map</h2>
+      <p>Click a bed's status to update it — this is the one place bed status is managed.</p>
     </div>
     <span>{{ total_beds }} beds</span>
   </div>
@@ -37,15 +55,24 @@
             <strong>{{ room.name }}</strong>
             <span>{{ room.floor.name|default:"No floor" }} / {{ room.get_dorm_gender_display }}</span>
           </div>
-          <b>{{ room.available_count }} free</b>
+          <div class="room-map-card-actions">
+            <b>{{ room.available_count }} free</b>
+            <a class="table-icon-btn" href="{% url 'properties:edit_room' room.pk %}" title="Edit room"><i data-lucide="pencil"></i></a>
+            <a class="table-icon-btn" href="{% url 'properties:add_bed' room.pk %}" title="Add bed"><i data-lucide="plus"></i></a>
+          </div>
         </header>
         <div class="room-bed-grid compact-bed-grid">
           {% for bed in room.beds.all %}
-            <span class="room-bed {{ bed.status }}" title="{{ bed.label }} - {{ bed.get_status_display }}">
+            <form method="post" action="{% url 'properties:set_bed_status' bed.pk %}" class="room-bed {{ bed.status }}" title="{{ bed.label }} - {{ bed.get_status_display }}">
+              {% csrf_token %}
               <i data-lucide="bed"></i>
               <strong>{{ bed.label }}</strong>
-              <small>{{ bed.get_status_display }}</small>
-            </span>
+              <select name="status" onchange="this.form.requestSubmit()" aria-label="Status for {{ room.name }} {{ bed.label }}">
+                {% for value, label in bed_status_choices %}
+                  <option value="{{ value }}" {% if value == bed.status %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </form>
           {% empty %}
             <p class="empty">No beds configured.</p>
           {% endfor %}
@@ -60,8 +87,8 @@
 <section class="panel">
   <div class="panel-head">
     <div>
-      <h2>Room Management Grid</h2>
-      <p>Open a row to inspect individual bed cards and current status.</p>
+      <h2>Rooms</h2>
+      <p>Capacity and occupancy at a glance. Change bed status from the map above.</p>
     </div>
   </div>
   <div class="pms-table-wrap">
@@ -76,6 +103,7 @@
           <th>Available</th>
           <th>Cleaning</th>
           <th>Maintenance</th>
+          <th>Blocked</th>
           <th>Actions</th>
         </tr>
       </thead>
@@ -90,25 +118,14 @@
           <td class="number-cell">{{ room.available_count }}</td>
           <td class="number-cell">{{ room.cleaning_count }}</td>
           <td class="number-cell">{{ room.maintenance_count }}</td>
-          <td><button class="review-button" type="button">View beds</button></td>
-        </tr>
-        <tr class="bed-detail-row">
-          <td colspan="9">
-            <div class="room-bed-grid compact-bed-grid">
-              {% for bed in room.beds.all %}
-                <span class="room-bed {{ bed.status }}">
-                  <i data-lucide="bed"></i>
-                  <strong>{{ bed.label }}</strong>
-                  <small>{{ bed.get_status_display }}</small>
-                </span>
-              {% empty %}
-                <p class="empty">No beds configured.</p>
-              {% endfor %}
-            </div>
+          <td class="number-cell">{{ room.blocked_count }}</td>
+          <td class="table-actions">
+            <a class="review-button" href="{% url 'properties:edit_room' room.pk %}">Edit</a>
+            <a class="button ghost compact" href="{% url 'properties:add_bed' room.pk %}">Add bed</a>
           </td>
         </tr>
       {% empty %}
-        <tr><td colspan="9"><p class="empty">No rooms configured.</p></td></tr>
+        <tr><td colspan="10"><p class="empty">No rooms configured.</p></td></tr>
       {% endfor %}
       </tbody>
     </table>

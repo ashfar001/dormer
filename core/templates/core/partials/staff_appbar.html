@@ -1,0 +1,26 @@
+{% load static %}
+{% comment %}
+Mobile app bar for the staff shell: menu left, brand centred, notifications
+right. Replaces the dense desktop topbar below 980px (the topbar itself
+takes over again at desktop widths).
+{% endcomment %}
+<header class="staff-appbar">
+  <button class="staff-appbar-btn" type="button" data-mobile-sidebar aria-label="Open menu">
+    <i data-lucide="menu"></i>
+  </button>
+
+  <a class="staff-appbar-brand" href="{% url 'core:home' %}">
+    <img src="{% static 'resources/logo.png' %}" alt="The Dormer Community" width="120" height="34">
+  </a>
+
+  {% if 'reception' in visible_nav %}
+    <a class="staff-appbar-btn" href="{% url 'reception:dashboard' %}" aria-label="{{ pending_reception_count }} pending verifications">
+      <i data-lucide="bell"></i>
+      {% if pending_reception_count %}<span class="staff-appbar-count">{{ pending_reception_count }}</span>{% endif %}
+    </a>
+  {% else %}
+    <a class="staff-appbar-btn" href="{% url 'attendance:my_attendance' %}" aria-label="Attendance and leave">
+      <i data-lucide="bell"></i>
+    </a>
+  {% endif %}
+</header>

@@ -1,0 +1,22 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+
+.env
+.venv/
+.venv-audit/
+venv/
+
+db.sqlite3
+staticfiles/
+media/
+private_media/
+
+*.log
+
+# Claude Code session/worktree state — never part of the app
+.claude/
+
+# Local DB backups
+*.sqlite3.bak
+*.bak

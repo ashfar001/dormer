@@ -1,0 +1,46 @@
+{% extends "core/base.html" %}
+{% block title %}Attendance Records - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Management</p>
+    <h1>Attendance Records</h1>
+    <p>Clock-in/out history for assigned staff.</p>
+  </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'attendance:leave_requests' %}"><i data-lucide="calendar-check"></i> Leave requests</a>
+    <a class="button ghost compact" href="{% url 'attendance:assignments' %}"><i data-lucide="user-cog"></i> Manage assignments</a>
+  </div>
+</section>
+
+<section class="ops-grid">
+  <article class="panel">
+    <div class="panel-head"><div><h2>Records</h2></div></div>
+    <form method="get" class="ds-form" style="max-width:16rem">
+      <div class="ds-field">
+        <label for="record-date">Date</label>
+        <input type="date" id="record-date" name="date" value="{{ date_filter }}" onchange="this.form.requestSubmit()">
+      </div>
+    </form>
+    <div class="pms-table-wrap">
+      <table class="pms-table settings-ledger">
+        <thead><tr><th>Date</th><th>Staff</th><th>Property</th><th>Clock In</th><th>Clock Out</th><th>Hours</th></tr></thead>
+        <tbody>
+        {% for record in records %}
+          <tr>
+            <td>{{ record.date|date:"d M Y" }}</td>
+            <td>{{ record.staff.user.username }}</td>
+            <td>{{ record.property.name }}</td>
+            <td>{{ record.clock_in_at|time:"H:i"|default:"-" }}</td>
+            <td>{{ record.clock_out_at|time:"H:i"|default:"-" }}</td>
+            <td>{% if record.hours_worked %}{{ record.hours_worked|floatformat:1 }}{% else %}-{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6"><p class="empty">No attendance records found.</p></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+</section>
+{% endblock %}

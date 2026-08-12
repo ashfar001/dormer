@@ -1,0 +1,33 @@
+{% comment %}
+Bottom sheet behind the Profile tab. There is no standalone profile route,
+so this surfaces the identity, property and session actions that a staff
+member would otherwise have to hunt for in the desktop sidebar.
+{% endcomment %}
+<div class="sheet-backdrop" data-account-backdrop hidden></div>
+<section class="account-sheet" id="accountSheet" role="dialog" aria-modal="true" aria-label="Your account" hidden>
+  <span class="sheet-grip" aria-hidden="true"></span>
+
+  <div class="account-identity">
+    <span class="account-avatar" aria-hidden="true">{{ request.user.username|first|upper }}</span>
+    <div>
+      <strong>{{ request.user.username }}</strong>
+      <p>{{ request.user.staff_profile.get_role_display }}</p>
+    </div>
+  </div>
+
+  <dl class="account-facts">
+    <div><dt>Property</dt><dd>{{ current_property.name|default:"Not assigned" }}</dd></div>
+    <div><dt>Today</dt><dd>{{ current_date|date:"D, d M Y" }}</dd></div>
+  </dl>
+
+  <div class="account-links">
+    <a href="{% url 'attendance:my_attendance' %}"><i data-lucide="clock"></i><span>My attendance &amp; leave</span><i data-lucide="chevron-right"></i></a>
+    <a href="{% url 'attendance:request_leave' %}"><i data-lucide="calendar-plus"></i><span>Request leave</span><i data-lucide="chevron-right"></i></a>
+    <button type="button" data-mobile-sidebar><i data-lucide="menu"></i><span>All sections</span><i data-lucide="chevron-right"></i></button>
+  </div>
+
+  <form action="{% url 'logout' %}" method="post">
+    {% csrf_token %}
+    <button class="account-signout" type="submit"><i data-lucide="log-out"></i> Sign out</button>
+  </form>
+</section>

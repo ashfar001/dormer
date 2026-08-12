@@ -1,0 +1,41 @@
+{% extends "core/base.html" %}
+{% block title %}Suppliers - Convenience Inventory{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Convenience Inventory</p>
+    <h1>Suppliers</h1>
+    <p>Who you buy stock from — used when logging a purchase or restocking a product.</p>
+  </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'inventory:dashboard' %}"><i data-lucide="arrow-left"></i> Back to Inventory</a>
+    <a class="button primary compact" href="{% url 'inventory:add_supplier' %}"><i data-lucide="plus"></i> Add Supplier</a>
+  </div>
+</section>
+
+<section class="ops-grid">
+  <article class="panel">
+    <div class="panel-head"><div><h2>Suppliers</h2><p>{{ suppliers|length }} on file for this property.</p></div></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table settings-ledger">
+        <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Products</th><th>Action</th></tr></thead>
+        <tbody>
+        {% for supplier in suppliers %}
+          <tr>
+            <td><strong>{{ supplier.name }}</strong>{% if supplier.address %}<p class="muted">{{ supplier.address|truncatechars:60 }}</p>{% endif %}</td>
+            <td>{% if supplier.phone %}<a href="tel:{{ supplier.phone }}">{{ supplier.phone }}</a>{% else %}<span class="empty">—</span>{% endif %}</td>
+            <td>{% if supplier.email %}<a href="mailto:{{ supplier.email }}">{{ supplier.email }}</a>{% else %}<span class="empty">—</span>{% endif %}</td>
+            <td>{{ supplier.product_count }}</td>
+            <td class="table-actions">
+              <a class="review-button" href="{% url 'inventory:edit_supplier' supplier.pk %}">Edit</a>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5"><p class="empty">No suppliers yet. Add one to start assigning products to it.</p></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+</section>
+{% endblock %}

@@ -6,6 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import StaffProfile
 from audit.models import AuditLog
 from properties.models import Property, Room
 
@@ -23,6 +24,7 @@ class IntegrationsPhase3Tests(TestCase):
         self.property = Property.objects.create(name='Dormer Phase 3', code='phase-3')
         self.user = get_user_model().objects.create_user(username='phase3', password='pass12345')
         self.user.staff_profile.property = self.property
+        self.user.staff_profile.role = StaffProfile.Role.PROPERTY_ADMIN
         self.user.staff_profile.save()
 
     def test_dynamic_rate_rule_calculates_fixed_and_percentage_adjustments(self):

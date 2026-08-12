@@ -1,0 +1,41 @@
+{% extends "core/base.html" %}
+{% block title %}{{ title }} - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header"><div><p class="section-kicker">Settings</p><h1>{{ title }}</h1></div></section>
+<section class="premium-card form-card-narrow">
+  {% if presets %}
+    <div class="ds-field">
+      <label for="staff-preset-select">Apply preset</label>
+      <select id="staff-preset-select">
+        <option value="">— Choose a preset —</option>
+        {% for preset in presets %}
+          <option value="{{ preset.pk }}" data-role="{{ preset.role }}" data-property="{{ preset.property_id|default:'' }}">{{ preset.name }} ({{ preset.get_role_display }}{% if preset.property %} — {{ preset.property.name }}{% endif %})</option>
+        {% endfor %}
+      </select>
+    </div>
+  {% endif %}
+  <form method="post" class="ds-form">
+    {% csrf_token %}
+    {% include "core/partials/form_fields.html" %}
+    <input type="hidden" name="preset" id="id_preset_used" value="">
+    <button class="button primary" type="submit"><i data-lucide="user-cog"></i> Save</button>
+  </form>
+</section>
+{% if presets %}
+<script>
+document.getElementById('staff-preset-select').addEventListener('change', function () {
+  var option = this.options[this.selectedIndex];
+  var roleField = document.getElementById('id_role');
+  var propertyField = document.getElementById('id_property');
+  var presetUsed = document.getElementById('id_preset_used');
+  if (!option.value) {
+    presetUsed.value = '';
+    return;
+  }
+  if (roleField) roleField.value = option.dataset.role;
+  if (propertyField && option.dataset.property) propertyField.value = option.dataset.property;
+  presetUsed.value = option.value;
+});
+</script>
+{% endif %}
+{% endblock %}

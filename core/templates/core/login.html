@@ -10,9 +10,9 @@
       <h1>Welcome back</h1>
       <p>Sign in to manage check-ins, guests, rooms, inventory, and daily operations.</p>
     </div>
-    <form method="post" class="form-card">
+    <form method="post" class="ds-form">
       {% csrf_token %}
-      {{ form.as_p }}
+      {% include "core/partials/form_fields.html" %}
       <button class="button primary" type="submit"><i data-lucide="log-in"></i> Login</button>
     </form>
   </div>

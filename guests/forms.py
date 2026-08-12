@@ -1,9 +1,17 @@
 from django import forms
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 
 from properties.models import Bed
 
-from .models import Guest, GuestDocument, GuestStay, GuestStayNote
+from .countries import COUNTRIES, PURPOSE_OF_VISIT_C_FORM_CHOICES, VISA_TYPE_SUGGESTIONS
+from .models import Guest, GuestCheckinSession, GuestDocument, GuestStay, GuestStayNote, GuestTravelDetail
+
+
+def _validate_upload_size(file):
+    if file.size > 10 * 1024 * 1024:
+        raise ValidationError('Maximum upload size is 10MB.')
+    return file
 
 
 class MobileForm(forms.Form):
@@ -57,6 +65,7 @@ class GuestDetailsForm(forms.ModelForm):
         required=False,
         widget=forms.TextInput(attrs={'placeholder': 'Optional room or bed preference'}),
     )
+    nationality = forms.ChoiceField(choices=COUNTRIES)
     id_type = forms.ChoiceField(choices=[
         ('Aadhaar Card', 'Aadhaar Card'),
         ('Driving License', 'Driving License'),
@@ -81,9 +90,14 @@ class GuestDetailsForm(forms.ModelForm):
             'name': forms.TextInput(attrs={'autocomplete': 'name', 'placeholder': 'Full name as on ID'}),
             'mobile_number': forms.TextInput(attrs={'inputmode': 'tel', 'autocomplete': 'tel'}),
             'address': forms.Textarea(attrs={'rows': 3, 'placeholder': 'House name, street, city, state, PIN'}),
-            'nationality': forms.TextInput(attrs={'placeholder': 'Indian'}),
             'id_number': forms.TextInput(attrs={'placeholder': 'ID number exactly as shown'}),
         }
+
+    def __init__(self, *args, require_id_fields=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not require_id_fields:
+            self.fields['id_type'].required = False
+            self.fields['id_number'].required = False
 
     def clean(self):
         cleaned = super().clean()
@@ -105,23 +119,164 @@ class GuestDocumentForm(forms.ModelForm):
         }
 
     def clean_file(self):
-        file = self.cleaned_data['file']
-        if file.size > 10 * 1024 * 1024:
-            raise ValidationError('Maximum upload size is 10MB.')
-        return file
+        return _validate_upload_size(self.cleaned_data['file'])
+
+
+class TravelPassportForm(forms.ModelForm):
+    date_of_birth = forms.DateField(widget=forms.DateInput(attrs={'type': 'date'}))
+
+    class Meta:
+        model = GuestTravelDetail
+        fields = ['passport_number', 'passport_place_of_issue', 'passport_issue_date', 'passport_expiry_date']
+        widgets = {
+            'passport_number': forms.TextInput(attrs={'style': 'text-transform:uppercase', 'placeholder': 'Passport number'}),
+            'passport_place_of_issue': forms.TextInput(attrs={'placeholder': 'Issuing country/city'}),
+            'passport_issue_date': forms.DateInput(attrs={'type': 'date'}),
+            'passport_expiry_date': forms.DateInput(attrs={'type': 'date'}),
+        }
+
+    def __init__(self, *args, stay=None, **kwargs):
+        self.stay = stay
+        super().__init__(*args, **kwargs)
+        for name in ('passport_number', 'passport_place_of_issue', 'passport_issue_date', 'passport_expiry_date'):
+            self.fields[name].required = True
+
+    def clean_date_of_birth(self):
+        dob = self.cleaned_data['date_of_birth']
+        if dob > timezone.localdate():
+            raise ValidationError('Date of birth cannot be in the future.')
+        return dob
+
+    def clean_passport_number(self):
+        value = self.cleaned_data['passport_number'].strip().upper().replace(' ', '')
+        import re
+        if not re.match(r'^[A-Z0-9]{6,12}$', value):
+            raise ValidationError('Enter a valid passport number.')
+        return value
+
+    def clean(self):
+        cleaned = super().clean()
+        issue = cleaned.get('passport_issue_date')
+        expiry = cleaned.get('passport_expiry_date')
+        if issue and expiry and issue > expiry:
+            self.add_error('passport_expiry_date', 'Expiry date must be after the issue date.')
+        elif expiry:
+            if expiry <= timezone.localdate():
+                self.add_error('passport_expiry_date', 'This passport has already expired.')
+            elif self.stay and expiry <= self.stay.checkout_date:
+                self.add_error('passport_expiry_date', 'Passport must remain valid beyond the checkout date.')
+        return cleaned
+
+
+class TravelVisaForm(forms.ModelForm):
+    class Meta:
+        model = GuestTravelDetail
+        fields = ['visa_number', 'visa_issue_date', 'visa_expiry_date', 'visa_type', 'visa_place_of_issue']
+        widgets = {
+            'visa_number': forms.TextInput(attrs={'placeholder': 'Visa number'}),
+            'visa_issue_date': forms.DateInput(attrs={'type': 'date'}),
+            'visa_expiry_date': forms.DateInput(attrs={'type': 'date'}),
+            'visa_type': forms.TextInput(attrs={'list': 'visa-type-options', 'placeholder': 'e.g. Tourist'}),
+            'visa_place_of_issue': forms.TextInput(attrs={'placeholder': 'Place of issue'}),
+        }
+
+    visa_type_suggestions = VISA_TYPE_SUGGESTIONS
+
+    def __init__(self, *args, stay=None, **kwargs):
+        self.stay = stay
+        super().__init__(*args, **kwargs)
+        for name in self.fields:
+            self.fields[name].required = True
+
+    def clean(self):
+        cleaned = super().clean()
+        issue = cleaned.get('visa_issue_date')
+        expiry = cleaned.get('visa_expiry_date')
+        if issue and expiry and issue > expiry:
+            self.add_error('visa_expiry_date', 'Expiry date must be after the issue date.')
+        elif expiry and self.stay and expiry < self.stay.checkout_date:
+            self.add_error('visa_expiry_date', 'Visa must remain valid through the checkout date.')
+        return cleaned
+
+
+class TravelAddressForm(forms.ModelForm):
+    purpose_of_visit_c_form = forms.ChoiceField(choices=PURPOSE_OF_VISIT_C_FORM_CHOICES, label='Purpose of visit')
+    employed_in_india = forms.BooleanField(required=False, label='Are you employed in India?')
+
+    class Meta:
+        model = GuestTravelDetail
+        fields = ['india_reference_address', 'arrived_from', 'date_of_arrival_in_india', 'employed_in_india', 'purpose_of_visit_c_form', 'next_destination']
+        widgets = {
+            'india_reference_address': forms.Textarea(attrs={'rows': 2, 'placeholder': 'Optional — leave blank to use the property address'}),
+            'arrived_from': forms.TextInput(attrs={'placeholder': 'City/country arrived from'}),
+            'date_of_arrival_in_india': forms.DateInput(attrs={'type': 'date'}),
+            'next_destination': forms.TextInput(attrs={'placeholder': 'Optional'}),
+        }
+
+    def __init__(self, *args, stay=None, **kwargs):
+        self.stay = stay
+        super().__init__(*args, **kwargs)
+        self.fields['arrived_from'].required = True
+        self.fields['date_of_arrival_in_india'].required = True
+        self.fields['india_reference_address'].required = False
+        self.fields['next_destination'].required = False
+
+    def clean(self):
+        cleaned = super().clean()
+        arrival = cleaned.get('date_of_arrival_in_india')
+        if arrival and self.stay and arrival > self.stay.check_in_date:
+            self.add_error('date_of_arrival_in_india', 'Arrival in India cannot be after arrival at the hotel.')
+        return cleaned
+
+
+class PassportVisaDocumentForm(forms.Form):
+    passport_file = forms.FileField(
+        required=True,
+        widget=forms.FileInput(attrs={'accept': '.jpg,.jpeg,.png,.webp,.pdf,image/*,application/pdf'}),
+    )
+    visa_file = forms.FileField(
+        required=True,
+        widget=forms.FileInput(attrs={'accept': '.jpg,.jpeg,.png,.webp,.pdf,image/*,application/pdf'}),
+    )
+
+    def __init__(self, *args, require_passport=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not require_passport:
+            self.fields['passport_file'].required = False
+
+    def clean_passport_file(self):
+        file = self.cleaned_data.get('passport_file')
+        return _validate_upload_size(file) if file else file
+
+    def clean_visa_file(self):
+        return _validate_upload_size(self.cleaned_data['visa_file'])
 
 
 class ApprovalForm(forms.Form):
+    booking_source = forms.ChoiceField(choices=GuestCheckinSession.BookingSource.choices)
+    booking_source_other = forms.CharField(max_length=120, required=False, label='Booking source name')
+    room_price = forms.DecimalField(max_digits=10, decimal_places=2, min_value=0, required=False)
     bed = forms.ModelChoiceField(queryset=Bed.objects.none())
     payment_status = forms.ChoiceField(choices=GuestStay.PaymentStatus.choices, initial=GuestStay.PaymentStatus.UNPAID)
     notes = forms.CharField(required=False, widget=forms.Textarea(attrs={'rows': 3}))
 
     def __init__(self, *args, property=None, guest=None, **kwargs):
         super().__init__(*args, **kwargs)
+        from .services import release_expired_bed_locks
+        release_expired_bed_locks(property)
         queryset = Bed.objects.filter(room__property=property, status=Bed.Status.AVAILABLE)
         if guest:
             queryset = queryset.filter(room__dorm_gender__in=[guest.gender, 'mixed'])
         self.fields['bed'].queryset = queryset.select_related('room')
+        self.fields['bed'].label_from_instance = lambda bed: f'{bed.room.name} / {bed.label}'
+
+    def clean(self):
+        cleaned = super().clean()
+        source = cleaned.get('booking_source')
+        price = cleaned.get('room_price')
+        if source == GuestCheckinSession.BookingSource.WALK_IN and price is None:
+            self.add_error('room_price', 'Room price is required for walk-in guests.')
+        return cleaned
 
 
 class RejectForm(forms.Form):
@@ -137,6 +292,18 @@ class CheckoutForm(forms.Form):
         ],
         initial=Bed.Status.CLEANING,
     )
+    room_price = forms.DecimalField(max_digits=10, decimal_places=2, required=False)
+    payment_method = forms.ChoiceField(
+        choices=[
+            ('cash', 'Cash'),
+            ('upi', 'UPI'),
+            ('card', 'Card'),
+            ('online', 'Online'),
+        ],
+        required=False,
+    )
+    amount_paid = forms.DecimalField(max_digits=10, decimal_places=2, required=False, initial=0)
+    reference = forms.CharField(max_length=120, required=False)
     notes = forms.CharField(required=False, widget=forms.Textarea(attrs={'rows': 3}))
 
 
@@ -150,6 +317,10 @@ class RoomChangeForm(forms.Form):
         if guest:
             queryset = queryset.filter(room__dorm_gender__in=[guest.gender, 'mixed'])
         self.fields['to_bed'].queryset = queryset.select_related('room')
+
+
+class ExtendStayForm(forms.Form):
+    new_checkout_date = forms.DateField()
 
 
 class StayNoteForm(forms.ModelForm):

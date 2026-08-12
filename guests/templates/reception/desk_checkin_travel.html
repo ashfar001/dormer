@@ -1,0 +1,74 @@
+{% extends "core/base.html" %}
+{% block title %}Foreign Guest Travel Details - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Reception · Check in Guest</p>
+    <h1>Foreign Guest Travel Details</h1>
+    <p>{{ session.guest.name }} ({{ session.guest.nationality }}) — required for Form C (FRRO arrival report). Fill this in from the guest's physical passport and visa.</p>
+  </div>
+  <a class="button ghost compact" href="{% url 'reception:checkin_detail' session.pk %}"><i data-lucide="arrow-left"></i> Back to check-in</a>
+</section>
+
+{% if not is_complete %}
+  <div class="warning" style="margin-bottom:20px;"><i data-lucide="triangle-alert"></i> Still missing: {{ missing_fields|join:", " }}</div>
+{% endif %}
+
+<section class="premium-card">
+  <form method="post" enctype="multipart/form-data" class="ds-form">
+    {% csrf_token %}
+    <div class="form-section-grid">
+      <section class="form-section-card">
+        <h2>Passport</h2>
+        <p>{{ passport_form.date_of_birth.label_tag }}{{ passport_form.date_of_birth }}{{ passport_form.date_of_birth.errors }}</p>
+        <p>{{ passport_form.passport_number.label_tag }}{{ passport_form.passport_number }}{{ passport_form.passport_number.errors }}</p>
+        <p>{{ passport_form.passport_place_of_issue.label_tag }}{{ passport_form.passport_place_of_issue }}{{ passport_form.passport_place_of_issue.errors }}</p>
+        <p>{{ passport_form.passport_issue_date.label_tag }}{{ passport_form.passport_issue_date }}{{ passport_form.passport_issue_date.errors }}</p>
+        <p>{{ passport_form.passport_expiry_date.label_tag }}{{ passport_form.passport_expiry_date }}{{ passport_form.passport_expiry_date.errors }}</p>
+        {{ passport_form.non_field_errors }}
+      </section>
+
+      <section class="form-section-card">
+        <h2>Visa</h2>
+        <p>{{ visa_form.visa_number.label_tag }}{{ visa_form.visa_number }}{{ visa_form.visa_number.errors }}</p>
+        <p>{{ visa_form.visa_type.label_tag }}{{ visa_form.visa_type }}{{ visa_form.visa_type.errors }}</p>
+        <p>{{ visa_form.visa_place_of_issue.label_tag }}{{ visa_form.visa_place_of_issue }}{{ visa_form.visa_place_of_issue.errors }}</p>
+        <p>{{ visa_form.visa_issue_date.label_tag }}{{ visa_form.visa_issue_date }}{{ visa_form.visa_issue_date.errors }}</p>
+        <p>{{ visa_form.visa_expiry_date.label_tag }}{{ visa_form.visa_expiry_date }}{{ visa_form.visa_expiry_date.errors }}</p>
+        {{ visa_form.non_field_errors }}
+      </section>
+
+      <section class="form-section-card">
+        <h2>Travel / Arrival</h2>
+        <p>{{ address_form.arrived_from.label_tag }}{{ address_form.arrived_from }}{{ address_form.arrived_from.errors }}</p>
+        <p>{{ address_form.date_of_arrival_in_india.label_tag }}{{ address_form.date_of_arrival_in_india }}{{ address_form.date_of_arrival_in_india.errors }}</p>
+        <p>{{ address_form.purpose_of_visit_c_form.label_tag }}{{ address_form.purpose_of_visit_c_form }}{{ address_form.purpose_of_visit_c_form.errors }}</p>
+        <p>{{ address_form.employed_in_india.label_tag }}{{ address_form.employed_in_india }}{{ address_form.employed_in_india.errors }}</p>
+        <p>{{ address_form.next_destination.label_tag }}{{ address_form.next_destination }}{{ address_form.next_destination.errors }}</p>
+        <p>{{ address_form.india_reference_address.label_tag }}{{ address_form.india_reference_address }}{{ address_form.india_reference_address.errors }}</p>
+        {{ address_form.non_field_errors }}
+      </section>
+
+      <section class="form-section-card form-section-wide">
+        <h2>Document Photos</h2>
+        <div class="form-section-grid">
+          <p>
+            {{ document_form.passport_file.label_tag }}
+            {% if has_passport_doc %}<span class="status-badge good-status">Already on file</span>{% endif %}
+            {{ document_form.passport_file }}{{ document_form.passport_file.errors }}
+          </p>
+          <p>
+            {{ document_form.visa_file.label_tag }}
+            {% if has_visa_doc %}<span class="status-badge good-status">Already on file</span>{% endif %}
+            {{ document_form.visa_file }}{{ document_form.visa_file.errors }}
+          </p>
+        </div>
+      </section>
+    </div>
+    <div class="form-footer-actions">
+      <a class="button ghost" href="{% url 'reception:checkin_detail' session.pk %}">Cancel</a>
+      <button class="button primary" type="submit"><i data-lucide="save"></i> Save travel details</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

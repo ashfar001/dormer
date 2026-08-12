@@ -1,0 +1,48 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}My Attendance - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">My Work</p>
+    <h1>Attendance</h1>
+    <p>Clock in and out at your assigned properties. Your device location must be within range.</p>
+  </div>
+</section>
+
+<section class="kpi-grid">
+  <article class="kpi-card good"><small>This Week</small><strong>{{ week_hours }}h</strong><span>hours worked</span></article>
+  <article class="kpi-card"><small>This Month</small><strong>{{ month_hours }}h</strong><span>hours worked</span></article>
+  <article class="kpi-card"><small>Leave Taken</small><strong>{{ leave_taken_this_year }}</strong><span>days this year</span></article>
+</section>
+
+<section class="ops-grid">
+  <article class="panel">
+    <div class="panel-head"><div><h2>Today — {{ today|date:"d M Y" }}</h2></div></div>
+    <div class="pms-table-wrap">
+      {% include "attendance/partials/status_rows.html" %}
+    </div>
+  </article>
+
+  <aside class="ops-right">
+    <article class="panel">
+      <div class="panel-head"><div><h2>Leave</h2><p>Your recent requests</p></div><a class="button primary compact" href="{% url 'attendance:request_leave' %}"><i data-lucide="calendar-plus"></i> Request leave</a></div>
+      <div class="activity-feed">
+        {% for leave in recent_leaves %}
+          <article>
+            <span class="feed-dot"></span>
+            <div>
+              <strong>{{ leave.get_leave_type_display }} · {{ leave.start_date|date:"d M" }}{% if leave.end_date != leave.start_date %} – {{ leave.end_date|date:"d M" }}{% endif %}</strong>
+              <p><b class="status-badge {{ leave.status_css_class }}">{{ leave.get_status_display }}</b> {{ leave.days }} day{{ leave.days|pluralize }}</p>
+            </div>
+            <time>{{ leave.created_at|date:"d M" }}</time>
+          </article>
+        {% empty %}
+          <p class="empty">No leave requests yet.</p>
+        {% endfor %}
+      </div>
+    </article>
+  </aside>
+</section>
+<script src="{% static 'core/js/attendance.js' %}"></script>
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "core/base.html" %}
+{% block title %}Loyalty Tiers - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Configuration</p>
+    <h1>Loyalty Tiers</h1>
+    <p>The system automatically applies the highest-discount active tier a guest qualifies for — no receptionist ever picks a percentage.</p>
+  </div>
+  <a class="button primary compact" href="{% url 'loyalty:admin-tier-add' %}"><i data-lucide="plus"></i> Add Tier</a>
+</section>
+
+{% include "core/partials/settings_tabs.html" with active_tab="loyalty" %}
+
+<section class="panel">
+  <div class="pms-table-wrap">
+    <table class="pms-table">
+      <thead><tr><th>Tier</th><th>Requirement</th><th>Discount</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+      {% for tier in tiers %}
+        <tr>
+          <td><strong>{{ tier.name }}</strong>{% if tier.description %}<br><small>{{ tier.description }}</small>{% endif %}</td>
+          <td>{{ tier.requirement_label }}</td>
+          <td>{{ tier.discount_percent }}%</td>
+          <td><b class="status-badge {% if tier.active %}good-status{% else %}danger-status{% endif %}">{% if tier.active %}Active{% else %}Inactive{% endif %}</b></td>
+          <td class="table-actions">
+            <a class="button ghost compact" href="{% url 'loyalty:admin-tier-edit' tier.pk %}">Edit</a>
+            <form method="post" action="{% url 'loyalty:admin-tier-toggle' tier.pk %}" style="display:contents">
+              {% csrf_token %}
+              <button class="review-button" type="submit">{% if tier.active %}Deactivate{% else %}Activate{% endif %}</button>
+            </form>
+            <form method="post" action="{% url 'loyalty:admin-tier-delete' tier.pk %}" style="display:contents" data-confirm="Delete {{ tier.name }}? This only works if it has never been redeemed.">
+              {% csrf_token %}
+              <button class="button danger-button compact" type="submit">Delete</button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5"><p class="empty">No loyalty tiers configured yet — add one to start the program.</p></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "core/partials/pagination.html" with page_obj=tiers %}
+</section>
+{% endblock %}

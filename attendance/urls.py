@@ -1,0 +1,19 @@
+from django.urls import path
+
+from . import views
+
+app_name = 'attendance'
+
+urlpatterns = [
+    path('me/', views.my_attendance, name='my_attendance'),
+    path('me/<int:property_pk>/clock-in/', views.clock_in, name='clock_in'),
+    path('me/<int:property_pk>/clock-out/', views.clock_out, name='clock_out'),
+    path('assignments/', views.assignments, name='assignments'),
+    path('assignments/add/', views.add_assignment, name='add_assignment'),
+    path('assignments/<int:pk>/edit/', views.edit_assignment, name='edit_assignment'),
+    path('assignments/<int:pk>/deactivate/', views.deactivate_assignment, name='deactivate_assignment'),
+    path('records/', views.records, name='records'),
+    path('leave/request/', views.request_leave, name='request_leave'),
+    path('leave/', views.leave_requests, name='leave_requests'),
+    path('leave/<int:pk>/<str:decision>/', views.leave_decide, name='leave_decide'),
+]

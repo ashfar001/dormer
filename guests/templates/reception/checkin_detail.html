@@ -12,7 +12,16 @@
     </div>
   </div>
   <div class="verify-actions">
+    <b class="status-badge {% if session.checkin_source == 'reception_desk' %}warn{% else %}good-status{% endif %}">
+      <i data-lucide="{% if session.checkin_source == 'reception_desk' %}desktop{% else %}qr-code{% endif %}"></i>
+      {{ session.get_checkin_source_display }}
+    </b>
     <span class="risk-meter risk-{{ risk_label|lower }}">{{ risk_label }} risk / {{ risk_score }}</span>
+    {% if session.guest.requires_c_form and not c_form_complete %}
+      <a class="button ghost compact" href="{% url 'reception:desk_checkin_travel' session.pk %}"><i data-lucide="passport"></i> Complete travel details</a>
+    {% elif session.guest.requires_c_form and stay %}
+      <a class="button ghost compact" href="{% url 'reception:c_form_pdf' stay.pk %}" target="_blank"><i data-lucide="file-text"></i> View C Form (draft)</a>
+    {% endif %}
     <button class="button primary compact" type="button" data-open-modal="assignBedModal"><i data-lucide="bed-double"></i> Approve & assign bed</button>
   </div>
 </section>
@@ -26,7 +35,9 @@
       <dt>Address</dt><dd>{{ session.guest.address }}</dd>
       <dt>Nationality</dt><dd>{{ session.guest.nationality }}</dd>
       <dt>Stay</dt><dd>{{ stay.check_in_date }} to {{ stay.checkout_date }}</dd>
-      <dt>Booking</dt><dd>{{ session.booking|default:"Walk-in / no linked reservation" }}</dd>
+      <dt>Booking source</dt><dd>{{ session.booking_source_label }}</dd>
+      <dt>Room price</dt><dd>{{ session.room_price_label }}</dd>
+      <dt>Booking</dt><dd>{{ session.booking|default:"No linked reservation" }}</dd>
       <dt>Preference</dt><dd>{{ session.room_preference|default:"Any available bed" }}</dd>
       <dt>Guests</dt><dd>{{ stay.guest_count }}</dd>
       <dt>Purpose</dt><dd>{{ stay.purpose_of_visit }}</dd>
@@ -46,6 +57,13 @@
         <p class="empty">No ID document uploaded.</p>
       {% endfor %}
     </div>
+    {% if session.guest %}
+      <form method="post" action="{% url 'reception:upload_document' session.pk %}" enctype="multipart/form-data" class="form-card-inline">
+        {% csrf_token %}
+        {{ document_form.file }}
+        <button class="button ghost compact" type="submit"><i data-lucide="upload"></i> Upload ID at desk</button>
+      </form>
+    {% endif %}
     <div class="identity-details">
       <h3>ID Details</h3>
       <dl class="detail-list">
@@ -87,9 +105,9 @@
     </div>
     <div class="action-stack">
       <button class="button primary" type="button" data-open-modal="assignBedModal"><i data-lucide="check-circle-2"></i> Approve & assign bed</button>
-      <form method="post" action="{% url 'reception:reject' session.pk %}" class="form-card rejection-form">
+      <form method="post" action="{% url 'reception:reject' session.pk %}" class="ds-form rejection-form" data-confirm="Reject this check-in? The guest will be notified and any reserved bed will be released.">
         {% csrf_token %}
-        {{ reject_form.as_p }}
+        {% include "core/partials/form_fields.html" with form=reject_form %}
         <button class="button danger-button" type="submit"><i data-lucide="x-circle"></i> Reject check-in</button>
       </form>
     </div>
@@ -103,12 +121,40 @@
       <div><h2>Assign Room / Bed</h2><span>Approval locks the bed transactionally</span></div>
       <button class="icon-button" value="cancel" formmethod="dialog" type="submit"><i data-lucide="x"></i></button>
     </div>
-    {{ approval_form.as_p }}
+    <div class="form-section-grid compact-form-grid">
+      <section class="form-section-card">
+        <h3>Booking</h3>
+        <p>{{ approval_form.booking_source.label_tag }}{{ approval_form.booking_source }}</p>
+        <p>{{ approval_form.booking_source_other.label_tag }}{{ approval_form.booking_source_other }}</p>
+        <p>{{ approval_form.room_price.label_tag }}{{ approval_form.room_price }}{% if suggested_rate %}<small class="form-text">Suggested rate for today: ₹{{ suggested_rate }}</small>{% endif %}</p>
+      </section>
+      <section class="form-section-card">
+        <h3>Room assignment</h3>
+        <p>{{ approval_form.bed.label_tag }}{{ approval_form.bed }}</p>
+        <p>{{ approval_form.payment_status.label_tag }}{{ approval_form.payment_status }}</p>
+        <p>{{ approval_form.notes.label_tag }}{{ approval_form.notes }}</p>
+      </section>
+    </div>
+    {{ approval_form.non_field_errors }}
     <div class="modal-actions">
       <button class="button ghost" value="cancel" formmethod="dialog" type="submit">Cancel</button>
       <button class="button primary" type="submit"><i data-lucide="check-circle-2"></i> Approve check-in</button>
     </div>
   </form>
 </dialog>
+<script>
+  (function () {
+    const source = document.getElementById('id_booking_source');
+    const other = document.getElementById('id_booking_source_other');
+    if (!source || !other) return;
+    const row = other.closest('p');
+    function syncOther() {
+      row.hidden = source.value !== 'other';
+      other.required = source.value === 'other';
+    }
+    source.addEventListener('change', syncOther);
+    syncOther();
+  })();
+</script>
 <script src="{% static 'core/js/webcam.js' %}"></script>
 {% endblock %}

@@ -26,6 +26,7 @@ class Payment(models.Model):
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.COLLECTED)
     reference = models.CharField(max_length=120, blank=True)
     notes = models.TextField(blank=True)
+    void_reason = models.CharField(max_length=220, blank=True)
     collected_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
     paid_at = models.DateTimeField(default=timezone.now)
 
@@ -37,6 +38,14 @@ class Payment(models.Model):
             raise ValidationError('Amount must be greater than zero.')
         if self.stay and self.stay.property_id != self.property_id:
             raise ValidationError('Payment stay must belong to the same property.')
+
+    @property_decorator
+    def status_css_class(self):
+        return {
+            self.Status.COLLECTED: 'good-status',
+            self.Status.VOID: 'danger-status',
+            self.Status.REFUNDED: 'warn',
+        }.get(self.status, '')
 
     def __str__(self):
         return f'{self.property} payment {self.amount}'
@@ -74,10 +83,16 @@ class Expense(models.Model):
 class DailyClosing(models.Model):
     property = models.ForeignKey('properties.Property', on_delete=models.CASCADE, related_name='daily_closings')
     business_date = models.DateField()
+    # cash_total/upi_total/card_total/expense_total are computed from the
+    # Payment/Expense ledger at closing time — never hand-keyed — so a
+    # closing can never silently disagree with the actual transactions.
     cash_total = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     upi_total = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     card_total = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     expense_total = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # The only hand-entered figure: what the till actually counted, used to
+    # surface a variance against the computed cash_total.
+    counted_cash_total = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     notes = models.TextField(blank=True)
     closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
     closed_at = models.DateTimeField(auto_now_add=True)
@@ -89,6 +104,19 @@ class DailyClosing(models.Model):
     @property_decorator
     def net_total(self):
         return self.cash_total + self.upi_total + self.card_total - self.expense_total
+
+    @property_decorator
+    def cash_variance(self):
+        if self.counted_cash_total is None:
+            return None
+        return self.counted_cash_total - self.cash_total
+
+    @property_decorator
+    def variance_css_class(self):
+        variance = self.cash_variance
+        if variance is None:
+            return ''
+        return 'good-status' if variance == 0 else 'danger-status'
 
     def __str__(self):
         return f'{self.property} closing {self.business_date}'

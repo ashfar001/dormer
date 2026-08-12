@@ -9,6 +9,7 @@ from django.db import models
 from django.utils import timezone
 
 
+from .countries import EXEMPT_NATIONALITIES
 from .storage import PrivateMediaStorage
 
 
@@ -33,6 +34,8 @@ class Guest(models.Model):
     id_type = models.CharField(max_length=60)
     id_number = models.CharField(max_length=80, db_index=True)
     last_id_uploaded_at = models.DateTimeField(null=True, blank=True)
+    date_of_birth = models.DateField(null=True, blank=True)
+    is_foreign_national = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -41,6 +44,11 @@ class Guest(models.Model):
 
     def __str__(self):
         return f'{self.name} ({self.mobile_number})'
+
+    @property_decorator
+    def requires_c_form(self):
+        """Legally FRRO-reportable — foreign national, minus visa-exempt Nepal/Bhutan."""
+        return self.is_foreign_national and self.nationality not in EXEMPT_NATIONALITIES
 
 
 class GuestFlag(models.Model):
@@ -79,6 +87,27 @@ class GuestCheckinSessionQuerySet(models.QuerySet):
 
 
 class GuestCheckinSession(models.Model):
+    class BookingSource(models.TextChoices):
+        WALK_IN = 'walk_in', 'Walk-in'
+        BOOKING_COM = 'booking_com', 'Booking.com'
+        AGODA = 'agoda', 'Agoda'
+        HOSTELWORLD = 'hostelworld', 'Hostelworld'
+        AIRBNB = 'airbnb', 'Airbnb'
+        EXPEDIA = 'expedia', 'Expedia'
+        GOIBIBO = 'goibibo', 'Goibibo'
+        MAKEMYTRIP = 'makemytrip', 'MakeMyTrip'
+        OTHER = 'other', 'Other'
+
+    class CheckinSource(models.TextChoices):
+        """How this check-in was started — not how the guest booked
+        (that's BookingSource/booking_source). A booking.com reservation
+        can still be *checked in* over the phone/OTP by the guest (GUEST_QR)
+        or keyed in at the desk (RECEPTION_DESK) because the guest's phone,
+        OTP delivery, or documents didn't cooperate.
+        """
+        GUEST_QR = 'guest_qr', 'Guest QR'
+        RECEPTION_DESK = 'reception_desk', 'Reception Desk'
+
     class Status(models.TextChoices):
         STARTED = 'started', 'Started'
         OTP_VERIFIED = 'otp_verified', 'OTP verified'
@@ -91,15 +120,26 @@ class GuestCheckinSession(models.Model):
 
     session_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     mobile_number = models.CharField(max_length=20, db_index=True)
-    otp_code = models.CharField(max_length=6)
+    # Stores a SHA-256 hash of the OTP, never the plaintext code. Cleared on
+    # successful verification so a code cannot be replayed.
+    otp_code = models.CharField(max_length=64, blank=True)
+    otp_created_at = models.DateTimeField(null=True, blank=True)
     otp_verified = models.BooleanField(default=False)
+    otp_attempts = models.PositiveSmallIntegerField(default=0)
     property = models.ForeignKey('properties.Property', on_delete=models.CASCADE, related_name='checkin_sessions')
     guest = models.ForeignKey(Guest, on_delete=models.SET_NULL, null=True, blank=True, related_name='checkin_sessions')
     booking = models.ForeignKey('bookings.Booking', on_delete=models.SET_NULL, null=True, blank=True, related_name='checkin_sessions')
+    checkin_source = models.CharField(max_length=20, choices=CheckinSource.choices, default=CheckinSource.GUEST_QR)
+    # Which staff member started this session at the desk — null for
+    # guest-initiated QR sessions (there's no staff login on that side).
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     expires_at = models.DateTimeField()
     status = models.CharField(max_length=32, choices=Status.choices, default=Status.STARTED)
     progress = models.CharField(max_length=80, default='mobile_submitted')
     booking_type = models.CharField(max_length=24, default='walk_in')
+    booking_source = models.CharField(max_length=24, choices=BookingSource.choices, default=BookingSource.WALK_IN)
+    booking_source_other = models.CharField(max_length=120, blank=True)
+    room_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     room_preference = models.CharField(max_length=120, blank=True)
     verification_status = models.CharField(max_length=80, default='Awaiting guest details')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -116,6 +156,18 @@ class GuestCheckinSession(models.Model):
     def __str__(self):
         return f'{self.mobile_number} / {self.property}'
 
+    @property_decorator
+    def booking_source_label(self):
+        if self.booking_source == self.BookingSource.OTHER and self.booking_source_other:
+            return self.booking_source_other
+        return self.get_booking_source_display()
+
+    @property_decorator
+    def room_price_label(self):
+        if self.room_price is None:
+            return 'Pending' if self.booking_source != self.BookingSource.WALK_IN else 'Required'
+        return f'₹{self.room_price}'
+
     @classmethod
     def new_expiry(cls):
         return timezone.now() + timedelta(hours=6)
@@ -125,18 +177,10 @@ class GuestCheckinSession(models.Model):
         return self.expires_at <= timezone.now()
 
     def verify_otp(self, code):
-        if self.is_expired:
-            self.status = self.Status.EXPIRED
-            self.save(update_fields=['status', 'updated_at'])
-            return False
-        if self.otp_code != code:
-            return False
-        self.otp_verified = True
-        self.status = self.Status.OTP_VERIFIED
-        self.progress = 'otp_verified'
-        self.verification_status = 'OTP verified'
-        self.save(update_fields=['otp_verified', 'status', 'progress', 'verification_status', 'updated_at'])
-        return True
+        """Legacy verify — use otp_service.verify_otp() for new code."""
+        from .otp_service import verify_otp as _verify
+        success, _error = _verify(self, code)
+        return success
 
     def expire(self):
         self.status = self.Status.EXPIRED
@@ -165,6 +209,14 @@ class GuestStay(models.Model):
     checkout_date = models.DateField()
     guest_count = models.PositiveIntegerField(default=1)
     purpose_of_visit = models.CharField(max_length=180)
+    booking_source = models.CharField(max_length=24, choices=GuestCheckinSession.BookingSource.choices, default=GuestCheckinSession.BookingSource.WALK_IN)
+    booking_source_other = models.CharField(max_length=120, blank=True)
+    # Mirrors session.checkin_source at creation time (same denormalization
+    # pattern as booking_source above) so the stay still shows how check-in
+    # was started even after `session` is later cleared (SET_NULL) or the
+    # session itself expires/gets pruned.
+    checkin_source = models.CharField(max_length=20, choices=GuestCheckinSession.CheckinSource.choices, default=GuestCheckinSession.CheckinSource.GUEST_QR)
+    room_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     status = models.CharField(max_length=24, choices=Status.choices, default=Status.PENDING)
     payment_status = models.CharField(max_length=16, choices=PaymentStatus.choices, default=PaymentStatus.UNPAID)
     receptionist = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
@@ -181,17 +233,105 @@ class GuestStay(models.Model):
     def __str__(self):
         return f'{self.guest} - {self.check_in_date}'
 
+    @property_decorator
+    def booking_source_label(self):
+        if self.booking_source == GuestCheckinSession.BookingSource.OTHER and self.booking_source_other:
+            return self.booking_source_other
+        return self.get_booking_source_display()
+
+    @property_decorator
+    def room_price_label(self):
+        if self.room_price is None:
+            return 'Pending Price' if self.booking_source != GuestCheckinSession.BookingSource.WALK_IN else 'Required'
+        return f'₹{self.room_price}'
+
+    @property_decorator
+    def stay_nights(self):
+        return max((self.checkout_date - self.check_in_date).days, 1)
+
+    @property_decorator
+    def room_charge_total(self):
+        if self.room_price is None:
+            return None
+        return self.room_price * self.stay_nights
+
     def clean(self):
         if self.bed and self.bed.room.property_id != self.property_id:
             raise ValidationError('Bed must belong to the same property as the stay.')
         if self.bed and not self.bed.room.allows_guest_gender(self.guest.gender):
             raise ValidationError('Guest gender is not allowed in the selected dorm.')
+        if self.booking_source == GuestCheckinSession.BookingSource.WALK_IN and self.room_price is None:
+            raise ValidationError('Room price is required for walk-in guests.')
+
+
+class GuestTravelDetail(models.Model):
+    """Passport/visa/travel data required for Form C (India FRRO arrival report).
+
+    One row per international check-in — created across the travel_passport/
+    travel_visa/travel_address wizard steps and read back by guests/c_form.py
+    to render the government form. All fields are DB-nullable; "required"-ness
+    for a given foreign guest is enforced by validate_c_form_completeness()
+    in guests/c_form.py, not by schema constraints (same approach already
+    used for GuestStay.purpose_of_visit).
+    """
+
+    guest = models.ForeignKey(Guest, on_delete=models.CASCADE, related_name='travel_details')
+    session = models.ForeignKey(GuestCheckinSession, on_delete=models.SET_NULL, null=True, blank=True, related_name='travel_detail')
+    stay = models.OneToOneField(GuestStay, on_delete=models.CASCADE, null=True, blank=True, related_name='travel_detail')
+    property = models.ForeignKey('properties.Property', on_delete=models.CASCADE, related_name='guest_travel_details')
+
+    # Passport — Form C fields 8-11
+    passport_number = models.CharField(max_length=30, blank=True)
+    passport_place_of_issue = models.CharField(max_length=120, blank=True)
+    passport_issue_date = models.DateField(null=True, blank=True)
+    passport_expiry_date = models.DateField(null=True, blank=True)
+
+    # Visa — Form C fields 12-16
+    visa_number = models.CharField(max_length=30, blank=True)
+    visa_issue_date = models.DateField(null=True, blank=True)
+    visa_expiry_date = models.DateField(null=True, blank=True)
+    visa_type = models.CharField(max_length=60, blank=True)
+    visa_place_of_issue = models.CharField(max_length=120, blank=True)
+
+    # Travel / arrival — Form C fields 6, 17, 18, 22, 23, 24
+    india_reference_address = models.TextField(blank=True)
+    arrived_from = models.CharField(max_length=120, blank=True)
+    date_of_arrival_in_india = models.DateField(null=True, blank=True)
+    employed_in_india = models.BooleanField(default=False)
+    purpose_of_visit_c_form = models.CharField(max_length=32, blank=True)
+    next_destination = models.CharField(max_length=120, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.guest} travel details'
+
+    def clean(self):
+        if self.passport_issue_date and self.passport_expiry_date and self.passport_issue_date > self.passport_expiry_date:
+            raise ValidationError('Passport issue date must be before its expiry date.')
+        if self.visa_issue_date and self.visa_expiry_date and self.visa_issue_date > self.visa_expiry_date:
+            raise ValidationError('Visa issue date must be before its expiry date.')
+        if self.stay_id:
+            if self.passport_expiry_date and self.passport_expiry_date <= self.stay.checkout_date:
+                raise ValidationError('Passport must be valid beyond the checkout date.')
+            if self.visa_expiry_date and self.visa_expiry_date < self.stay.checkout_date:
+                raise ValidationError('Visa must remain valid through the checkout date.')
 
 
 class GuestDocument(models.Model):
+    class DocumentType(models.TextChoices):
+        ID_PROOF = 'id_proof', 'ID Proof'
+        PASSPORT_BIO = 'passport_bio', 'Passport (bio page)'
+        VISA_PAGE = 'visa_page', 'Visa page'
+
     guest = models.ForeignKey(Guest, on_delete=models.CASCADE, related_name='documents')
     session = models.ForeignKey(GuestCheckinSession, on_delete=models.SET_NULL, null=True, blank=True, related_name='documents')
     property = models.ForeignKey('properties.Property', on_delete=models.CASCADE, related_name='guest_documents')
+    document_type = models.CharField(max_length=20, choices=DocumentType.choices, default=DocumentType.ID_PROOF)
     file = models.FileField(
         upload_to=private_upload_path,
         storage=private_storage,

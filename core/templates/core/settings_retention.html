@@ -1,0 +1,14 @@
+{% extends "core/base.html" %}
+{% block title %}Retention Policies - Settings{% endblock %}
+{% block content %}
+<section class="screen-header"><div><p class="section-kicker">Configuration</p><h1>Settings</h1></div></section>
+{% include "core/partials/settings_tabs.html" with active_tab="retention" %}
+<section class="panel">
+  <div class="panel-head"><div><h2>Guest File Retention</h2><p>Configured via the GUEST_FILE_RETENTION_DAYS environment variable.</p></div></div>
+  <div class="settings-list">
+    <article><strong>Retention period</strong><span>{{ retention_days }} days</span></article>
+    <article><strong>Applies to</strong><span>Guest ID documents and reception live photos</span></article>
+    <article><strong>Cleanup</strong><span>Run automatically by the <code>delete_expired_guest_files</code> management command on a schedule</span></article>
+  </div>
+</section>
+{% endblock %}

@@ -11,9 +11,6 @@
       <h1 class="ci-heading">Welcome to<br>Dormer Community</h1>
       <p class="ci-sub">Fast, secure and paperless self check-in. Complete your registration in less than 2 minutes.</p>
     </div>
-    <figure class="ci-welcome-image">
-      <img src="{% static 'resources/welcome.png' %}" alt="Guest arriving at Dormer Community using mobile check-in">
-    </figure>
     <div class="ci-trust-grid-inner">
       <article><i data-lucide="shield-check"></i><strong>Secure</strong><span>Your data is encrypted and protected.</span></article>
       <article><i data-lucide="zap"></i><strong>Fast Check-in</strong><span>Complete check-in in minutes.</span></article>
@@ -57,30 +54,7 @@
         <button class="ci-btn-primary" type="submit"><i data-lucide="send"></i> Send OTP</button>
       </form>
 
-      <p class="ci-terms">By continuing, you agree to our <a href="#">Terms of Service</a> and <a href="#">Privacy Policy</a></p>
-    </div>
-  </div>
-
-  <div class="ci-trust-bar">
-    <div class="ci-trust-item">
-      <div class="ci-trust-icon"><i data-lucide="shield-check"></i></div>
-      <strong>Secure &amp; Private</strong>
-      <small>Your data is encrypted and never shared.</small>
-    </div>
-    <div class="ci-trust-item">
-      <div class="ci-trust-icon"><i data-lucide="zap"></i></div>
-      <strong>Fast &amp; Reliable</strong>
-      <small>OTP is time-bound and highly secure.</small>
-    </div>
-    <div class="ci-trust-item">
-      <div class="ci-trust-icon"><i data-lucide="user-check"></i></div>
-      <strong>Accurate Information</strong>
-      <small>Helps us provide you the best experience.</small>
-    </div>
-    <div class="ci-trust-item">
-      <div class="ci-trust-icon"><i data-lucide="lock-keyhole"></i></div>
-      <strong>Safe Storage</strong>
-      <small>Your ID proof is stored securely.</small>
+      <p class="ci-terms">By continuing, you agree to our <a href="{% url 'core:terms' %}" target="_blank">Terms of Service</a> and <a href="{% url 'core:privacy' %}" target="_blank">Privacy Policy</a></p>
     </div>
   </div>
   {% endif %}

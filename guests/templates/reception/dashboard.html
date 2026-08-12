@@ -1,93 +1,222 @@
 {% extends "core/base.html" %}
-{% block title %}Verification Queue - Dormer PMS{% endblock %}
+{% block title %}Reception Dashboard - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header" data-live-region data-poll-url="{% url 'reception:queue_status' %}">
-  <div>
-    <p class="section-kicker">Reception workflow <span class="live-indicator"><i></i>Live</span></p>
-    <h1>Verification Queue</h1>
-    <p>Review arrivals in order, confirm identity, capture live photo, then assign an available bed.</p>
-  </div>
-  <div class="header-actions">
-    <a class="button primary compact" href="{% url 'inventory:guest_purchase' %}" id="reception-pos"><i data-lucide="shopping-cart"></i> Guest Purchase</a>
-    <form class="inline-filter">
-      <input placeholder="Filter by guest, phone, ID">
-      <button class="button compact ghost" type="button"><i data-lucide="sliders-horizontal"></i> Filter</button>
-    </form>
-  </div>
-</section>
+<section class="dash-shell" data-live-region data-poll-url="{% url 'reception:queue_status' %}">
 
-<section class="enterprise-stats">
-  <article class="warn"><small>Pending Guests</small><strong data-live-key="pending_count">{{ sessions|length }}</strong><span>waiting for review</span></article>
-  <article><small>Approved Today</small><strong>--</strong><span>from audit trail</span></article>
-  <article class="danger"><small>Rejected Today</small><strong>--</strong><span>from audit trail</span></article>
-  <article><small>Available Beds</small><strong data-live-key="available_beds_count">-</strong><span>ready for assignment</span></article>
-</section>
+  <!-- ── Header ── -->
+  <header class="dash-header">
+    <div>
+      <p class="section-kicker">Reception Dashboard <span class="live-indicator"><i></i>Live</span></p>
+      <h1>Front Desk</h1>
+    </div>
+    <div class="dash-header-actions">
+      <a class="button primary compact" href="{% url 'reception:start_desk_checkin' %}"><i data-lucide="user-round-plus"></i> Check in Guest</a>
+      <a class="button ghost compact" href="{% url 'reception:desk_qr' %}"><i data-lucide="qr-code"></i> QR Code</a>
+      <a class="button ghost compact" href="{% url 'reception:guest_register' %}"><i data-lucide="users"></i> Guest Register</a>
+      <a class="button ghost compact" href="{% url 'reception:active_stays' %}"><i data-lucide="bed-double"></i> Active Stays</a>
+      <a class="button ghost compact" href="{% url 'reception:police_verification' %}"><i data-lucide="shield-check"></i> Police Verification</a>
+      <a class="button primary compact" href="{% url 'inventory:guest_purchase' %}" id="reception-pos"><i data-lucide="shopping-cart"></i> POS</a>
+    </div>
+  </header>
 
-<section class="split-workspace reception-workspace enterprise-grid">
-  <div class="panel">
-    <div class="panel-head">
-      <div>
-        <h2>Pending Reception Approval</h2>
-        <p>Process guests in arrival order</p>
+  <!-- ── KPI Stats (trimmed to the 5 numbers a receptionist checks first) ── -->
+  <section class="stat-grid">
+    <a class="stat-tile amber" href="#queue">
+      <span class="stat-icon"><i data-lucide="clock"></i></span>
+      <span class="stat-label">Pending Verification</span>
+      <span class="stat-value" data-live-key="pending_count">{{ sessions|length }}</span>
+      <span class="stat-sub">guests waiting</span>
+    </a>
+    <div class="stat-tile blue">
+      <span class="stat-icon"><i data-lucide="log-in"></i></span>
+      <span class="stat-label">Arrivals Today</span>
+      <span class="stat-value">{{ today_checkins }}</span>
+      <span class="stat-sub">expected check-ins</span>
+    </div>
+    <div class="stat-tile purple">
+      <span class="stat-icon"><i data-lucide="log-out"></i></span>
+      <span class="stat-label">Checkouts Today</span>
+      <span class="stat-value">{{ today_checkouts }}</span>
+      <span class="stat-sub">due today</span>
+    </div>
+    <a class="stat-tile green" href="{% url 'properties:rooms_beds' %}">
+      <span class="stat-icon"><i data-lucide="circle-check"></i></span>
+      <span class="stat-label">Available Beds</span>
+      <span class="stat-value" data-live-key="available_beds_count">{{ available_beds_count }}</span>
+      <span class="stat-sub">of {{ total_beds }} total</span>
+    </a>
+    <div class="stat-tile gold">
+      <span class="stat-icon"><i data-lucide="bed-double"></i></span>
+      <span class="stat-label">Occupancy</span>
+      <span class="stat-value">{{ occupancy_percent }}%</span>
+      <span class="stat-sub"><span data-live-key="occupied_beds_count">{{ occupied_beds_count }}</span> occupied, <span data-live-key="cleaning_beds_count">{{ cleaning_beds_count }}</span> cleaning</span>
+    </div>
+  </section>
+
+  <!-- ── Main Grid ── -->
+  <div class="dash-grid">
+
+    <!-- ── Left Column ── -->
+    <main class="dash-main">
+
+      <!-- ── Verification Queue ── -->
+      <article class="premium-card" id="queue">
+        <div class="card-head">
+          <h2>Verification Queue</h2>
+          <span class="count-chip"><span data-live-key="pending_count">{{ sessions|length }}</span> waiting</span>
+        </div>
+        <div class="pms-table-wrap">
+          <table class="pms-table reception-ledger">
+            <thead>
+              <tr>
+                <th>Guest</th>
+                <th>Photo</th>
+                <th>ID</th>
+                <th>Mobile</th>
+                <th>Booking</th>
+                <th>Price</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+          {% for session in sessions %}
+            <tr>
+              <td><span class="guest-cell"><span class="avatar">{{ session.guest.name|first|default:"G" }}</span><strong title="{{ session.guest.name|default:"Guest pending" }}">{{ session.guest.name|default:"Guest pending" }}</strong></span></td>
+              <td>
+                {% with photo=session.live_photos.first %}
+                  {% if photo %}<a class="media-thumb" href="{% url 'secure:live_photo' photo.pk %}" target="_blank">View</a>{% else %}<b class="status-badge warn">Pending</b>{% endif %}
+                {% endwith %}
+              </td>
+              <td>
+                {% with document=session.documents.first %}
+                  {% if document %}<a class="media-thumb" href="{% url 'secure:document' document.pk %}" target="_blank">Open</a>{% else %}<b class="status-badge warn">Missing</b>{% endif %}
+                {% endwith %}
+              </td>
+              <td class="mono-cell">{{ session.mobile_number }}</td>
+              <td>{{ session.booking_source_label }}</td>
+              <td><b class="status-badge {% if session.room_price %}good-status{% else %}warn{% endif %}">{{ session.room_price_label }}</b></td>
+              <td><b class="status-badge warn status-wrap">{{ session.verification_status }}</b></td>
+              <td><a class="button primary compact" href="{% url 'reception:checkin_detail' session.pk %}"><i data-lucide="check-circle-2"></i> Verify</a></td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="8"><p class="empty">No pending check-ins. New QR submissions appear here after ID upload.</p></td></tr>
+          {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <!-- ── Today's Activity ── -->
+      <div class="dash-activity-grid">
+
+        <!-- Today's Check-ins -->
+        <article class="premium-card">
+          <div class="card-head"><h2>Today's Arrivals</h2><span>{{ today_checkins }}</span></div>
+          {% for stay in today_checkin_stays %}
+            <div class="dash-activity-row">
+              <span class="avatar small">{{ stay.guest.name|first }}</span>
+              <div>
+                <strong>{{ stay.guest.name }}</strong>
+                <small>{% if stay.bed %}{{ stay.bed.room.name }} / {{ stay.bed.label }}{% else %}Unassigned{% endif %}</small>
+              </div>
+              <a class="action-btn primary" href="{% url 'reception:stay_detail' stay.pk %}" title="View Stay"><i data-lucide="arrow-right"></i></a>
+            </div>
+          {% empty %}
+            <p class="empty">No arrivals today.</p>
+          {% endfor %}
+        </article>
+
+        <!-- Today's Check-outs -->
+        <article class="premium-card">
+          <div class="card-head"><h2>Due for Checkout</h2><span>{{ today_checkouts }}</span></div>
+          {% for stay in today_checkout_stays %}
+            <div class="dash-activity-row">
+              <span class="avatar small">{{ stay.guest.name|first }}</span>
+              <div>
+                <strong>{{ stay.guest.name }}</strong>
+                <small>{% if stay.bed %}{{ stay.bed.room.name }} / {{ stay.bed.label }}{% else %}—{% endif %}</small>
+              </div>
+              <a class="action-btn" href="{% url 'reception:stay_detail' stay.pk %}" title="Checkout"><i data-lucide="log-out"></i></a>
+            </div>
+          {% empty %}
+            <p class="empty">No checkouts due today.</p>
+          {% endfor %}
+        </article>
       </div>
-      <span class="count-chip"><span data-live-key="pending_count">{{ sessions|length }}</span> waiting</span>
-    </div>
-    <div class="pms-table-wrap">
-      <table class="pms-table reception-ledger">
-        <thead>
-          <tr>
-            <th>Guest</th>
-            <th>Mobile</th>
-            <th>Submission Time</th>
-            <th>ID Status</th>
-            <th>Live Photo</th>
-            <th>Room Assignment</th>
-            <th>Status</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-        <tbody>
-      {% for session in sessions %}
-        <tr>
-          <td><span class="guest-cell"><span class="avatar">{{ session.guest.name|first|default:"G" }}</span><strong>{{ session.guest.name|default:"Guest pending" }}</strong></span></td>
-          <td class="mono-cell">{{ session.mobile_number }}</td>
-          <td>{{ session.created_at|date:"d M H:i" }}</td>
-          <td><b class="status-badge {% if session.documents.exists %}good-status{% else %}warn{% endif %}">ID {{ session.documents.exists|yesno:"Uploaded,Missing" }}</b></td>
-          <td><b class="status-badge {% if session.live_photos.exists %}good-status{% else %}warn{% endif %}">Photo {{ session.live_photos.exists|yesno:"Captured,Pending" }}</b></td>
-          <td>{{ session.room_preference|default:"Assign during review" }}</td>
-          <td><b class="status-badge warn">{{ session.verification_status }}</b></td>
-          <td><a class="button primary compact" href="{% url 'reception:checkin_detail' session.pk %}">Review</a></td>
-        </tr>
-      {% empty %}
-        <tr><td colspan="8"><p class="empty">No pending check-ins. New QR submissions appear here immediately after ID upload.</p></td></tr>
-      {% endfor %}
-        </tbody>
-      </table>
-    </div>
+
+      <!-- ── Active Guests ── -->
+      <article class="premium-card">
+        <div class="card-head">
+          <h2>Current Guests</h2>
+          <a class="button ghost compact" href="{% url 'reception:active_stays' %}">View all <i data-lucide="arrow-right"></i></a>
+        </div>
+        <div class="pms-table-wrap">
+          <table class="pms-table">
+            <thead><tr><th>Guest</th><th>Room / Bed</th><th>Check-in</th><th>Check-out</th><th>Payment</th><th></th></tr></thead>
+            <tbody>
+              {% for stay in active_stays %}
+              <tr>
+                <td><span class="guest-cell"><span class="avatar">{{ stay.guest.name|first }}</span><strong title="{{ stay.guest.name }}">{{ stay.guest.name }}</strong></span></td>
+                <td>{% if stay.bed %}{{ stay.bed.room.name }} / {{ stay.bed.label }}{% else %}Unassigned{% endif %}</td>
+                <td>{{ stay.check_in_date|date:"d M" }}</td>
+                <td>{{ stay.checkout_date|date:"d M" }}</td>
+                <td><span class="guest-tag {% if stay.payment_status == 'paid' %}good{% elif stay.payment_status == 'partial' %}warn{% else %}danger{% endif %}">{{ stay.get_payment_status_display }}</span></td>
+                <td><a class="action-btn" href="{% url 'reception:stay_detail' stay.pk %}" title="Manage"><i data-lucide="settings-2"></i></a></td>
+              </tr>
+              {% empty %}
+              <tr><td colspan="6"><p class="empty">No active guests.</p></td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+    </main>
+
+    <!-- ── Right Sidebar ── -->
+    <aside class="dash-sidebar">
+
+      <!-- ── Bed Map ── -->
+      <article class="premium-card">
+        <div class="card-head"><h2>Bed Map</h2></div>
+        <div class="bed-legend">
+          <span><i class="bed-dot available"></i>Available</span>
+          <span><i class="bed-dot occupied"></i>Occupied</span>
+          <span><i class="bed-dot cleaning"></i>Cleaning</span>
+          <span><i class="bed-dot maintenance"></i>Maintenance</span>
+        </div>
+        <div class="bed-map compact-map">
+          {% for bed in beds %}
+            <span class="bed-cell {{ bed.status }}" title="{{ bed.room.name }} / {{ bed.label }}">
+              <b>{{ bed.label }}</b>
+              <small>{{ bed.room.name }}</small>
+            </span>
+          {% empty %}
+            <p class="empty">No beds configured.</p>
+          {% endfor %}
+        </div>
+      </article>
+
+      <!-- ── Recent Checkouts ── -->
+      <article class="premium-card">
+        <div class="card-head"><h2>Recent Checkouts</h2></div>
+        {% for stay in recent_checkouts %}
+          <div class="dash-activity-row">
+            <span class="avatar small">{{ stay.guest.name|first }}</span>
+            <div>
+              <strong>{{ stay.guest.name }}</strong>
+              <small>{{ stay.checked_out_at|date:"d M H:i" }}</small>
+            </div>
+            <span class="guest-tag danger">Checked Out</span>
+          </div>
+        {% empty %}
+          <p class="empty">No recent checkouts.</p>
+        {% endfor %}
+      </article>
+
+    </aside>
   </div>
 
-  <aside class="panel">
-    <div class="panel-head">
-      <div>
-        <h2>Bed Snapshot</h2>
-        <p>Quick availability while assigning</p>
-      </div>
-    </div>
-    <div class="bed-legend">
-      <span><i class="bed-dot available"></i>Available</span>
-      <span><i class="bed-dot occupied"></i>Occupied</span>
-      <span><i class="bed-dot cleaning"></i>Cleaning</span>
-    </div>
-    <div class="bed-map compact-map">
-      {% for bed in beds %}
-        <span class="bed-cell {{ bed.status }}">
-          <b>{{ bed.room.name }}</b>
-          <small>{{ bed.label }}</small>
-        </span>
-      {% empty %}
-        <p class="empty">No beds configured.</p>
-      {% endfor %}
-    </div>
-  </aside>
 </section>
 {% endblock %}

@@ -1,3 +1,4 @@
+import uuid
 from builtins import property as property_decorator
 from decimal import Decimal
 
@@ -222,7 +223,10 @@ class GuestPurchase(models.Model):
 
     @classmethod
     def next_bill_number(cls):
-        return f'DMR-SALE-{timezone.now():%Y%m%d%H%M%S}'
+        # Two sales in the same second would collide on a timestamp alone
+        # (bill_number is unique) — a short random suffix avoids that
+        # without needing a database sequence.
+        return f'DMR-SALE-{timezone.now():%Y%m%d%H%M%S}-{uuid.uuid4().hex[:4].upper()}'
 
     def recalculate(self):
         subtotal = sum((item.total_price for item in self.items.all()), Decimal('0'))

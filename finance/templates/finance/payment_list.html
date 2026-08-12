@@ -1,0 +1,56 @@
+{% extends "core/base.html" %}
+{% block title %}Payments - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Finance</p>
+    <h1>Payments</h1>
+    <p>{{ payments.paginator.count }} record{{ payments.paginator.count|pluralize }} &middot; ₹{{ total_amount }} total</p>
+  </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'finance:payment_export' %}?{{ request.GET.urlencode }}"><i data-lucide="file-down"></i> Export CSV</a>
+    <a class="button primary compact" href="{% url 'finance:add_payment' %}"><i data-lucide="wallet"></i> Collect payment</a>
+  </div>
+</section>
+
+{% include "finance/_tabs.html" with active_tab="payments" %}
+
+<section class="premium-card">
+  <form method="get" class="inventory-search">
+    <select name="method" aria-label="Method filter">
+      <option value="">All methods</option>
+      {% for value, label in method_choices %}<option value="{{ value }}" {% if value == method %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <select name="status" aria-label="Status filter">
+      <option value="">All statuses</option>
+      {% for value, label in status_choices %}<option value="{{ value }}" {% if value == status %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <input type="date" name="from" value="{{ date_from }}" aria-label="From date">
+    <input type="date" name="to" value="{{ date_to }}" aria-label="To date">
+    <button class="button primary compact" type="submit">Filter</button>
+  </form>
+
+  <div class="pms-table-wrap">
+    <table class="pms-table payment-ledger">
+      <thead>
+        <tr><th>Guest</th><th>Amount</th><th>Method</th><th>Status</th><th>Time</th><th>Action</th></tr>
+      </thead>
+      <tbody>
+        {% for payment in payments %}
+          <tr>
+            <td><strong>{{ payment.guest|default:"Walk-in" }}</strong></td>
+            <td class="number-cell">₹{{ payment.amount }}</td>
+            <td><b class="status-badge">{{ payment.get_method_display }}</b></td>
+            <td><b class="status-badge {{ payment.status_css_class }}">{{ payment.get_status_display }}</b></td>
+            <td>{{ payment.paid_at|date:"d M H:i" }}</td>
+            <td><a class="review-button" href="{% url 'finance:payment_detail' payment.pk %}">View</a></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6"><p class="empty">No payments match these filters.</p></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "core/partials/pagination.html" with page_obj=payments %}
+</section>
+{% endblock %}

@@ -15,9 +15,9 @@
   </header>
 
   <section class="inventory-ledger-card">
-    <form method="post" enctype="multipart/form-data" class="form-card">
+    <form method="post" enctype="multipart/form-data" class="ds-form">
       {% csrf_token %}
-      {{ form.as_p }}
+      {% include "core/partials/form_fields.html" %}
       <button class="button primary" type="submit">Validate Import</button>
     </form>
   </section>
@@ -28,24 +28,28 @@
         <h2>Import Preview</h2>
         <span>{{ preview.mode|default:"product_import" }} / {{ preview.valid_count }} valid / {{ preview.error_count }} with errors</span>
       </div>
-      <div class="import-summary-strip">
-        <article><small>Creates</small><strong>{{ preview.create_count }}</strong></article>
-        <article><small>Updates</small><strong>{{ preview.update_count }}</strong></article>
-        <article><small>Stock Moves</small><strong>{{ preview.stock_update_count }}</strong></article>
-        <article><small>Errors</small><strong>{{ preview.error_count }}</strong></article>
-      </div>
-        <div class="import-preview-table">
-          <div class="import-preview-head"><span>Row</span><span>Product</span><span>Category</span><span>SKU</span><span>Action</span><span>Status</span></div>
-        {% for row in preview.rows %}
-          <article class="{% if row.errors %}has-errors{% endif %}">
-            <span>{{ row.row_number }}</span>
-            <span>{{ row.product_name }}</span>
-            <span>{{ row.category }}</span>
-            <span>{{ row.sku|default:"-" }}</span>
-            <span>{{ row.action }}</span>
-            <span>{% if row.errors %}{{ row.error_text }}{% else %}Ready{% endif %}</span>
-          </article>
-        {% endfor %}
+      <section class="stat-grid">
+        <div class="stat-tile green no-icon"><span class="stat-label">Creates</span><span class="stat-value">{{ preview.create_count }}</span></div>
+        <div class="stat-tile blue no-icon"><span class="stat-label">Updates</span><span class="stat-value">{{ preview.update_count }}</span></div>
+        <div class="stat-tile purple no-icon"><span class="stat-label">Stock Moves</span><span class="stat-value">{{ preview.stock_update_count }}</span></div>
+        <div class="stat-tile no-icon {% if preview.error_count %}red{% endif %}"><span class="stat-label">Errors</span><span class="stat-value">{{ preview.error_count }}</span></div>
+      </section>
+      <div class="pms-table-wrap">
+        <table class="pms-table">
+          <thead><tr><th>Row</th><th>Product</th><th>Category</th><th>SKU</th><th>Action</th><th>Status</th></tr></thead>
+          <tbody>
+          {% for row in preview.rows %}
+            <tr>
+              <td class="number-cell">{{ row.row_number }}</td>
+              <td>{{ row.product_name }}</td>
+              <td>{{ row.category }}</td>
+              <td class="mono-cell">{{ row.sku|default:"-" }}</td>
+              <td>{{ row.action }}</td>
+              <td>{% if row.errors %}<b class="status-badge danger-status">{{ row.error_text }}</b>{% else %}<b class="status-badge good-status">Ready</b>{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
       </div>
       {% if preview.valid_count %}
         <form method="post" class="import-confirm-form">

@@ -1,0 +1,68 @@
+{% extends "core/base.html" %}
+{% block title %}Payment {{ payment.pk }} - Dormer PMS{% endblock %}
+{% block content %}
+<section class="inventory-center convenience-inventory">
+  <header class="inventory-header no-print">
+    <div>
+      <p class="section-kicker">Payment Receipt</p>
+      <h1>Payment #{{ payment.pk }}</h1>
+      <p>{{ payment.property.name }} / {{ payment.paid_at|date:"d M Y H:i" }} / Collected by: {{ payment.collected_by.get_username|default:"System" }}</p>
+    </div>
+    <div class="header-actions">
+      <button class="button primary compact" type="button" onclick="window.print()"><i data-lucide="printer"></i> Print Receipt</button>
+      <a class="button ghost compact" href="{% url 'finance:payment_list' %}">Back to payments</a>
+    </div>
+  </header>
+
+  {% if payment.status == 'void' %}
+    <p class="ds-field-error no-print">This payment was voided{% if payment.void_reason %}: {{ payment.void_reason }}{% endif %}.</p>
+  {% elif payment.status == 'collected' %}
+    <form method="post" action="{% url 'finance:payment_void' payment.pk %}" class="no-print form-card" data-confirm="Void this payment? This cannot be undone.">
+      {% csrf_token %}
+      {{ void_form.reason.label_tag }}
+      {{ void_form.reason }}
+      <button class="button danger-button compact" type="submit">Void payment</button>
+    </form>
+  {% endif %}
+
+  <section class="invoice" id="receiptCard">
+    <div class="invoice-header">
+      <div class="invoice-brand">
+        <h2 class="invoice-company">{{ payment.property.name }}</h2>
+        {% if payment.property.address %}<p class="invoice-address">{{ payment.property.address }}</p>{% endif %}
+        <p class="invoice-tagline">Payment Receipt</p>
+      </div>
+      <div class="invoice-title-block">
+        <span class="invoice-badge">RECEIPT</span>
+        <span class="invoice-number">PMT-{{ payment.pk|stringformat:"06d" }}</span>
+      </div>
+    </div>
+
+    <div class="invoice-meta">
+      <div class="invoice-meta-group">
+        <div class="invoice-meta-item"><span class="invoice-label">Received From</span><span class="invoice-value">{{ payment.guest.name|default:"Walk-in" }}</span></div>
+        {% if payment.stay %}<div class="invoice-meta-item"><span class="invoice-label">Stay</span><span class="invoice-value">{{ payment.stay.bed.room.name|default:"-" }} / {{ payment.stay.bed.label|default:"-" }}</span></div>{% endif %}
+      </div>
+      <div class="invoice-meta-group">
+        <div class="invoice-meta-item"><span class="invoice-label">Date</span><span class="invoice-value">{{ payment.paid_at|date:"d M Y H:i" }}</span></div>
+        <div class="invoice-meta-item"><span class="invoice-label">Method</span><span class="invoice-value">{{ payment.get_method_display }}</span></div>
+        {% if payment.reference %}<div class="invoice-meta-item"><span class="invoice-label">Reference</span><span class="invoice-value">{{ payment.reference }}</span></div>{% endif %}
+      </div>
+    </div>
+
+    <div class="invoice-totals">
+      <div class="invoice-totals-inner">
+        <div class="invoice-totals-row grand-total">
+          <span>Amount {{ payment.get_status_display }}</span>
+          <span>₹{{ payment.amount }}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="invoice-footer">
+      <p>Thank you for staying with Dormer Community.</p>
+      <p class="invoice-footer-note">This is a computer-generated receipt. No signature required.</p>
+    </div>
+  </section>
+</section>
+{% endblock %}

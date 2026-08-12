@@ -10,22 +10,58 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import os
+import sys
 from pathlib import Path
+
+import dj_database_url
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+TESTING = 'test' in sys.argv
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-(11)1kv_)wng59x)qccl)gojer^t42ddr3hjf$hl2sdfw=o6i-'
+def env_bool(name, default=False):
+    return os.environ.get(name, str(default)).lower() in {'1', 'true', 'yes', 'on'}
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
 
-ALLOWED_HOSTS = ['127.0.0.1', 'localhost', 'testserver' , '*']
+def env_list(name, default=None):
+    value = os.environ.get(name)
+    if not value:
+        return default or []
+    return [item.strip() for item in value.split(',') if item.strip()]
+
+
+RENDER_EXTERNAL_HOSTNAME = os.environ.get('RENDER_EXTERNAL_HOSTNAME')
+IS_HOSTED = bool(os.environ.get('RENDER') or RENDER_EXTERNAL_HOSTNAME)
+
+# SECURITY WARNING: don't run with debug turned on in production.
+# Defaults ON for local development, OFF whenever running on Render.
+DEBUG = env_bool('DEBUG', not IS_HOSTED)
+if TESTING:
+    DEBUG = True
+
+# SECURITY WARNING: keep the secret key used in production secret.
+SECRET_KEY = os.environ.get('SECRET_KEY', '')
+if not SECRET_KEY:
+    if DEBUG or TESTING:
+        SECRET_KEY = 'django-insecure-local-dev-only-key'
+    else:
+        from django.core.exceptions import ImproperlyConfigured
+
+        raise ImproperlyConfigured('SECRET_KEY environment variable is required when DEBUG is off.')
+
+_default_hosts = ['127.0.0.1', 'localhost', 'testserver'] if DEBUG else []
+ALLOWED_HOSTS = env_list('ALLOWED_HOSTS', _default_hosts)
+if RENDER_EXTERNAL_HOSTNAME:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
+
+CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS')
+if RENDER_EXTERNAL_HOSTNAME:
+    CSRF_TRUSTED_ORIGINS.append(f'https://{RENDER_EXTERNAL_HOSTNAME}')
 
 
 # Application definition
@@ -38,8 +74,10 @@ INSTALLED_APPS = [
     'bookings.apps.BookingsConfig',
     'inventory.apps.InventoryConfig',
     'finance.apps.FinanceConfig',
+    'loyalty.apps.LoyaltyConfig',
     'integrations.apps.IntegrationsConfig',
     'reports.apps.ReportsConfig',
+    'attendance.apps.AttendanceConfig',
     'core.apps.CoreConfig',
     'django.contrib.admin',
     'django.contrib.auth',
@@ -51,6 +89,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -84,12 +123,21 @@ WSGI_APPLICATION = 'dormer.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
+DATABASE_URL = os.environ.get('DATABASE_URL')
+
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
     }
 }
+
+if DATABASE_URL:
+    DATABASES['default'] = dj_database_url.config(
+        default=DATABASE_URL,
+        conn_max_age=600,
+        conn_health_checks=True,
+    )
 
 
 # Password validation
@@ -127,11 +175,26 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = '/static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [BASE_DIR / 'static']
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'
+        if TESTING else 'whitenoise.storage.CompressedManifestStaticFilesStorage',
+    },
+}
 
-MEDIA_URL = 'media/'
-MEDIA_ROOT = BASE_DIR / 'media'
-PRIVATE_MEDIA_ROOT = BASE_DIR / 'private_media'
+MEDIA_URL = '/media/'
+RENDER_DISK_PATH = os.environ.get('RENDER_DISK_PATH')
+if RENDER_DISK_PATH:
+    MEDIA_ROOT = Path(RENDER_DISK_PATH) / 'media'
+    PRIVATE_MEDIA_ROOT = Path(RENDER_DISK_PATH) / 'private_media'
+else:
+    MEDIA_ROOT = BASE_DIR / 'media'
+    PRIVATE_MEDIA_ROOT = BASE_DIR / 'private_media'
 GUEST_FILE_RETENTION_DAYS = 180
 
 LOGIN_URL = '/accounts/login/'
@@ -140,4 +203,48 @@ LOGOUT_REDIRECT_URL = '/'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-X_FRAME_OPTIONS = 'SAMEORIGIN'
+X_FRAME_OPTIONS = os.environ.get('X_FRAME_OPTIONS', 'SAMEORIGIN' if DEBUG else 'DENY')
+
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+SECURE_SSL_REDIRECT = env_bool('SECURE_SSL_REDIRECT', not DEBUG and not TESTING)
+SECURE_HSTS_SECONDS = int(os.environ.get('SECURE_HSTS_SECONDS', 0 if DEBUG else 31536000))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool('SECURE_HSTS_INCLUDE_SUBDOMAINS', False)
+SECURE_HSTS_PRELOAD = env_bool('SECURE_HSTS_PRELOAD', False)
+SESSION_COOKIE_SECURE = env_bool('SESSION_COOKIE_SECURE', not DEBUG)
+CSRF_COOKIE_SECURE = env_bool('CSRF_COOKIE_SECURE', not DEBUG)
+
+# Cache. OTP rate limiting depends on a cache shared across gunicorn
+# workers, so hosted deployments use the database cache (table created by
+# `createcachetable` in build.sh). Local dev/tests are single-process.
+if DATABASE_URL and not TESTING:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+            'LOCATION': 'dormer_cache',
+        }
+    }
+
+# OTP Configuration
+OTP_EXPIRY_SECONDS = 300        # 5 minutes
+OTP_RATE_LIMIT = 5              # max requests per minute per mobile
+OTP_VERIFY_MAX_ATTEMPTS = 5     # verification attempts before lockout
+OTP_DEV_SHORTCUT = '123456'     # always-valid OTP in DEBUG mode
+
+# Loyalty discount OTP — reuses OTP_EXPIRY_SECONDS/OTP_VERIFY_MAX_ATTEMPTS
+# above for the OTP lifecycle itself; these two are specific to the
+# loyalty redemption flow's send-side throttling.
+LOYALTY_OTP_DAILY_LIMIT = 10               # max OTP sends per guest phone per day
+LOYALTY_OTP_RESEND_COOLDOWN_SECONDS = 60   # minimum gap between sends for the same stay
+
+# Attendance / Geofencing
+ATTENDANCE_DEFAULT_RADIUS_METERS = 50
+
+# AI-assisted passport scan (optional convenience step in the international
+# guest check-in wizard — see guests/passport_scan.py). Purely an entry-speed
+# aid: the guest always confirms/edits before anything is saved, and every
+# validation/approval rule applies identically to scanned or hand-typed data.
+PASSPORT_SCAN_ENABLED = env_bool('PASSPORT_SCAN_ENABLED', True)
+ANTHROPIC_API_KEY = os.environ.get('ANTHROPIC_API_KEY', '')
+PASSPORT_SCAN_MODEL = os.environ.get('PASSPORT_SCAN_MODEL', 'claude-sonnet-5')
+PASSPORT_SCAN_TIMEOUT_SECONDS = int(os.environ.get('PASSPORT_SCAN_TIMEOUT_SECONDS', '20'))
+PASSPORT_SCAN_RATE_LIMIT = int(os.environ.get('PASSPORT_SCAN_RATE_LIMIT', '5'))

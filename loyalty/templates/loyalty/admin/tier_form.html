@@ -1,0 +1,19 @@
+{% extends "core/base.html" %}
+{% block title %}{{ title }} - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Configuration</p>
+    <h1>{{ title }}</h1>
+    <p>The Dormer system automatically grants a guest the highest-discount tier they qualify for — you're only defining the thresholds.</p>
+  </div>
+</section>
+
+<section class="panel form-card-narrow">
+  <form method="post" class="ds-form">
+    {% csrf_token %}
+    {% include "core/partials/form_fields.html" %}
+    <button class="button primary" type="submit"><i data-lucide="check"></i> Save Tier</button>
+  </form>
+</section>
+{% endblock %}

@@ -2,5 +2,11 @@
 {% block title %}Collect Payment{% endblock %}
 {% block content %}
 <section class="screen-header"><div><p class="section-kicker">Finance</p><h1>Collect Payment</h1></div></section>
-<section class="panel"><form method="post" class="form-card">{% csrf_token %}{{ form.as_p }}<button class="button primary" type="submit">Save payment</button></form></section>
+<section class="premium-card form-card-narrow">
+  <form method="post" class="ds-form">
+    {% csrf_token %}
+    {% include "core/partials/form_fields.html" %}
+    <button class="button primary" type="submit"><i data-lucide="wallet"></i> Save payment</button>
+  </form>
+</section>
 {% endblock %}

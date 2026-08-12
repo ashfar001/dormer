@@ -1,0 +1,51 @@
+{% extends "core/base.html" %}
+{% block title %}Expenses - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Finance</p>
+    <h1>Expenses</h1>
+    <p>{{ expenses.paginator.count }} record{{ expenses.paginator.count|pluralize }} &middot; ₹{{ total_amount }} total</p>
+  </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'finance:expense_export' %}?{{ request.GET.urlencode }}"><i data-lucide="file-down"></i> Export CSV</a>
+    <a class="button primary compact" href="{% url 'finance:add_expense' %}"><i data-lucide="receipt"></i> Add expense</a>
+  </div>
+</section>
+
+{% include "finance/_tabs.html" with active_tab="expenses" %}
+
+<section class="premium-card">
+  <form method="get" class="inventory-search">
+    <select name="category" aria-label="Category filter">
+      <option value="">All categories</option>
+      {% for value, label in category_choices %}<option value="{{ value }}" {% if value == category %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <input type="date" name="from" value="{{ date_from }}" aria-label="From date">
+    <input type="date" name="to" value="{{ date_to }}" aria-label="To date">
+    <button class="button primary compact" type="submit">Filter</button>
+  </form>
+
+  <div class="pms-table-wrap">
+    <table class="pms-table payment-ledger">
+      <thead>
+        <tr><th>Paid To</th><th>Category</th><th>Amount</th><th>Method</th><th>Date</th></tr>
+      </thead>
+      <tbody>
+        {% for expense in expenses %}
+          <tr>
+            <td><strong>{{ expense.paid_to }}</strong></td>
+            <td><b class="status-badge">{{ expense.get_category_display }}</b></td>
+            <td class="number-cell">₹{{ expense.amount }}</td>
+            <td>{{ expense.get_method_display }}</td>
+            <td>{{ expense.spent_at|date:"d M H:i" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5"><p class="empty">No expenses match these filters.</p></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "core/partials/pagination.html" with page_obj=expenses %}
+</section>
+{% endblock %}

@@ -1,0 +1,82 @@
+{% extends "core/base.html" %}
+{% block title %}{{ title }} - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Property Operations</p>
+    <h1>{{ title }}</h1>
+    <p>Flag a bed as out of service and route the issue to whoever's on maintenance duty.</p>
+  </div>
+</section>
+
+{% if not form.fields.bed.queryset.exists %}
+  <section class="premium-card"><p class="empty">Every bed at this property is already flagged for maintenance.</p></section>
+{% else %}
+<section class="ops-grid">
+  <article class="panel">
+    <div class="panel-head"><div><h2>Ticket Details</h2><p>The bed is blocked the moment this ticket is logged.</p></div></div>
+    <form method="post" class="ds-form maintenance-ticket-form">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<p class="ds-field-error">{{ form.non_field_errors|join:", " }}</p>{% endif %}
+
+      <div class="ds-field">
+        {{ form.bed.label_tag }}
+        {{ form.bed }}
+        {% if form.bed.errors %}<p class="ds-field-error">{{ form.bed.errors|join:", " }}</p>{% endif %}
+      </div>
+
+      <div class="ds-field">
+        <label>Priority</label>
+        <div class="priority-picker">
+          {% for radio in form.priority %}
+            <label class="priority-option priority-{{ radio.data.value }}" for="{{ radio.id_for_label }}">
+              {{ radio.tag }}
+              <i data-lucide="{% if radio.data.value == 'high' %}alert-triangle{% elif radio.data.value == 'low' %}circle-dot{% else %}clock{% endif %}"></i>
+              <span>{{ radio.choice_label }}</span>
+            </label>
+          {% endfor %}
+        </div>
+        {% if form.priority.errors %}<p class="ds-field-error">{{ form.priority.errors|join:", " }}</p>{% endif %}
+      </div>
+
+      <div class="ds-field">
+        {{ form.description.label_tag }}
+        <div class="quick-tags" data-fill-target="#{{ form.description.id_for_label }}">
+          <button type="button" class="chip-link" data-fill-text="AC / cooling issue — ">AC / Cooling</button>
+          <button type="button" class="chip-link" data-fill-text="Electrical fault — ">Electrical</button>
+          <button type="button" class="chip-link" data-fill-text="Plumbing / leak — ">Plumbing</button>
+          <button type="button" class="chip-link" data-fill-text="Broken lock / key — ">Lock &amp; Key</button>
+          <button type="button" class="chip-link" data-fill-text="Furniture damage — ">Furniture</button>
+          <button type="button" class="chip-link" data-fill-text="Pest sighting — ">Pest</button>
+        </div>
+        {{ form.description }}
+        <p class="ds-field-help char-counter" data-char-counter-for="{{ form.description.id_for_label }}">0 / {{ form.description.field.max_length }}</p>
+        {% if form.description.errors %}<p class="ds-field-error">{{ form.description.errors|join:", " }}</p>{% endif %}
+      </div>
+
+      <button class="button primary" type="submit"><i data-lucide="wrench"></i> Log ticket</button>
+    </form>
+  </article>
+
+  <aside class="ops-right">
+    <article class="panel">
+      <div class="panel-head"><div><h2>Reporting As</h2></div></div>
+      <dl class="detail-list">
+        <dt>Staff</dt><dd>{{ user.get_username }}{% if user.staff_profile %} — {{ user.staff_profile.get_role_display }}{% endif %}</dd>
+        <dt>Property</dt><dd>{{ current_property.name|default:"—" }}</dd>
+        <dt>Logged</dt><dd>{% now "d M Y, H:i" %}</dd>
+      </dl>
+    </article>
+
+    <article class="panel">
+      <div class="panel-head"><div><h2>Priority Guide</h2><p>How fast this needs to be picked up.</p></div></div>
+      <ul class="priority-guide">
+        <li><b class="status-badge danger-status">High</b> Bed unsafe or unusable — fix today, guests can't be placed here.</li>
+        <li><b class="status-badge warn">Medium</b> Usable but degraded — fix within 48 hours.</li>
+        <li><b class="status-badge good-status">Low</b> Cosmetic or minor — schedule with routine upkeep.</li>
+      </ul>
+    </article>
+  </aside>
+</section>
+{% endif %}
+{% endblock %}

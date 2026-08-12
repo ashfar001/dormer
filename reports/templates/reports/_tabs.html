@@ -1,0 +1,7 @@
+<nav class="report-tabs" aria-label="Report sections">
+  <a href="{% url 'reports:dashboard' %}" {% if active_tab == 'occupancy' %}class="active"{% endif %}><i data-lucide="bed-double"></i> Occupancy</a>
+  <a href="{% url 'reports:revenue' %}" {% if active_tab == 'revenue' %}class="active"{% endif %}><i data-lucide="wallet"></i> Revenue</a>
+  <a href="{% url 'reports:inventory' %}" {% if active_tab == 'inventory' %}class="active"{% endif %}><i data-lucide="package-open"></i> Inventory</a>
+  <a href="{% url 'reports:guests' %}" {% if active_tab == 'guests' %}class="active"{% endif %}><i data-lucide="users-round"></i> Guests</a>
+  <a href="{% url 'reports:operations' %}" {% if active_tab == 'operations' %}class="active"{% endif %}><i data-lucide="activity"></i> Operations</a>
+</nav>

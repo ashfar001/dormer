@@ -63,6 +63,15 @@
       });
     });
 
+    document.querySelectorAll('[data-close-modal]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        const modal = document.getElementById(button.dataset.closeModal);
+        if (modal && typeof modal.close === 'function') {
+          modal.close();
+        }
+      });
+    });
+
     document.querySelectorAll('[data-poll-url]').forEach(function (region) {
       const pollUrl = region.dataset.pollUrl;
       const runPoll = function () {
@@ -113,6 +122,144 @@
       syncOtpBoxes();
       window.setTimeout(function () { otpInput.focus(); }, 250);
     }
+
+    // ── Toasts (Django messages, rendered server-side in base.html) ──
+    document.querySelectorAll('[data-toast-stack] .ds-toast').forEach(function (toastEl, index) {
+      window.setTimeout(function () { toastEl.classList.add('is-visible'); }, 30 + index * 60);
+      var dismiss = function () {
+        toastEl.classList.remove('is-visible');
+        window.setTimeout(function () { toastEl.remove(); }, 250);
+      };
+      var closeBtn = toastEl.querySelector('.ds-toast-close');
+      if (closeBtn) closeBtn.addEventListener('click', dismiss);
+      window.setTimeout(dismiss, 6000 + index * 400);
+    });
+
+    // ── Confirmation dialog for destructive actions ──
+    // Usage: add data-confirm="Are you sure?" to a <form> or a submit
+    // <button>/<a>. The action only proceeds after the user confirms.
+    document.addEventListener('click', function (event) {
+      const trigger = event.target.closest('[data-confirm]');
+      if (!trigger) return;
+      const form = trigger.tagName === 'FORM' ? trigger : trigger.closest('form');
+      if (trigger.dataset.confirmed === 'true') return; // already approved, let it through
+      event.preventDefault();
+      showConfirmDialog(trigger.dataset.confirm || 'Are you sure?', function () {
+        trigger.dataset.confirmed = 'true';
+        if (form) {
+          form.requestSubmit ? form.requestSubmit(trigger.tagName === 'BUTTON' ? trigger : undefined) : form.submit();
+        } else if (trigger.tagName === 'A') {
+          window.location.href = trigger.href;
+        }
+      });
+    });
+
+    function showConfirmDialog(message, onConfirm) {
+      // A native <dialog> (shown via showModal()) rather than a plain
+      // fixed-position div: the div version rendered *behind* any other
+      // open <dialog> (e.g. the checkout modal) because open dialogs are
+      // promoted to the browser's top layer, which ignores z-index from
+      // regular DOM content entirely. A second <dialog> stacks correctly
+      // above the first — the platform guarantees top-layer ordering.
+      const dialog = document.createElement('dialog');
+      dialog.className = 'ds-confirm-modal';
+      dialog.innerHTML =
+        '<p></p>' +
+        '<div class="ds-confirm-actions">' +
+        '<button type="button" class="button ghost compact" data-cancel>Cancel</button>' +
+        '<button type="button" class="button primary compact" data-confirm-yes>Confirm</button>' +
+        '</div>';
+      dialog.querySelector('p').textContent = message;
+      document.body.appendChild(dialog);
+      const close = function () { dialog.close(); dialog.remove(); };
+      dialog.addEventListener('cancel', close); // Esc key
+      dialog.addEventListener('click', function (event) {
+        if (event.target === dialog) close(); // click on the backdrop padding, not the content
+      });
+      dialog.querySelector('[data-cancel]').addEventListener('click', close);
+      dialog.querySelector('[data-confirm-yes]').addEventListener('click', function () {
+        close();
+        onConfirm();
+      });
+      dialog.showModal();
+    }
+
+    // Exposed so a page's own inline script (e.g. the POS "Complete Sale"
+    // button, which drives itself via fetch() rather than a plain form
+    // submit) can reuse the same branded confirm dialog instead of the
+    // browser's native confirm().
+    window.showConfirmDialog = showConfirmDialog;
+
+    // ── Partial-swap panels (no page reload) ──
+    // A container marked data-partial-swap auto-wires every descendant
+    // <form> to fetch() its action and swap the response HTML into the
+    // container, instead of a normal full-page submit. Used by the loyalty
+    // discount redemption flow (both its standalone page and the panel
+    // embedded in the checkout modal) — the CSRF token is read straight off
+    // each form's own {% csrf_token %} hidden input, so no page-specific
+    // wiring is needed beyond adding the attribute.
+    document.querySelectorAll('[data-partial-swap]').forEach(function (panel) {
+      panel.addEventListener('submit', function (event) {
+        const form = event.target.closest('form');
+        if (!form || !panel.contains(form)) return;
+        event.preventDefault();
+        const csrfInput = form.querySelector('input[name="csrfmiddlewaretoken"]');
+        const submitBtn = form.querySelector('button[type="submit"]');
+        if (submitBtn) submitBtn.disabled = true;
+        fetch(form.action, {
+          method: 'POST',
+          headers: csrfInput ? { 'X-CSRFToken': csrfInput.value } : {},
+          body: new FormData(form),
+        })
+          .then(function (response) { return response.text(); })
+          .then(function (html) {
+            panel.innerHTML = html;
+            hydrateIcons();
+            // <script> tags set via innerHTML are inert — the browser
+            // never runs them — so re-create each one to actually execute
+            // it (e.g. loyalty's post-redemption reload-to-refresh-bill).
+            panel.querySelectorAll('script').forEach(function (oldScript) {
+              const newScript = document.createElement('script');
+              Array.prototype.forEach.call(oldScript.attributes, function (attr) {
+                newScript.setAttribute(attr.name, attr.value);
+              });
+              newScript.textContent = oldScript.textContent;
+              oldScript.replaceWith(newScript);
+            });
+          })
+          .catch(function () {
+            panel.innerHTML = '<p class="ds-field-error">Something went wrong. Please try again.</p>';
+          });
+      });
+    });
+
+    // ── Quick-tag chips that prefill a text field (e.g. maintenance ticket description) ──
+    document.querySelectorAll('[data-fill-target]').forEach(function (group) {
+      const target = document.querySelector(group.dataset.fillTarget);
+      if (!target) return;
+      group.querySelectorAll('[data-fill-text]').forEach(function (chip) {
+        chip.addEventListener('click', function () {
+          target.value = chip.dataset.fillText;
+          target.dispatchEvent(new Event('input'));
+          target.focus();
+        });
+      });
+    });
+
+    // ── Live character counter for inputs with a maxlength ──
+    document.querySelectorAll('[data-char-counter-for]').forEach(function (counter) {
+      const field = document.getElementById(counter.dataset.charCounterFor);
+      const max = field && Number(field.getAttribute('maxlength'));
+      if (!field || !max) return;
+      const sync = function () {
+        const length = field.value.length;
+        counter.textContent = length + ' / ' + max;
+        counter.classList.toggle('is-near-limit', length >= max * 0.85 && length < max);
+        counter.classList.toggle('is-at-limit', length >= max);
+      };
+      field.addEventListener('input', sync);
+      sync();
+    });
 
     const countdown = document.querySelector('[data-countdown]');
     if (countdown) {

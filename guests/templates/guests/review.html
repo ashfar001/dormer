@@ -1,0 +1,86 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Review Your Details - Dormer Community{% endblock %}
+{% block content %}
+<section class="ci-screen">
+  <div class="ci-card">
+    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+
+    <nav class="ci-steps" aria-label="Check-in progress">
+      <span class="ci-step done"><i data-lucide="check"></i>Mobile</span>
+      <span class="ci-step done"><i data-lucide="check"></i>OTP</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Details</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Passport</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Visa</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Address</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Documents</span>
+      <span class="ci-step active">Review</span>
+    </nav>
+
+    <div class="ci-body">
+      <p class="ci-kicker">{{ session.property.name }}</p>
+      <h1 class="ci-heading">Review Your Details</h1>
+      <p class="ci-sub">Please check everything below before submitting.</p>
+
+      {% if not is_complete %}
+        <p class="ci-alert ci-alert--warn"><i data-lucide="triangle-alert"></i> Please complete: {{ missing_fields|join:", " }}</p>
+      {% endif %}
+
+      <div class="ci-review-section">
+        <div class="ci-review-head"><h3>Identity</h3><a href="{% url 'guests:details' %}">Edit</a></div>
+        <dl class="ci-review-list">
+          <dt>Name</dt><dd>{{ session.guest.name }}</dd>
+          <dt>Date of birth</dt><dd>{{ session.guest.date_of_birth|default:"—" }}</dd>
+          <dt>Nationality</dt><dd>{{ session.guest.nationality }}</dd>
+          <dt>Home address</dt><dd>{{ session.guest.address }}</dd>
+        </dl>
+      </div>
+
+      <div class="ci-review-section">
+        <div class="ci-review-head"><h3>Passport</h3><a href="{% url 'guests:travel_passport' %}">Edit</a></div>
+        <dl class="ci-review-list">
+          <dt>Passport number</dt><dd>{{ travel_detail.passport_number|default:"—" }}</dd>
+          <dt>Place of issue</dt><dd>{{ travel_detail.passport_place_of_issue|default:"—" }}</dd>
+          <dt>Issued</dt><dd>{{ travel_detail.passport_issue_date|default:"—" }}</dd>
+          <dt>Valid till</dt><dd>{{ travel_detail.passport_expiry_date|default:"—" }}</dd>
+        </dl>
+      </div>
+
+      <div class="ci-review-section">
+        <div class="ci-review-head"><h3>Visa</h3><a href="{% url 'guests:travel_visa' %}">Edit</a></div>
+        <dl class="ci-review-list">
+          <dt>Visa number</dt><dd>{{ travel_detail.visa_number|default:"—" }}</dd>
+          <dt>Type</dt><dd>{{ travel_detail.visa_type|default:"—" }}</dd>
+          <dt>Valid till</dt><dd>{{ travel_detail.visa_expiry_date|default:"—" }}</dd>
+        </dl>
+      </div>
+
+      <div class="ci-review-section">
+        <div class="ci-review-head"><h3>Travel</h3><a href="{% url 'guests:travel_address' %}">Edit</a></div>
+        <dl class="ci-review-list">
+          <dt>Arrived from</dt><dd>{{ travel_detail.arrived_from|default:"—" }}</dd>
+          <dt>Arrival in India</dt><dd>{{ travel_detail.date_of_arrival_in_india|default:"—" }}</dd>
+          <dt>Next destination</dt><dd>{{ travel_detail.next_destination|default:"Not specified" }}</dd>
+        </dl>
+      </div>
+
+      <div class="ci-review-section">
+        <div class="ci-review-head"><h3>Documents</h3><a href="{% url 'guests:id_upload' %}">Edit</a></div>
+        <dl class="ci-review-list">
+          {% for document in documents %}
+            <dt>{{ document.get_document_type_display }}</dt><dd>{{ document.original_filename }}</dd>
+          {% empty %}
+            <dt>Uploads</dt><dd>None yet</dd>
+          {% endfor %}
+        </dl>
+      </div>
+
+      <form method="post" class="ci-form">
+        {% csrf_token %}
+        <p class="ci-security-micro"><i data-lucide="shield-check"></i> Reception will verify these details before approval.</p>
+        <button class="ci-btn-primary" type="submit">Confirm & Submit <i data-lucide="arrow-right"></i></button>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

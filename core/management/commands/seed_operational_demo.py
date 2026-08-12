@@ -8,6 +8,7 @@ from accounts.models import StaffProfile
 from bookings.models import Booking
 from finance.models import Payment
 from guests.models import Guest, GuestCheckinSession, GuestStay
+from guests.otp_service import hash_otp
 from inventory.models import InventoryItem
 from properties.models import Bed, Floor, Property, Room
 
@@ -70,7 +71,7 @@ class Command(BaseCommand):
                 mobile_number=guest.mobile_number,
                 status=GuestCheckinSession.Status.PENDING_RECEPTION,
                 defaults={
-                    'otp_code': '123456',
+                    'otp_code': hash_otp('123456'),
                     'otp_verified': True,
                     'expires_at': timezone.now() + timedelta(hours=6),
                     'progress': 'id_uploaded',

@@ -1,0 +1,133 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Passport Details - Dormer Community{% endblock %}
+{% block content %}
+<section class="ci-screen">
+  <div class="ci-card">
+    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+
+    <nav class="ci-steps" aria-label="Check-in progress">
+      <span class="ci-step done"><i data-lucide="check"></i>Mobile</span>
+      <span class="ci-step done"><i data-lucide="check"></i>OTP</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Details</span>
+      <span class="ci-step active">Passport</span>
+      <span class="ci-step">Visa</span>
+      <span class="ci-step">Address</span>
+      <span class="ci-step">Documents</span>
+      <span class="ci-step">Review</span>
+    </nav>
+
+    <div class="ci-body">
+      <p class="ci-kicker">{{ session.property.name }}</p>
+      <h1 class="ci-heading" id="passportHeading">Passport Details</h1>
+      <p class="ci-sub" id="passportSub">A quick scan can fill this in for you — or enter it by hand.</p>
+
+      <div id="scanChoice" class="ci-scan-choice">
+        <button type="button" class="ci-btn-primary" id="scanPassportBtn"><i data-lucide="camera"></i> Scan Passport</button>
+        <button type="button" class="ci-btn-secondary" id="enterManuallyBtn">Enter Manually</button>
+        <input type="file" id="scanFileInput" accept="image/*" capture="environment" hidden>
+        {% if scanned_document %}
+          <p class="ci-alert ci-alert--good"><i data-lucide="badge-check"></i> A passport photo is already on file for this check-in.</p>
+        {% endif %}
+      </div>
+
+      <div id="scanLoading" class="ci-alert" style="display:none;"><i data-lucide="loader"></i> Reading your passport…</div>
+      <p id="scanNote" class="ci-alert ci-alert--warn" style="display:none;"></p>
+
+      <form method="post" class="ci-form" id="passportForm" style="display:none;">
+        {% csrf_token %}
+        <div class="ci-field-grid">
+          <label class="ci-label">Date of birth<span id="conf_date_of_birth"></span>{{ form.date_of_birth }}</label>
+          <label class="ci-label">Passport number<span id="conf_passport_number"></span>{{ form.passport_number }}</label>
+          <label class="ci-label">Place of issue<span id="conf_passport_place_of_issue"></span>{{ form.passport_place_of_issue }}</label>
+          <label class="ci-label">Date of issue<span id="conf_passport_issue_date"></span>{{ form.passport_issue_date }}</label>
+          <label class="ci-label">Valid till (expiry)<span id="conf_passport_expiry_date"></span>{{ form.passport_expiry_date }}</label>
+        </div>
+
+        {% if form.non_field_errors %}<p class="ci-field-error">{{ form.non_field_errors|join:", " }}</p>{% endif %}
+        {% for field in form %}{% if field.errors %}<p class="ci-field-error">{{ field.label }}: {{ field.errors|join:", " }}</p>{% endif %}{% endfor %}
+
+        <p class="ci-security-micro"><i data-lucide="shield-check"></i> Your passport details are stored securely and only visible to reception.</p>
+
+        <button class="ci-btn-primary" type="submit">Confirm & Continue <i data-lucide="arrow-right"></i></button>
+      </form>
+    </div>
+  </div>
+</section>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var scanChoice = document.getElementById('scanChoice');
+  var scanLoading = document.getElementById('scanLoading');
+  var scanNote = document.getElementById('scanNote');
+  var form = document.getElementById('passportForm');
+  var fileInput = document.getElementById('scanFileInput');
+  var csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+
+  function showForm(heading, sub) {
+    scanChoice.style.display = 'none';
+    scanLoading.style.display = 'none';
+    form.style.display = '';
+    if (heading) document.getElementById('passportHeading').textContent = heading;
+    if (sub) document.getElementById('passportSub').textContent = sub;
+  }
+
+  document.getElementById('enterManuallyBtn').addEventListener('click', function () {
+    showForm('Passport Details', 'Enter your details exactly as shown on your passport.');
+  });
+
+  document.getElementById('scanPassportBtn').addEventListener('click', function () {
+    fileInput.click();
+  });
+
+  fileInput.addEventListener('change', function () {
+    if (!fileInput.files || !fileInput.files[0]) return;
+    scanChoice.style.display = 'none';
+    scanLoading.style.display = '';
+    scanNote.style.display = 'none';
+
+    var data = new FormData();
+    data.append('image', fileInput.files[0]);
+
+    fetch('{% url "guests:travel_passport_scan" %}', {
+      method: 'POST',
+      headers: { 'X-CSRFToken': csrfToken },
+      body: data,
+    })
+    .then(function (res) { return res.json(); })
+    .then(function (result) {
+      if (!result.success) {
+        scanNote.textContent = (result.error || 'Automatic scan unavailable.') + ' Please enter your details manually.';
+        scanNote.style.display = '';
+        showForm('Passport Details', 'Enter your details exactly as shown on your passport.');
+        return;
+      }
+      var fieldMap = {
+        date_of_birth: 'id_date_of_birth',
+        passport_number: 'id_passport_number',
+        passport_place_of_issue: 'id_passport_place_of_issue',
+        passport_issue_date: 'id_passport_issue_date',
+        passport_expiry_date: 'id_passport_expiry_date',
+      };
+      Object.keys(fieldMap).forEach(function (key) {
+        var field = result.fields[key];
+        var input = document.getElementById(fieldMap[key]);
+        if (!field || !input) return;
+        if (field.value) input.value = field.value;
+        var badge = document.getElementById('conf_' + key);
+        if (badge) {
+          badge.textContent = field.confidence === 'low' ? ' ⚠ please check' : '';
+          badge.className = field.confidence === 'low' ? 'ci-confidence-low' : '';
+        }
+      });
+      showForm('Please verify your passport details', 'We pre-filled this from your scan — check every field before continuing.');
+    })
+    .catch(function () {
+      scanNote.textContent = 'Automatic scan unavailable. Please enter your details manually.';
+      scanNote.style.display = '';
+      showForm('Passport Details', 'Enter your details exactly as shown on your passport.');
+    });
+  });
+});
+</script>
+{% endblock %}

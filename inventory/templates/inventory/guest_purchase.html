@@ -16,47 +16,23 @@
     <!-- ════ MAIN AREA ════ -->
     <div class="pos-main">
 
-      <!-- ─── Top bar ─── -->
-      <div class="pos-top-bar">
-        <!-- Barcode scanner -->
-        <div class="pos-barcode-card">
-          <h3>Scan Barcode</h3>
-          <div class="pos-barcode-body">
-            <div class="pos-barcode-icon"><i data-lucide="scan-barcode"></i></div>
-            <div>
-              <p>Scan barcode to add product</p>
-              <input type="text" id="posBarcodeInput" class="pos-barcode-input" placeholder="Focus here and scan barcode" autocomplete="off">
-            </div>
+      <!-- ─── Slim control bar (scan + search + categories) ─── -->
+      <div class="pos-controlbar">
+        <div class="pos-control-inputs">
+          <div class="pos-scan-field">
+            <i data-lucide="scan-barcode"></i>
+            <input type="text" id="posBarcodeInput" class="pos-control-input" placeholder="Scan or type a barcode, press Enter" autocomplete="off">
           </div>
-          <span class="pos-barcode-hint">Scanner will add product automatically</span>
-        </div>
-
-        <!-- Product search -->
-        <div class="pos-search-card">
-          <h3>Or Search Product</h3>
-          <div class="pos-search-wrap">
+          <div class="pos-search-field">
             <i data-lucide="search"></i>
-            <input type="text" id="posSearchInput" class="pos-search-input" placeholder="Search by product name, barcode, SKU…" autocomplete="off">
-          </div>
-          <div class="pos-category-pills" id="posCategoryPills">
-            <button class="pos-pill active" data-category="">All</button>
-            {% for value, label in categories %}
-              <button class="pos-pill" data-category="{{ value }}">{{ label }}</button>
-            {% endfor %}
+            <input type="text" id="posSearchInput" class="pos-control-input" placeholder="Search product name, SKU…" autocomplete="off">
           </div>
         </div>
-
-        <!-- Quick actions -->
-        <div class="pos-quick-card">
-          <h3>Quick Actions</h3>
-          <div class="pos-quick-grid">
-            <a class="pos-quick-btn" href="{% url 'inventory:add_item' %}"><i data-lucide="plus-circle"></i>Add Product</a>
-            <a class="pos-quick-btn" href="{% url 'inventory:add_transaction' %}?type=stock_in"><i data-lucide="arrow-down-to-line"></i>Stock In</a>
-            <a class="pos-quick-btn" href="{% url 'inventory:add_transaction' %}?type=stock_out"><i data-lucide="arrow-up-from-line"></i>Stock Out</a>
-            <a class="pos-quick-btn" href="{% url 'inventory:import_products' %}"><i data-lucide="file-spreadsheet"></i>Import Excel</a>
-            <a class="pos-quick-btn" href="{% url 'inventory:export_report' %}"><i data-lucide="download"></i>Export Report</a>
-            <a class="pos-quick-btn" href="{% url 'inventory:generate_missing_barcodes' %}"><i data-lucide="barcode"></i>Generate Barcode</a>
-          </div>
+        <div class="pos-category-pills" id="posCategoryPills">
+          <button class="pos-pill active" data-category="">All</button>
+          {% for value, label in categories %}
+            <button class="pos-pill" data-category="{{ value }}">{{ label }}</button>
+          {% endfor %}
         </div>
       </div>
 
@@ -95,25 +71,25 @@
                   <i data-lucide="plus"></i> Add
                 </button>
               {% else %}
-                <span style="color:#b91c1c;font-size:11px;font-weight:800;">Unavailable</span>
+                <span class="pos-unavailable">Unavailable</span>
               {% endif %}
             </div>
           </div>
           {% empty %}
-            <div style="grid-column:1/-1;text-align:center;padding:32px;color:#6b7280;font-weight:750;">
-              No products found. <a href="{% url 'inventory:add_item' %}" style="color:#0b0f8a;font-weight:900;">Add your first product</a>
+            <div class="pos-grid-empty">
+              No products found. <a href="{% url 'inventory:add_item' %}">Add your first product</a>
             </div>
           {% endfor %}
         </div>
         <div class="pos-pagination" id="posPagination"></div>
       </section>
 
-      <!-- ─── Recent transactions ─── -->
-      <section class="pos-transactions-section">
-        <div class="pos-transactions-head">
-          <h2>Recent Transactions</h2>
-          <a href="{% url 'inventory:dashboard' %}">View All Transactions</a>
-        </div>
+      <!-- ─── Recent transactions (collapsed to keep the sales area the focus) ─── -->
+      <details class="pos-recent">
+        <summary>
+          <span><i data-lucide="receipt"></i> Recent Transactions</span>
+          <a href="{% url 'inventory:dashboard' %}" onclick="event.stopPropagation()">View all</a>
+        </summary>
         <div class="pos-txn-table">
           <div class="pos-txn-header">
             <span>Bill No.</span>
@@ -135,10 +111,10 @@
             <span><a href="{% url 'inventory:purchase_bill' pk=purchase.pk %}" title="View bill"><i data-lucide="eye"></i></a></span>
           </div>
           {% empty %}
-          <div style="padding:20px 16px;text-align:center;color:#6b7280;font-size:13px;font-weight:750;">No transactions yet</div>
+          <div class="pos-txn-empty">No transactions yet</div>
           {% endfor %}
         </div>
-      </section>
+      </details>
 
     </div>
 
@@ -155,10 +131,10 @@
 
       <!-- Guest linking -->
       <div class="pos-guest-section">
-        <label>Select Guest (Optional)</label>
+        <label>Select Guest</label>
         <div id="posGuestSelected" style="display:none;"></div>
         <div class="pos-guest-wrap" id="posGuestWrap">
-          <input type="text" id="posGuestInput" class="pos-guest-input" placeholder="Search guest by name or phone" autocomplete="off">
+          <input type="text" id="posGuestInput" class="pos-guest-input" placeholder="Search by name, phone, guest ID, passport, or room" autocomplete="off">
           <i data-lucide="user"></i>
           <div class="pos-guest-results" id="posGuestResults" style="display:none;"></div>
         </div>
@@ -172,7 +148,7 @@
         </div>
         <div class="pos-billing-row">
           <span>Discount %</span>
-          <span style="display:flex;align-items:center;gap:6px;">
+          <span class="pos-discount-wrap">
             <input type="number" id="posDiscount" class="pos-discount-input" value="0" min="0" max="100" step="1">
             <span id="posDiscountAmt">₹0.00</span>
           </span>
@@ -186,13 +162,11 @@
       <!-- Payment method -->
       <div class="pos-payment-section">
         <label>Payment Method</label>
-        <div class="pos-payment-grid">
+        <div class="pos-payment-grid four">
           <button class="pos-pay-btn active" data-method="cash" type="button"><i data-lucide="banknote"></i> Cash</button>
           <button class="pos-pay-btn" data-method="upi" type="button"><i data-lucide="smartphone"></i> UPI</button>
           <button class="pos-pay-btn" data-method="card" type="button"><i data-lucide="credit-card"></i> Card</button>
-        </div>
-        <div class="pos-room-bill">
-          <button class="pos-pay-btn" data-method="room_bill" type="button" style="width:100%;"><i data-lucide="bed-double"></i> Room Bill</button>
+          <button class="pos-pay-btn" data-method="room_bill" type="button"><i data-lucide="bed-double"></i> Room Bill</button>
         </div>
       </div>
 
@@ -546,13 +520,22 @@
   /* ── Confirm sale ── */
   $confirm.addEventListener('click', function () {
     if (state.cart.length === 0) return;
-    $confirm.disabled = true;
-    $confirm.innerHTML = '<i data-lucide="loader-2" class="animate-spin"></i> Processing…';
-    if (window.lucide) window.lucide.createIcons();
 
     const subtotal = state.cart.reduce(function (s, i) { return s + parseFloat(i.price) * i.qty; }, 0);
     const discountPct = parseFloat($discount.value) || 0;
     const discountAmt = subtotal * discountPct / 100;
+    const total = subtotal - discountAmt;
+
+    window.showConfirmDialog(
+      'Complete this sale for ₹' + total.toFixed(2) + ' via ' + state.paymentMethod.toUpperCase() + '? This charges the guest and cannot be undone.',
+      function () { submitSale(discountAmt); },
+    );
+  });
+
+  function submitSale(discountAmt) {
+    $confirm.disabled = true;
+    $confirm.innerHTML = '<i data-lucide="loader-2" class="animate-spin"></i> Processing…';
+    if (window.lucide) window.lucide.createIcons();
 
     const payload = {
       cart: state.cart.map(function (i) { return { product_id: i.id, quantity: i.qty }; }),
@@ -585,7 +568,7 @@
       $confirm.innerHTML = '<i data-lucide="check-circle-2"></i> Confirm Sale & Generate Bill';
       if (window.lucide) window.lucide.createIcons();
     });
-  });
+  }
 
   /* ── Auto-focus barcode ── */
   setTimeout(function () { $barcodeInput.focus(); }, 300);

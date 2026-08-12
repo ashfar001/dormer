@@ -7,6 +7,10 @@
     <h1>Staff Operations</h1>
     <p>Staff roles, property access, latest activity, and operational accountability.</p>
   </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'accounts:staff_presets' %}"><i data-lucide="layout-template"></i> Manage presets</a>
+    <a class="button primary compact" href="{% url 'accounts:add_staff' %}"><i data-lucide="user-plus"></i> Add staff</a>
+  </div>
 </section>
 
 <section class="ops-grid">
@@ -14,22 +18,32 @@
     <div class="panel-head"><div><h2>Staff Access</h2><p>Active operational users and property scope.</p></div></div>
     <div class="pms-table-wrap">
       <table class="pms-table settings-ledger">
-        <thead><tr><th>Staff</th><th>Role</th><th>Property</th><th>Last Seen</th><th>Status</th></tr></thead>
+        <thead><tr><th>Staff</th><th>Role</th><th>Property</th><th>Last Seen</th><th>Status</th><th>Action</th></tr></thead>
         <tbody>
         {% for profile in staff_profiles %}
           <tr>
             <td><span class="guest-cell"><span class="avatar">{{ profile.user.username|first|upper }}</span><strong>{{ profile.user.username }}</strong></span></td>
             <td>{{ profile.get_role_display }}</td>
-            <td>{{ profile.property.name|default:"All properties" }}</td>
+            <td>{{ profile.property.name|default:"No property assigned" }}</td>
             <td>{{ profile.last_seen_at|date:"d M H:i"|default:"-" }}</td>
-            <td><b class="status-badge good-status">Active</b></td>
+            <td><b class="status-badge {% if profile.user.is_active %}good-status{% else %}danger-status{% endif %}">{% if profile.user.is_active %}Active{% else %}Deactivated{% endif %}</b></td>
+            <td class="table-actions">
+              <a class="review-button" href="{% url 'accounts:edit_staff' profile.pk %}">Edit</a>
+              {% if profile.user.is_active and profile.user != request.user %}
+                <form method="post" action="{% url 'accounts:deactivate_staff' profile.pk %}" style="display:contents" data-confirm="Deactivate {{ profile.user.username }}? They will no longer be able to log in.">
+                  {% csrf_token %}
+                  <button class="button ghost compact" type="submit">Deactivate</button>
+                </form>
+              {% endif %}
+            </td>
           </tr>
         {% empty %}
-          <tr><td colspan="5"><p class="empty">No staff profiles found.</p></td></tr>
+          <tr><td colspan="6"><p class="empty">No staff profiles found.</p></td></tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
+    {% include "core/partials/pagination.html" with page_obj=staff_profiles %}
   </article>
 
   <aside class="ops-right">

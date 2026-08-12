@@ -1,0 +1,20 @@
+{% extends "core/base.html" %}
+{% block title %}{{ title }} - Convenience Inventory{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Convenience Inventory</p>
+    <h1>{{ title }}</h1>
+  </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'inventory:supplier_list' %}"><i data-lucide="x"></i> Cancel</a>
+  </div>
+</section>
+<section class="premium-card form-card-narrow">
+  <form method="post" class="ds-form">
+    {% csrf_token %}
+    {% include "core/partials/form_fields.html" %}
+    <button class="button primary" type="submit"><i data-lucide="save"></i> Save supplier</button>
+  </form>
+</section>
+{% endblock %}

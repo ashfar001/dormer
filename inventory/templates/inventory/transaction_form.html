@@ -1,11 +1,18 @@
 {% extends "core/base.html" %}
 {% block title %}Stock Movement - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header"><div><p class="section-kicker">Convenience Inventory</p><h1>Record Stock Movement</h1><p>Use Stock In for purchases and Stock Out/Sale/Damaged/Expired for reducing stock.</p></div></section>
+<section class="screen-header"><div><p class="section-kicker">Convenience Inventory</p><h1>Record Stock Movement</h1><p>Use Stock In for purchases, Stock Out/Sale/Damaged/Expired for reducing stock, and Adjustment to correct a miscounted total.</p></div></section>
+<div class="warning" style="margin-bottom:20px;display:flex;gap:12px;align-items:flex-start;">
+  <i data-lucide="lock" style="flex:none;margin-top:2px;"></i>
+  <div>
+    <strong>Stock action password required.</strong>
+    <p style="margin:4px 0 0;">Set by a Property Admin under Settings › System. Guest purchases (POS) don't need it.</p>
+  </div>
+</div>
 <section class="inventory-ledger-card convenience-inventory">
-  <form method="post" class="form-card movement-form">
+  <form method="post" class="ds-form movement-form">
     {% csrf_token %}
-    {{ form.as_p }}
+    {% include "core/partials/form_fields.html" %}
     <button class="button primary" type="submit">Record movement</button>
   </form>
 </section>

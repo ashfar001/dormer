@@ -2,52 +2,94 @@
 {% load static %}
 {% block title %}Check-in Status - Dormer Community{% endblock %}
 {% block content %}
-<section class="guest-checkin-screen guest-checkin-step">
-  <div class="guest-journey-card">
-    <img class="guest-checkin-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+<section class="ci-screen">
+  <div class="ci-card">
+    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
 
     {% if session %}
-      <div class="progress-rail compact" aria-label="Check-in progress">
-        <span class="done"><i data-lucide="check"></i> Mobile</span>
-        <span class="done"><i data-lucide="check"></i> OTP</span>
-        <span class="done"><i data-lucide="check"></i> Details</span>
-        <span class="done"><i data-lucide="check"></i> ID</span>
-      </div>
+      <nav class="ci-steps" aria-label="Check-in progress">
+        <span class="ci-step done"><i data-lucide="check"></i>Mobile</span>
+        <span class="ci-step done"><i data-lucide="check"></i>OTP</span>
+        <span class="ci-step done"><i data-lucide="check"></i>Details</span>
+        <span class="ci-step done"><i data-lucide="check"></i>ID</span>
+      </nav>
 
-      <article class="guest-flow-card status-card compact-status-card">
-        <div class="success-badge"><i data-lucide="badge-check"></i></div>
-        <p class="section-kicker">{{ session.property.name }}</p>
-        <h1>Check-In Submitted</h1>
-        <p>Your details are with reception for final review and room assignment.</p>
+      <div class="ci-status-body">
+      {% if session.status == 'approved' %}
+        <div class="ci-status-badge"><i data-lucide="badge-check"></i></div>
+        <p class="ci-kicker">{{ session.property.name }}</p>
+        <h1 class="ci-heading">Check-in approved</h1>
+        <p class="ci-sub">Welcome! Your bed is assigned and ready.</p>
 
-        <section class="review-status-card">
-          <div><span>Status</span><strong>{{ session.verification_status|default:"Pending Review" }}</strong></div>
+        <section class="ci-review-grid">
+          <div><span>Room / Bed</span><strong>{% if session.stay.bed %}{{ session.stay.bed.room.name }} / {{ session.stay.bed.label }}{% else %}Assigned at desk{% endif %}</strong></div>
+          <div><span>Check-in</span><strong>{{ session.stay.check_in_date|date:"d M Y"|default:"-" }}</strong></div>
+          <div><span>Checkout</span><strong>{{ session.stay.checkout_date|date:"d M Y"|default:"-" }}</strong></div>
+        </section>
+
+        <div class="ci-status-actions">
+          {% if session.property.phone %}
+            <a class="ci-btn-secondary" href="tel:{{ session.property.phone }}">Contact reception</a>
+          {% endif %}
+        </div>
+      {% elif session.status == 'rejected' %}
+        <div class="ci-status-badge muted"><i data-lucide="circle-x"></i></div>
+        <p class="ci-kicker">{{ session.property.name }}</p>
+        <h1 class="ci-heading">Check-in not approved</h1>
+        <p class="ci-sub">Reception was unable to approve this check-in. Please speak with reception for details.</p>
+        {% if session.stay.notes %}
+          <section class="ci-review-grid"><div><span>Note from reception</span><strong>{{ session.stay.notes }}</strong></div></section>
+        {% endif %}
+        <div class="ci-status-actions">
+          {% if session.property.phone %}
+            <a class="ci-btn-primary" href="tel:{{ session.property.phone }}">Call reception</a>
+          {% endif %}
+        </div>
+      {% elif session.status == 'expired' %}
+        <div class="ci-status-badge muted"><i data-lucide="clock-alert"></i></div>
+        <p class="ci-kicker">{{ session.property.name }}</p>
+        <h1 class="ci-heading">Check-in link expired</h1>
+        <p class="ci-sub">This check-in session has expired. Please scan the reception QR code again to start over.</p>
+      {% else %}
+        <div class="ci-status-badge"><i data-lucide="loader-circle"></i></div>
+        <p class="ci-kicker">{{ session.property.name }}</p>
+        <h1 class="ci-heading">Check-in submitted</h1>
+        <p class="ci-sub">Your details are with reception for final review and room assignment.</p>
+
+        <section class="ci-review-grid">
+          <div><span>Status</span><strong>{{ session.verification_status|default:"Pending review" }}</strong></div>
           <div><span>Processing</span><strong>2-5 minutes</strong></div>
           <div><span>Reference</span><strong>DMR-{{ session.created_at|date:"Y" }}-{{ session.pk|stringformat:"06d" }}</strong></div>
         </section>
 
-        <section class="status-timeline compact">
+        <section class="ci-timeline">
           <article class="done"><i data-lucide="check"></i><span>Mobile verified</span></article>
           <article class="done"><i data-lucide="check"></i><span>Details received</span></article>
           <article class="done"><i data-lucide="check"></i><span>ID uploaded</span></article>
           <article class="active"><i data-lucide="loader-circle"></i><span>Reception review</span></article>
         </section>
 
-        <div class="status-actions">
-          <a class="guest-primary-button" href="{% url 'guests:status' %}">Refresh Status</a>
-          <a class="guest-secondary-button" href="tel:">Contact Reception</a>
+        <div class="ci-status-actions">
+          {% if session.property.phone %}
+            <a class="ci-btn-secondary" href="tel:{{ session.property.phone }}">Contact reception</a>
+          {% endif %}
         </div>
-      </article>
+      {% endif %}
+      </div>
     {% else %}
-      <article class="guest-flow-card status-card compact-status-card">
-        <div class="success-badge muted"><i data-lucide="circle-help"></i></div>
-        <h1>No Active Check-In</h1>
-        <p>Please scan the reception QR code again to begin a secure check-in.</p>
-      </article>
+      <div class="ci-status-body">
+        <div class="ci-status-badge muted"><i data-lucide="circle-help"></i></div>
+        <h1 class="ci-heading">No active check-in</h1>
+        <p class="ci-sub">Please scan the reception QR code again to begin a secure check-in.</p>
+      </div>
     {% endif %}
 
-    <a class="guest-help-link" href="tel:"><i data-lucide="circle-help"></i><span><b>Need Help?</b><small>Contact Reception</small></span></a>
-    <footer>Powered by Dormer Community</footer>
+    <p class="ci-terms">This page updates automatically while reception reviews your check-in.</p>
   </div>
 </section>
+{% if session and session.status != 'approved' and session.status != 'rejected' and session.status != 'expired' %}
+<script>
+  window.setTimeout(function () { window.location.reload(); }, 8000);
+</script>
+{% endif %}
 {% endblock %}

@@ -1,0 +1,49 @@
+{% extends "core/base.html" %}
+{% block title %}Staff Assignments - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Management</p>
+    <h1>Attendance — Staff Assignments</h1>
+    <p>Which staff can clock in at which property, and how.</p>
+  </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'attendance:records' %}"><i data-lucide="calendar-clock"></i> Attendance records</a>
+    <a class="button primary compact" href="{% url 'attendance:add_assignment' %}"><i data-lucide="plus"></i> Assign staff</a>
+  </div>
+</section>
+
+{% include "core/partials/settings_tabs.html" with active_tab="attendance" %}
+
+<section class="ops-grid">
+  <article class="panel">
+    <div class="panel-head"><div><h2>Assignments</h2></div></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table settings-ledger">
+        <thead><tr><th>Staff</th><th>Property</th><th>Mode</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>
+        {% for assignment in assignments %}
+          <tr>
+            <td><strong>{{ assignment.staff.user.username }}</strong></td>
+            <td>{{ assignment.property.name }}</td>
+            <td>{{ assignment.get_attendance_mode_display }}</td>
+            <td><b class="status-badge {% if assignment.is_active %}good-status{% else %}danger-status{% endif %}">{% if assignment.is_active %}Active{% else %}Deactivated{% endif %}</b></td>
+            <td class="table-actions">
+              <a class="review-button" href="{% url 'attendance:edit_assignment' assignment.pk %}">Edit</a>
+              {% if assignment.is_active %}
+                <form method="post" action="{% url 'attendance:deactivate_assignment' assignment.pk %}" style="display:contents" data-confirm="Deactivate {{ assignment.staff.user.username }}'s assignment to {{ assignment.property.name }}?">
+                  {% csrf_token %}
+                  <button class="button ghost compact" type="submit">Deactivate</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5"><p class="empty">No staff assignments yet.</p></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+</section>
+{% endblock %}

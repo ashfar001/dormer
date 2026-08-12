@@ -1,12 +1,66 @@
 {% extends "core/base.html" %}
-{% block title %}Add Product - Convenience Inventory{% endblock %}
+{% block title %}{% if item %}Edit {{ item.name }}{% else %}Add Product{% endif %} - Convenience Inventory{% endblock %}
 {% block content %}
-<section class="screen-header"><div><p class="section-kicker">Convenience Inventory</p><h1>Add Product</h1><p>Use this only for consumable, retail, and guest convenience products.</p></div></section>
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Convenience Inventory</p>
+    <h1>{% if item %}Edit {{ item.name }}{% else %}Add Product{% endif %}</h1>
+    <p>Use this only for consumable, retail, and guest convenience products.</p>
+  </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% if item %}{% url 'inventory:item_detail' item.pk %}{% else %}{% url 'inventory:dashboard' %}{% endif %}"><i data-lucide="x"></i> Cancel</a>
+  </div>
+</section>
+{% if form.stock_action_password %}
+  <div class="warning" style="margin-bottom:20px;display:flex;gap:12px;align-items:flex-start;">
+    <i data-lucide="lock" style="flex:none;margin-top:2px;"></i>
+    <div>
+      <strong>Stock action password required.</strong>
+      <p style="margin:4px 0 0;">Set by a Property Admin under Settings › System.</p>
+    </div>
+  </div>
+{% endif %}
 <section class="panel">
-  <form method="post" enctype="multipart/form-data" class="form-card">
+  <form method="post" enctype="multipart/form-data" class="inventory-product-form">
     {% csrf_token %}
-    {{ form.as_p }}
-    <button class="button primary" type="submit">Save product</button>
+    {{ form.non_field_errors }}
+    <div class="form-section-grid">
+      <section class="form-section-card">
+        <h2>Basic Information</h2>
+        <p>{{ form.name.label_tag }}{{ form.name }}{{ form.name.errors }}</p>
+        <p>{{ form.category.label_tag }}{{ form.category }}{{ form.category.errors }}</p>
+        <p>{{ form.barcode.label_tag }}{{ form.barcode }}{{ form.barcode.errors }}</p>
+        <p>{{ form.sku.label_tag }}{{ form.sku }}{{ form.sku.errors }}</p>
+        <p>{{ form.supplier.label_tag }}{{ form.supplier }}{{ form.supplier.errors }}</p>
+      </section>
+      <section class="form-section-card">
+        <h2>Pricing</h2>
+        <p>{{ form.purchase_price.label_tag }}{{ form.purchase_price }}{{ form.purchase_price.errors }}</p>
+        <p>{{ form.selling_price.label_tag }}{{ form.selling_price }}{{ form.selling_price.errors }}</p>
+      </section>
+      <section class="form-section-card">
+        <h2>Inventory</h2>
+        <p>{{ form.current_stock.label_tag }}{{ form.current_stock }}{{ form.current_stock.errors }}</p>
+        <p>{{ form.low_stock_threshold.label_tag }}{{ form.low_stock_threshold }}{{ form.low_stock_threshold.errors }}</p>
+        <p>{{ form.unit.label_tag }}{{ form.unit }}{{ form.unit.errors }}</p>
+        <p>{{ form.expiry_date.label_tag }}{{ form.expiry_date }}{{ form.expiry_date.errors }}</p>
+        {% if form.stock_action_password %}<p>{{ form.stock_action_password.label_tag }}{{ form.stock_action_password }}{{ form.stock_action_password.help_text }}{{ form.stock_action_password.errors }}</p>{% endif %}
+      </section>
+      <section class="form-section-card">
+        <h2>Media & Status</h2>
+        <p>{{ form.image.label_tag }}{{ form.image }}{{ form.image.errors }}</p>
+        <p>{{ form.is_active.label_tag }}{{ form.is_active }}{{ form.is_active.errors }}</p>
+        <p>{{ form.is_archived.label_tag }}{{ form.is_archived }}{{ form.is_archived.errors }}</p>
+      </section>
+      <section class="form-section-card form-section-wide">
+        <h2>Notes</h2>
+        <p>{{ form.notes.label_tag }}{{ form.notes }}{{ form.notes.errors }}</p>
+      </section>
+    </div>
+    <div class="form-footer-actions">
+      <a class="button ghost" href="{% if item %}{% url 'inventory:item_detail' item.pk %}{% else %}{% url 'inventory:dashboard' %}{% endif %}">Cancel</a>
+      <button class="button primary" type="submit"><i data-lucide="save"></i> Save product</button>
+    </div>
   </form>
 </section>
 {% endblock %}

@@ -15,16 +15,33 @@ class PaymentForm(forms.ModelForm):
         if property:
             self.fields['guest'].queryset = Guest.objects.filter(stays__property=property).distinct()
             self.fields['stay'].queryset = GuestStay.objects.filter(property=property)
+            # Payment.clean() checks stay.property_id against self.property_id;
+            # the instance needs it set before is_valid() runs full_clean().
+            if not self.instance.pk:
+                self.instance.property = property
 
 
 class ExpenseForm(forms.ModelForm):
     class Meta:
         model = Expense
         fields = ['category', 'amount', 'paid_to', 'method', 'notes']
+        widgets = {
+            'amount': forms.NumberInput(attrs={'step': '0.01', 'min': '0', 'placeholder': '0.00', 'inputmode': 'decimal'}),
+            'paid_to': forms.TextInput(attrs={'placeholder': 'Vendor or person paid'}),
+            'notes': forms.Textarea(attrs={'rows': 3, 'placeholder': 'Optional details about this expense'}),
+        }
 
 
 class DailyClosingForm(forms.ModelForm):
+    """Cash/UPI/card/expense totals are computed from the ledger in the
+    view, not entered here — the only hand-keyed figure is the till count."""
+
     class Meta:
         model = DailyClosing
-        fields = ['business_date', 'cash_total', 'upi_total', 'card_total', 'expense_total', 'notes']
+        fields = ['business_date', 'counted_cash_total', 'notes']
         widgets = {'business_date': forms.DateInput(attrs={'type': 'date'})}
+        labels = {'counted_cash_total': 'Cash counted in till'}
+
+
+class VoidPaymentForm(forms.Form):
+    reason = forms.CharField(max_length=220, widget=forms.Textarea(attrs={'rows': 2}))

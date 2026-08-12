@@ -2,7 +2,7 @@
 {% block title %}{{ purchase.bill_number }} - Guest Purchase Bill{% endblock %}
 {% block content %}
 <section class="inventory-center convenience-inventory">
-  <header class="inventory-header">
+  <header class="inventory-header no-print">
     <div>
       <p class="section-kicker">Guest Purchase Bill</p>
       <h1>{{ purchase.bill_number }}</h1>
@@ -11,35 +11,109 @@
     <button class="button primary compact" type="button" onclick="window.print()"><i data-lucide="printer"></i> Print Bill</button>
   </header>
 
-  <section class="bill-card">
-    <div class="bill-head">
-      <div>
-        <h2>{{ purchase.property.name }}</h2>
-        <span>Dormer Community convenience purchase</span>
+  <section class="invoice" id="invoiceBill">
+    <!-- ── Invoice Header ── -->
+    <div class="invoice-header">
+      <div class="invoice-brand">
+        <h2 class="invoice-company">{{ purchase.property.name }}</h2>
+        {% if purchase.property.address %}
+          <p class="invoice-address">{{ purchase.property.address }}</p>
+        {% endif %}
+        <p class="invoice-tagline">Guest Convenience Store</p>
       </div>
-      <div>
-        <b>{{ purchase.bill_number }}</b>
-        <span>{{ purchase.get_payment_method_display }} / {{ purchase.get_payment_status_display }}</span>
+      <div class="invoice-title-block">
+        <span class="invoice-badge">INVOICE</span>
+        <span class="invoice-number">{{ purchase.bill_number }}</span>
       </div>
     </div>
 
-    <div class="bill-meta">
-      <span><b>Guest</b>{{ purchase.guest.name|default:"Walk-in counter" }}</span>
-      <span><b>Date</b>{{ purchase.created_at|date:"d M Y H:i" }}</span>
-      <span><b>Staff</b>{{ purchase.staff.get_username|default:"System" }}</span>
+    <!-- ── Invoice Meta ── -->
+    <div class="invoice-meta">
+      <div class="invoice-meta-group">
+        <div class="invoice-meta-item">
+          <span class="invoice-label">Bill To</span>
+          <span class="invoice-value">{{ purchase.guest.name|default:"Walk-in Customer" }}</span>
+        </div>
+        {% if purchase.guest and purchase.guest.mobile_number %}
+        <div class="invoice-meta-item">
+          <span class="invoice-label">Mobile</span>
+          <span class="invoice-value">{{ purchase.guest.mobile_number }}</span>
+        </div>
+        {% endif %}
+      </div>
+      <div class="invoice-meta-group">
+        <div class="invoice-meta-item">
+          <span class="invoice-label">Date</span>
+          <span class="invoice-value">{{ purchase.created_at|date:"d M Y" }}</span>
+        </div>
+        <div class="invoice-meta-item">
+          <span class="invoice-label">Time</span>
+          <span class="invoice-value">{{ purchase.created_at|date:"h:i A" }}</span>
+        </div>
+        <div class="invoice-meta-item">
+          <span class="invoice-label">Staff</span>
+          <span class="invoice-value">{{ purchase.staff.get_username|default:"System" }}</span>
+        </div>
+      </div>
     </div>
 
-    <div class="bill-items">
-      <div class="bill-items-head"><span>Product</span><span>Qty</span><span>Price</span><span>Total</span></div>
-      {% for line in purchase.items.all %}
-        <article><span>{{ line.product.name }}</span><span>{{ line.quantity }}</span><span>₹{{ line.unit_price }}</span><span>₹{{ line.total_price }}</span></article>
-      {% endfor %}
+    <!-- ── Line Items ── -->
+    <table class="invoice-table">
+      <thead>
+        <tr>
+          <th class="col-num">#</th>
+          <th class="col-product">Product</th>
+          <th class="col-qty">Qty</th>
+          <th class="col-price">Price</th>
+          <th class="col-total">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for line in purchase.items.all %}
+        <tr>
+          <td class="col-num">{{ forloop.counter }}</td>
+          <td class="col-product">{{ line.product.name }}</td>
+          <td class="col-qty">{{ line.quantity }}</td>
+          <td class="col-price">₹{{ line.unit_price }}</td>
+          <td class="col-total">₹{{ line.total_price }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <!-- ── Totals ── -->
+    <div class="invoice-totals">
+      <div class="invoice-totals-inner">
+        <div class="invoice-totals-row">
+          <span>Subtotal</span>
+          <span>₹{{ purchase.subtotal }}</span>
+        </div>
+        {% if purchase.discount > 0 %}
+        <div class="invoice-totals-row discount">
+          <span>Discount</span>
+          <span>− ₹{{ purchase.discount }}</span>
+        </div>
+        {% endif %}
+        <div class="invoice-totals-row grand-total">
+          <span>Total</span>
+          <span>₹{{ purchase.total }}</span>
+        </div>
+      </div>
     </div>
 
-    <div class="bill-total">
-      <span>Subtotal <b>₹{{ purchase.subtotal }}</b></span>
-      <span>Discount <b>₹{{ purchase.discount }}</b></span>
-      <strong>Total <b>₹{{ purchase.total }}</b></strong>
+    <!-- ── Payment Info ── -->
+    <div class="invoice-payment">
+      <div class="invoice-payment-chip {{ purchase.payment_status }}">
+        <span class="invoice-payment-method">{{ purchase.get_payment_method_display }}</span>
+        <span class="invoice-payment-dot"></span>
+        <span class="invoice-payment-status">{{ purchase.get_payment_status_display }}</span>
+      </div>
+    </div>
+
+    <!-- ── Footer ── -->
+    <div class="invoice-footer">
+      <p>Thank you for your purchase!</p>
+      <p class="invoice-footer-note">This is a computer-generated invoice. No signature required.</p>
     </div>
   </section>
 </section>

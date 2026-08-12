@@ -1,0 +1,12 @@
+{% extends "core/base.html" %}
+{% block title %}{{ title }} - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header"><div><p class="section-kicker">Settings</p><h1>{{ title }}</h1></div></section>
+<section class="premium-card form-card-narrow">
+  <form method="post" class="ds-form">
+    {% csrf_token %}
+    {% include "core/partials/form_fields.html" %}
+    <button class="button primary" type="submit"><i data-lucide="building-2"></i> Save property</button>
+  </form>
+</section>
+{% endblock %}

@@ -5,146 +5,480 @@
   <header class="ops-heading">
     <div>
       <h1>Dashboard</h1>
-      <p>Live overview of today's operations at {{ current_property.name|default:"Dormer Main Hostel" }}.</p>
+      <p>Real-time overview of your property operations at {{ current_property.name|default:"Dormer Main Hostel" }}.</p>
     </div>
-    <span class="command-live"><i></i>Live</span>
+    <span class="command-live"><i></i>System is Live</span>
   </header>
 
-  <!-- ═══ PRIORITY 1 — Key Operations KPIs ═══ -->
-  <section class="ops-kpi-strip p1-kpis" aria-label="Priority KPIs">
-    <a class="ops-kpi blue" href="{% url 'reception:dashboard' %}" id="kpi-pending">
-      <span><i data-lucide="shield-check"></i></span>
+  <!-- ═══ KPI cards ═══ -->
+  <section class="kpi-premium-grid" aria-label="Key metrics">
+    <a class="kpi-premium blue" href="{% url 'reception:active_stays' %}">
+      <div class="kpi-premium-top">
+        <span class="kpi-premium-icon"><i data-lucide="users-round"></i></span>
+      </div>
+      <small>Current Guests</small>
+      <strong data-live-key="active_stays_count">{{ active_stays_count }}</strong>
+      <span class="kpi-premium-sub">{{ total_beds_count }} beds total capacity</span>
+    </a>
+
+    <a class="kpi-premium purple" href="{% url 'properties:rooms_beds' %}">
+      <div class="kpi-premium-top">
+        <span class="kpi-premium-icon"><i data-lucide="bed-double"></i></span>
+      </div>
+      <small>Occupancy</small>
+      <strong><span data-live-key="occupancy_percent">{{ occupancy_percent }}</span>%</strong>
+      <span class="kpi-premium-sub">{{ occupied_beds_count }} of {{ total_beds_count }} beds filled</span>
+    </a>
+
+    <a class="kpi-premium amber" href="{% url 'finance:dashboard' %}">
+      <div class="kpi-premium-top">
+        <span class="kpi-premium-icon"><i data-lucide="indian-rupee"></i></span>
+        {% if revenue_delta > 0 %}<span class="kpi-premium-delta up"><i data-lucide="trending-up"></i>+₹{{ revenue_delta|floatformat:0 }}</span>
+        {% elif revenue_delta < 0 %}<span class="kpi-premium-delta down"><i data-lucide="trending-down"></i>{{ revenue_delta|floatformat:0 }}</span>
+        {% else %}<span class="kpi-premium-delta flat">Same as yesterday</span>{% endif %}
+      </div>
+      <small>Today's Revenue</small>
+      <strong>₹<span data-live-key="today_revenue">{{ today_revenue }}</span></strong>
+      <span class="kpi-premium-sub">vs ₹{{ revenue_yesterday|floatformat:0 }} yesterday</span>
+      <div class="kpi-premium-spark"><canvas id="sparkRevenue"></canvas></div>
+    </a>
+
+    <a class="kpi-premium green" href="{% url 'bookings:dashboard' %}">
+      <div class="kpi-premium-top">
+        <span class="kpi-premium-icon"><i data-lucide="calendar-check"></i></span>
+        {% if checkins_delta > 0 %}<span class="kpi-premium-delta up"><i data-lucide="trending-up"></i>+{{ checkins_delta }}</span>
+        {% elif checkins_delta < 0 %}<span class="kpi-premium-delta down"><i data-lucide="trending-down"></i>{{ checkins_delta }}</span>
+        {% else %}<span class="kpi-premium-delta flat">Same as yesterday</span>{% endif %}
+      </div>
+      <small>Today's Check-ins</small>
+      <strong data-live-key="today_checkins_count">{{ today_checkins_count }}</strong>
+      <span class="kpi-premium-sub">vs {{ checkins_yesterday }} yesterday</span>
+      <div class="kpi-premium-spark"><canvas id="sparkCheckins"></canvas></div>
+    </a>
+
+    <a class="kpi-premium orange" href="{% url 'reception:active_stays' %}">
+      <div class="kpi-premium-top">
+        <span class="kpi-premium-icon"><i data-lucide="log-out"></i></span>
+        {% if checkouts_delta > 0 %}<span class="kpi-premium-delta up"><i data-lucide="trending-up"></i>+{{ checkouts_delta }}</span>
+        {% elif checkouts_delta < 0 %}<span class="kpi-premium-delta down"><i data-lucide="trending-down"></i>{{ checkouts_delta }}</span>
+        {% else %}<span class="kpi-premium-delta flat">Same as yesterday</span>{% endif %}
+      </div>
+      <small>Today's Check-outs</small>
+      <strong data-live-key="today_checkouts_count">{{ today_checkouts_count }}</strong>
+      <span class="kpi-premium-sub">vs {{ checkouts_yesterday }} yesterday</span>
+      <div class="kpi-premium-spark"><canvas id="sparkCheckouts"></canvas></div>
+    </a>
+
+    <a class="kpi-premium red" href="{% url 'reception:dashboard' %}">
+      <div class="kpi-premium-top">
+        <span class="kpi-premium-icon"><i data-lucide="shield-check"></i></span>
+      </div>
       <small>Pending Verifications</small>
       <strong data-live-key="pending_count">{{ pending_count }}</strong>
-      <em>Guests awaiting review</em>
-    </a>
-    <a class="ops-kpi green" href="{% url 'bookings:dashboard' %}" id="kpi-arrivals">
-      <span><i data-lucide="calendar-check"></i></span>
-      <small>Arrivals Today</small>
-      <strong data-live-key="today_checkins_count">{{ today_checkins_count }}</strong>
-      <em>Expected check-ins</em>
-    </a>
-    <a class="ops-kpi orange" href="{% url 'reception:active_stays' %}" id="kpi-checkouts">
-      <span><i data-lucide="log-out"></i></span>
-      <small>Checkouts Today</small>
-      <strong data-live-key="today_checkouts_count">{{ today_checkouts_count }}</strong>
-      <em>Due today</em>
-    </a>
-    <a class="ops-kpi purple" href="{% url 'properties:rooms_beds' %}" id="kpi-beds">
-      <span><i data-lucide="bed-double"></i></span>
-      <small>Available Beds</small>
-      <strong data-live-key="available_beds_count">{{ available_beds_count }}</strong>
-      <em>of {{ total_beds_count }} total</em>
-    </a>
-    <a class="ops-kpi amber" href="{% url 'finance:dashboard' %}" id="kpi-revenue">
-      <span><i data-lucide="indian-rupee"></i></span>
-      <small>Revenue Today</small>
-      <strong data-live-key="today_revenue">{{ today_revenue }}</strong>
-      <em>Collected today</em>
+      <span class="kpi-premium-sub">{{ alerts.pending_webcam }} awaiting live photo</span>
+      <div class="kpi-premium-spark"><canvas id="sparkVerifications"></canvas></div>
     </a>
   </section>
 
-  <section class="ops-command-grid" aria-label="Operations command center">
-    <div class="ops-command-main">
-      <article class="ops-card ops-card--queue">
-        <div class="ops-card-head">
-          <h2><i data-lucide="clipboard-check"></i> Verification Queue {% if pending_count %}<span>{{ pending_count }}</span>{% endif %}</h2>
-          <a href="{% url 'reception:dashboard' %}">Open queue →</a>
+  <!-- ═══ Analytics ═══ -->
+  <section class="analytics-grid" aria-label="Analytics">
+    <article class="ops-card">
+      <div class="ops-card-head">
+        <h2><i data-lucide="line-chart"></i> Revenue Overview</h2>
+        <div class="chart-range-tabs">
+          <button type="button" class="active" data-range="week">Week</button>
+          <button type="button" data-range="month">Month</button>
         </div>
-        <div class="ops-table-wrap">
-          <table class="ops-table" aria-label="Pending verifications">
-            <thead>
-              <tr><th>Guest</th><th>Submitted</th><th>ID Status</th><th>Room</th><th>Action</th></tr>
-            </thead>
-            <tbody>
-              {% for session in pending_sessions %}
-              <tr>
-                <td><span class="guest-mini"><span class="avatar">{{ session.guest.name|first|default:"G" }}</span><span><b>{{ session.guest.name|default:"Guest pending" }}</b><small>{{ session.mobile_number }}</small></span></span></td>
-                <td>{{ session.created_at|time:"H:i" }}</td>
-                <td><span class="pill {% if session.status == 'id_uploaded' or session.status == 'pending_reception' %}good{% else %}warn{% endif %}">{% if session.status == 'id_uploaded' or session.status == 'pending_reception' %}Verified{% else %}Pending{% endif %}</span></td>
-                <td>{{ session.room_preference|default:"-" }}</td>
-                <td><a class="review-button" href="{% url 'reception:checkin_detail' session.pk %}">Review</a></td>
-              </tr>
-              {% empty %}
-              <tr><td colspan="5"><p class="ops-empty">No pending verifications. New QR submissions will appear here automatically.</p></td></tr>
-              {% endfor %}
-            </tbody>
-          </table>
+      </div>
+      <div class="revenue-total">
+        <strong id="revenueRangeTotal">₹{{ revenue_week_total|default:0|floatformat:0 }}</strong>
+        <span id="revenueRangeLabel">Last 7 days</span>
+      </div>
+      <div class="revenue-chart-canvas-wrap"><canvas id="revenueChart"></canvas></div>
+      <div class="revenue-breakdown-list">
+        {% for row in payments_by_method %}
+        <div class="revenue-breakdown-row">
+          <span class="revenue-breakdown-dot" style="background:{% if row.label == 'Cash' %}#16a34a{% elif row.label == 'UPI' %}#2563eb{% elif row.label == 'Card' %}#9333ea{% else %}#f4a62a{% endif %}"></span>
+          <b>{{ row.label }} <small style="color:var(--ds-muted);font-weight:700;">today</small></b>
+          <strong>₹{{ row.amount|floatformat:0 }}</strong>
         </div>
-      </article>
+        {% endfor %}
+      </div>
+    </article>
 
-      <article class="ops-card">
-        <div class="ops-card-head">
-          <h2><i data-lucide="activity"></i> Recent Activity</h2>
-          <a href="{% url 'core:audit_logs' %}">View all →</a>
+    <article class="ops-card">
+      <div class="ops-card-head">
+        <h2><i data-lucide="pie-chart"></i> Occupancy Overview</h2>
+        <a href="{% url 'properties:rooms_beds' %}">Manage →</a>
+      </div>
+      <div class="doughnut-wrap">
+        <canvas id="occupancyChart"
+          data-occupied="{{ occupied_beds_count }}"
+          data-available="{{ available_beds_count }}"
+          data-reserved="{{ reserved_beds_count }}"
+          data-cleaning="{{ cleaning_beds_count }}"
+          data-maintenance="{{ maintenance_beds_count }}"></canvas>
+        <div class="doughnut-center">
+          <strong>{{ occupancy_percent }}%</strong>
+          <span>Occupied</span>
         </div>
-        <div class="activity-compact">
-          {% for event in recent_activity|slice:":6" %}
-          <article>
-            <span class="avatar">{{ event.actor.username|first|default:"S" }}</span>
-            <div>
-              <b>{{ event.action }}</b>
-              <small>{% if event.object_label %}{{ event.object_label }}{% elif event.property %}{{ event.property.name }}{% else %}System{% endif %}</small>
-            </div>
+      </div>
+      <div class="occupancy-legend">
+        <div class="occupancy-legend-row"><span class="occupancy-legend-dot" style="background:#dc2626"></span><b>Occupied</b><strong>{{ occupied_beds_count }}</strong></div>
+        <div class="occupancy-legend-row"><span class="occupancy-legend-dot" style="background:#16a34a"></span><b>Available</b><strong>{{ available_beds_count }}</strong></div>
+        <div class="occupancy-legend-row"><span class="occupancy-legend-dot" style="background:#2563eb"></span><b>Reserved</b><strong>{{ reserved_beds_count }}</strong></div>
+        <div class="occupancy-legend-row"><span class="occupancy-legend-dot" style="background:#f59e0b"></span><b>Cleaning</b><strong>{{ cleaning_beds_count }}</strong></div>
+        <div class="occupancy-legend-row"><span class="occupancy-legend-dot" style="background:#9333ea"></span><b>Maintenance</b><strong>{{ maintenance_beds_count }}</strong></div>
+      </div>
+    </article>
+
+    <article class="ops-card">
+      <div class="ops-card-head">
+        <h2><i data-lucide="history"></i> Today's Activity</h2>
+        <a href="{% url 'core:audit_logs' %}">View all →</a>
+      </div>
+      <div class="stay-timeline">
+        {% for event in today_activity %}
+        <div class="timeline-item {% if 'low_stock' in event.action %}warn{% elif 'checkout' in event.action %}info{% elif 'checkin' in event.action or 'approve' in event.action or 'payment' in event.action or 'purchase' in event.action %}{% else %}neutral{% endif %}">
+          <span class="timeline-dot">
+            {% if 'checkin' in event.action or 'approve' in event.action %}<i data-lucide="log-in"></i>
+            {% elif 'checkout' in event.action %}<i data-lucide="log-out"></i>
+            {% elif 'payment' in event.action %}<i data-lucide="indian-rupee"></i>
+            {% elif 'purchase' in event.action %}<i data-lucide="shopping-cart"></i>
+            {% elif 'low_stock' in event.action %}<i data-lucide="alert-triangle"></i>
+            {% elif 'bed_status' in event.action or 'cleaning' in event.action %}<i data-lucide="sparkles"></i>
+            {% else %}<i data-lucide="activity"></i>{% endif %}
+          </span>
+          <div class="timeline-content">
+            <strong>{{ event.action }}</strong>
+            <span>{% if event.object_label %}{{ event.object_label }}{% elif event.property %}{{ event.property.name }}{% else %}System{% endif %}</span>
             <time>{{ event.created_at|time:"H:i" }}</time>
-          </article>
-          {% empty %}
-          <p class="ops-empty">No activity recorded yet.</p>
-          {% endfor %}
+          </div>
         </div>
-      </article>
-    </div>
-
-    <aside class="ops-command-side">
-      <article class="ops-card">
-        <div class="ops-card-head">
-          <h2><i data-lucide="package-open"></i> Low Stock Items {% if low_stock_count %}<span>{{ low_stock_count }}</span>{% endif %}</h2>
-          <a href="{% url 'inventory:dashboard' %}">View all →</a>
-        </div>
-        <div class="stock-control-list">
-          {% for item in low_stock_items %}
-          <article>
-            <span><i data-lucide="alert-triangle"></i></span>
-            <div><b>{{ item.name }}</b><meter min="0" max="{{ item.low_stock_threshold }}" value="{{ item.current_stock }}"></meter></div>
-            <small>{{ item.current_stock }} / {{ item.low_stock_threshold }}</small>
-          </article>
-          {% empty %}
-          <p class="ops-empty">All stock levels healthy.</p>
-          {% endfor %}
-        </div>
-      </article>
-
-      <article class="ops-card">
-        <div class="ops-card-head">
-          <h2><i data-lucide="wrench"></i> Maintenance</h2>
-          <a href="{% url 'core:maintenance' %}">View all →</a>
-        </div>
-        <div class="ticket-list">
-          {% for bed in maintenance_beds %}
-          <article><b>{{ bed.room.name }} / {{ bed.label }}</b><span>Bed under maintenance</span><em class="pill warn">Open</em></article>
-          {% endfor %}
-          {% for note in maintenance_notes %}
-          <article><b>{{ note.stay.bed.room.name|default:"Room issue" }}</b><span>{{ note.body|truncatechars:44 }}</span><em class="pill warn">Open</em></article>
-          {% empty %}
-          {% if not maintenance_beds %}<p class="ops-empty">No maintenance issues.</p>{% endif %}
-          {% endfor %}
-        </div>
-      </article>
-
-      <article class="ops-card">
-        <div class="ops-card-head">
-          <h2><i data-lucide="zap"></i> Quick Actions</h2>
-        </div>
-        <div class="quick-action-grid dash-actions">
-          <a href="{% url 'reception:dashboard' %}"><i data-lucide="user-plus"></i><span>New Walk-in</span></a>
-          <a href="{% url 'bookings:dashboard' %}"><i data-lucide="calendar-plus"></i><span>Create Booking</span></a>
-          <a href="{% url 'inventory:guest_purchase' %}"><i data-lucide="shopping-cart"></i><span>Guest Purchase</span></a>
-          <a href="{% url 'inventory:add_item' %}"><i data-lucide="package-plus"></i><span>Add Product</span></a>
-          <a href="{% url 'inventory:add_transaction' %}?type=stock_in"><i data-lucide="arrow-down-to-line"></i><span>Stock In</span></a>
-          <a href="{% url 'reports:dashboard' %}"><i data-lucide="chart-column"></i><span>Generate Report</span></a>
-        </div>
-      </article>
-    </aside>
+        {% empty %}
+        <p class="ops-empty">No activity recorded yet today.</p>
+        {% endfor %}
+      </div>
+    </article>
   </section>
+
+  <!-- ═══ Operations ═══ -->
+  <section class="ops-bottom-grid" aria-label="Operations">
+    <article class="ops-card">
+      <div class="ops-card-head">
+        <h2><i data-lucide="clipboard-check"></i> Pending Verification {% if pending_count %}<span>{{ pending_count }}</span>{% endif %}</h2>
+        <a href="{% url 'reception:dashboard' %}">View all →</a>
+      </div>
+      <div>
+        {% for session in pending_sessions|slice:":5" %}
+        {% with photo=session.live_photos.all.0 %}
+        <div class="verify-row">
+          {% if photo %}
+          <img class="avatar-photo" src="{% url 'secure:live_photo' photo.pk %}" alt="">
+          {% else %}
+          <span class="avatar-photo avatar" style="display:flex;align-items:center;justify-content:center;font-weight:900;">{{ session.guest.name|first|default:"G" }}</span>
+          {% endif %}
+          <div>
+            <b>{{ session.guest.name|default:"Guest pending" }}</b>
+            <small>{{ session.mobile_number }} &middot; {{ session.booking_source_label }}</small>
+          </div>
+          <span class="pill {% if not photo %}warn{% elif session.status == 'id_uploaded' or session.status == 'pending_reception' %}good{% else %}warn{% endif %}">
+            {% if not photo %}Photo Pending{% elif session.status == 'id_uploaded' or session.status == 'pending_reception' %}Ready{% else %}ID Pending{% endif %}
+          </span>
+          <a class="review-button" href="{% url 'reception:checkin_detail' session.pk %}">Review</a>
+        </div>
+        {% endwith %}
+        {% empty %}
+        <p class="ops-empty">No pending verifications. New QR submissions will appear here automatically.</p>
+        {% endfor %}
+      </div>
+    </article>
+
+    <article class="ops-card">
+      <div class="ops-card-head">
+        <h2><i data-lucide="package-open"></i> Low Stock Items {% if low_stock_count %}<span>{{ low_stock_count }}</span>{% endif %}</h2>
+        <a href="{% url 'inventory:dashboard' %}">Manage Inventory →</a>
+      </div>
+      <div class="stock-control-list">
+        {% for item in low_stock_items %}
+        <article>
+          {% if item.image %}<img src="{{ item.image.url }}" alt="" style="width:34px;height:34px;border-radius:9px;object-fit:cover;">{% else %}<span><i data-lucide="alert-triangle"></i></span>{% endif %}
+          <div>
+            <b>{{ item.name }}</b>
+            <meter min="0" max="{{ item.low_stock_threshold }}" value="{{ item.current_stock }}"></meter>
+          </div>
+          <div style="display:grid;gap:4px;justify-items:end;">
+            <small>{{ item.current_stock }} / {{ item.low_stock_threshold }}</small>
+            <span class="pill {% if item.current_stock <= 0 %}danger{% else %}warn{% endif %}">{% if item.current_stock <= 0 %}Critical{% else %}Low{% endif %}</span>
+          </div>
+        </article>
+        {% empty %}
+        <p class="ops-empty">All stock levels healthy.</p>
+        {% endfor %}
+      </div>
+    </article>
+
+    <article class="ops-card">
+      <div class="ops-card-head">
+        <h2><i data-lucide="log-out"></i> Today's Checkouts {% if today_checkouts %}<span>{{ today_checkouts_count }}</span>{% endif %}</h2>
+        <a href="{% url 'reception:active_stays' %}">View all →</a>
+      </div>
+      <div class="ops-list">
+        {% for stay in today_checkouts %}
+        <article>
+          <time>{% if stay.bed %}{{ stay.bed.room.name }}{% else %}—{% endif %}</time>
+          <div>
+            <b>{{ stay.guest.name }}</b>
+            <small>{% if stay.bed %}Bed {{ stay.bed.label }}{% else %}Unassigned{% endif %}</small>
+          </div>
+          <span class="pill {% if stay.payment_status == 'paid' %}good{% elif stay.payment_status == 'partial' %}warn{% else %}danger{% endif %}">{{ stay.get_payment_status_display }}</span>
+        </article>
+        {% empty %}
+        <p class="ops-empty">No checkouts due today.</p>
+        {% endfor %}
+      </div>
+    </article>
+  </section>
+
+  <!-- ═══ Room status board ═══ -->
+  <section class="ops-card" aria-label="Room status">
+    <div class="ops-card-head">
+      <h2><i data-lucide="bed-double"></i> Room Status</h2>
+      <a href="{% url 'properties:rooms_beds' %}">View all {{ rooms_status_total }} rooms →</a>
+    </div>
+    <div class="room-status-grid">
+      {% for room in rooms_status %}
+      <a class="room-status-card" href="{% url 'properties:rooms_beds' %}">
+        <b>{{ room.name }}</b>
+        <small>{{ room.occupied_count }} / {{ room.capacity }} beds occupied</small>
+        <meter min="0" max="{{ room.capacity|default:1 }}" value="{{ room.occupied_count }}"></meter>
+        {% if room.maintenance_count > 0 %}
+        <span class="pill danger">Maintenance</span>
+        {% elif room.cleaning_count > 0 %}
+        <span class="pill warn">Cleaning</span>
+        {% elif room.capacity > 0 and room.occupied_count == room.capacity %}
+        <span class="pill danger">Full</span>
+        {% elif room.occupied_count == 0 %}
+        <span class="pill good">Available</span>
+        {% else %}
+        <span class="pill">Partially Occupied</span>
+        {% endif %}
+      </a>
+      {% empty %}
+      <p class="ops-empty">No rooms configured yet.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <!-- ═══ Arrivals & purchases ═══ -->
+  <section class="two-col-row" aria-label="Arrivals and purchases">
+    <article class="ops-card">
+      <div class="ops-card-head">
+        <h2><i data-lucide="calendar-check"></i> Today's Arrivals {% if today_arrivals %}<span>{{ today_checkins_count }}</span>{% endif %}</h2>
+        <a href="{% url 'bookings:dashboard' %}">View bookings →</a>
+      </div>
+      <div class="ops-table-wrap">
+        <table class="pms-table">
+          <thead>
+            <tr><th>Guest</th><th>Room</th><th>Source</th><th>Dates</th><th>Status</th><th>Action</th></tr>
+          </thead>
+          <tbody>
+            {% for booking in today_arrivals %}
+            <tr>
+              <td><strong>{% if booking.guest %}{{ booking.guest.name }}{% else %}Guest pending{% endif %}</strong></td>
+              <td>{% if booking.room %}{{ booking.room.name }}{% else %}Assign at check-in{% endif %}</td>
+              <td><b class="status-badge">{{ booking.booking_source_label|default:booking.get_booking_type_display }}</b></td>
+              <td>{{ booking.check_in_date|date:"d M" }} – {{ booking.checkout_date|date:"d M, Y" }}</td>
+              <td><b class="status-badge {% if booking.status == 'checked_in' %}good-status{% elif booking.status == 'cancelled' or booking.status == 'no_show' %}danger-status{% else %}warn{% endif %}">{{ booking.get_status_display }}</b></td>
+              <td class="table-actions">
+                {% if booking.status == 'reserved' and booking.guest %}
+                <form method="post" action="{% url 'bookings:start_checkin' booking.pk %}" style="display:contents">
+                  {% csrf_token %}
+                  <button class="review-button" type="submit">Quick Check-in</button>
+                </form>
+                {% else %}
+                <a class="review-button" href="{% url 'bookings:dashboard' %}">View</a>
+                {% endif %}
+              </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6"><p class="empty">No arrivals booked for today.</p></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <article class="ops-card">
+      <div class="ops-card-head">
+        <h2><i data-lucide="shopping-cart"></i> Recent Purchases</h2>
+        <a href="{% url 'inventory:dashboard' %}">View all →</a>
+      </div>
+      <div class="ops-table-wrap">
+        <table class="pms-table">
+          <thead>
+            <tr><th>Time</th><th>Guest</th><th>Items</th><th>Amount</th><th>Payment</th><th>Staff</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            {% for purchase in recent_purchases %}
+            <tr>
+              <td>{{ purchase.created_at|time:"H:i" }}</td>
+              <td><strong>{% if purchase.guest %}{{ purchase.guest.name }}{% else %}Walk-in{% endif %}</strong></td>
+              <td>{% for item in purchase.items.all %}{{ item.product.name }} ×{{ item.quantity|floatformat:0 }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</td>
+              <td class="number-cell">₹{{ purchase.total }}</td>
+              <td><b class="status-badge">{{ purchase.get_payment_method_display }}</b></td>
+              <td>{{ purchase.staff.username|default:"—" }}</td>
+              <td><b class="status-badge {% if purchase.payment_status == 'collected' %}good-status{% else %}warn{% endif %}">{{ purchase.get_payment_status_display }}</b></td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="7"><p class="empty">No purchases recorded today.</p></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </article>
+  </section>
+
+  <!-- ═══ Quick actions ═══ -->
+  <article class="ops-card">
+    <div class="ops-card-head">
+      <h2><i data-lucide="zap"></i> Quick Actions</h2>
+    </div>
+    <div class="quick-action-grid dash-actions-8">
+      <a href="{% url 'reception:desk_qr' %}"><i data-lucide="user-plus"></i><span>New Walk-in</span></a>
+      <a href="{% url 'reception:desk_qr' %}"><i data-lucide="qr-code"></i><span>QR Check-in</span></a>
+      <a href="{% url 'properties:rooms_beds' %}"><i data-lucide="bed-double"></i><span>Assign Bed</span></a>
+      <a href="{% url 'inventory:guest_purchase' %}"><i data-lucide="shopping-cart"></i><span>Guest Purchase</span></a>
+      <a href="{% url 'finance:add_payment' %}"><i data-lucide="wallet-cards"></i><span>Collect Payment</span></a>
+      <a href="{% url 'inventory:add_transaction' %}?type=stock_in"><i data-lucide="arrow-down-to-line"></i><span>Stock In</span></a>
+      <a href="{% url 'bookings:add_booking' %}"><i data-lucide="calendar-plus"></i><span>Create Booking</span></a>
+      <a href="{% url 'reports:dashboard' %}"><i data-lucide="chart-column"></i><span>Reports</span></a>
+    </div>
+  </article>
 </section>
+
+{{ revenue_week|json_script:"data-revenue-week" }}
+{{ revenue_month|json_script:"data-revenue-month" }}
+{{ revenue_week_labels|json_script:"data-revenue-week-labels" }}
+{{ revenue_month_labels|json_script:"data-revenue-month-labels" }}
+{{ checkins_week|json_script:"data-checkins-week" }}
+{{ checkouts_week|json_script:"data-checkouts-week" }}
+{{ verifications_week|json_script:"data-verifications-week" }}
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  function readJSON(id) {
+    var el = document.getElementById(id);
+    return el ? JSON.parse(el.textContent) : [];
+  }
+
+  function sum(arr) { return arr.reduce(function (a, b) { return a + b; }, 0); }
+
+  function sparkline(canvasId, data, color) {
+    var el = document.getElementById(canvasId);
+    if (!el || !window.Chart || !data.length) return;
+    new Chart(el, {
+      type: 'line',
+      data: {
+        labels: data.map(function (_, i) { return i; }),
+        datasets: [{ data: data, borderColor: color, borderWidth: 2, pointRadius: 0, tension: .35, fill: true, backgroundColor: color + '22' }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: { x: { display: false }, y: { display: false } },
+        plugins: { legend: { display: false }, tooltip: { enabled: false } },
+      },
+    });
+  }
+
+  var revenueWeek = readJSON('data-revenue-week');
+  var revenueMonth = readJSON('data-revenue-month');
+  var revenueWeekLabels = readJSON('data-revenue-week-labels');
+  var revenueMonthLabels = readJSON('data-revenue-month-labels');
+  var checkinsWeek = readJSON('data-checkins-week');
+  var checkoutsWeek = readJSON('data-checkouts-week');
+  var verificationsWeek = readJSON('data-verifications-week');
+
+  sparkline('sparkRevenue', revenueWeek, '#f4a62a');
+  sparkline('sparkCheckins', checkinsWeek, '#16a34a');
+  sparkline('sparkCheckouts', checkoutsWeek, '#ea580c');
+  sparkline('sparkVerifications', verificationsWeek, '#dc2626');
+
+  var revenueCanvas = document.getElementById('revenueChart');
+  var revenueChart = null;
+  if (revenueCanvas && window.Chart) {
+    revenueChart = new Chart(revenueCanvas, {
+      type: 'line',
+      data: {
+        labels: revenueWeekLabels,
+        datasets: [{
+          data: revenueWeek,
+          borderColor: '#0b0f8a',
+          backgroundColor: 'rgba(11,15,138,0.08)',
+          borderWidth: 2.5,
+          pointRadius: 3,
+          pointBackgroundColor: '#0b0f8a',
+          tension: .35,
+          fill: true,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          y: { beginAtZero: true, grid: { color: '#eef0f6' }, ticks: { callback: function (v) { return '₹' + v; } } },
+          x: { grid: { display: false } },
+        },
+      },
+    });
+  }
+
+  document.querySelectorAll('[data-range]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      if (!revenueChart) return;
+      document.querySelectorAll('[data-range]').forEach(function (b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      var range = btn.dataset.range;
+      var data = range === 'month' ? revenueMonth : revenueWeek;
+      var labels = range === 'month' ? revenueMonthLabels : revenueWeekLabels;
+      revenueChart.data.labels = labels;
+      revenueChart.data.datasets[0].data = data;
+      revenueChart.update();
+      var totalEl = document.getElementById('revenueRangeTotal');
+      if (totalEl) totalEl.textContent = '₹' + sum(data).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+      var labelEl = document.getElementById('revenueRangeLabel');
+      if (labelEl) labelEl.textContent = range === 'month' ? 'Last 30 days' : 'Last 7 days';
+    });
+  });
+
+  var occCanvas = document.getElementById('occupancyChart');
+  if (occCanvas && window.Chart) {
+    new Chart(occCanvas, {
+      type: 'doughnut',
+      data: {
+        labels: ['Occupied', 'Available', 'Reserved', 'Cleaning', 'Maintenance'],
+        datasets: [{
+          data: [
+            Number(occCanvas.dataset.occupied),
+            Number(occCanvas.dataset.available),
+            Number(occCanvas.dataset.reserved),
+            Number(occCanvas.dataset.cleaning),
+            Number(occCanvas.dataset.maintenance),
+          ],
+          backgroundColor: ['#dc2626', '#16a34a', '#2563eb', '#f59e0b', '#9333ea'],
+          borderWidth: 0,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '72%',
+        plugins: { legend: { display: false } },
+      },
+    });
+  }
+});
+</script>
 {% endblock %}

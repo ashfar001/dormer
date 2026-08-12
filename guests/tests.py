@@ -1,18 +1,27 @@
+import base64
 from datetime import timedelta
+from io import BytesIO
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
 
+from accounts.models import StaffProfile
 from audit.models import AuditLog
 from bookings.models import Booking
 from properties.models import Bed, Property, Room
 
-from .models import Guest, GuestCheckinSession, GuestDocument, GuestLivePhoto, GuestStay
-from .services import approve_checkin, change_room, checkout_stay, expire_pending_sessions
+from .c_form import validate_c_form_completeness
+from .models import Guest, GuestCheckinSession, GuestDocument, GuestLivePhoto, GuestStay, GuestTravelDetail
+from .otp_service import check_rate_limit, generate_otp, hash_otp, verify_otp
+from .passport_scan import FieldExtraction, PassportScanResult
+from .services import approve_checkin, change_room, checkout_stay, expire_pending_sessions, extend_stay, reject_checkin
 
 
 class DormerPMSTestCase(TestCase):
@@ -40,7 +49,7 @@ class DormerPMSTestCase(TestCase):
         )
         self.session = GuestCheckinSession.objects.create(
             mobile_number=self.guest.mobile_number,
-            otp_code='123456',
+            otp_code=hash_otp('123456'),
             otp_verified=True,
             property=self.property,
             guest=self.guest,
@@ -118,7 +127,7 @@ class ApprovalRuleTests(DormerPMSTestCase):
         self.session.save()
         self.stay.booking = booking
         self.stay.save()
-        approve_checkin(self.session, self.bed.pk, self.user, payment_status=GuestStay.PaymentStatus.PAID)
+        approve_checkin(self.session, self.bed.pk, self.user, payment_status=GuestStay.PaymentStatus.PAID, room_price=1000)
 
         self.stay.refresh_from_db()
         self.bed.refresh_from_db()
@@ -148,11 +157,20 @@ class ApprovalRuleTests(DormerPMSTestCase):
         with self.assertRaisesMessage(ValidationError, 'Stay details are missing'):
             approve_checkin(self.session, self.bed.pk, self.user)
 
-    def test_checkout_requires_paid_payment_and_releases_bed(self):
-        approve_checkin(self.session, self.bed.pk, self.user, payment_status=GuestStay.PaymentStatus.PAID)
+    def test_checkout_saves_data_and_releases_bed(self):
+        approve_checkin(self.session, self.bed.pk, self.user, payment_status=GuestStay.PaymentStatus.PAID, room_price=1000)
         self.stay.refresh_from_db()
 
-        checkout_stay(self.stay, self.user, Bed.Status.CLEANING)
+        cleaned_data = {
+            'bed_status': Bed.Status.CLEANING,
+            'room_price': 1000,
+            'amount_paid': 0,
+            'payment_method': '',
+            'payment_status': 'paid',
+            'reference': '',
+            'notes': ''
+        }
+        checkout_stay(self.stay, self.user, cleaned_data)
 
         self.stay.refresh_from_db()
         self.bed.refresh_from_db()
@@ -161,7 +179,7 @@ class ApprovalRuleTests(DormerPMSTestCase):
 
     def test_room_change_moves_old_bed_to_cleaning_and_new_bed_to_occupied(self):
         new_bed = Bed.objects.create(room=self.mixed_room, label='B')
-        approve_checkin(self.session, self.bed.pk, self.user, payment_status=GuestStay.PaymentStatus.PAID)
+        approve_checkin(self.session, self.bed.pk, self.user, payment_status=GuestStay.PaymentStatus.PAID, room_price=1000)
         self.stay.refresh_from_db()
 
         change_room(self.stay, new_bed.pk, self.user, 'Guest requested lower bed')
@@ -172,6 +190,247 @@ class ApprovalRuleTests(DormerPMSTestCase):
         self.assertEqual(self.stay.bed, new_bed)
         self.assertEqual(self.bed.status, Bed.Status.CLEANING)
         self.assertEqual(new_bed.status, Bed.Status.OCCUPIED)
+
+
+class CheckoutBalanceTests(DormerPMSTestCase):
+    def setUp(self):
+        super().setUp()
+        approve_checkin(self.session, self.bed.pk, self.user, room_price=1000)
+        self.stay.refresh_from_db()
+
+    def test_full_payment_marks_paid_and_ignores_client_supplied_status(self):
+        checkout_stay(self.stay, self.user, {
+            'bed_status': Bed.Status.CLEANING,
+            'room_price': 1000,
+            'amount_paid': 1000,
+            'payment_method': 'cash',
+            'reference': '',
+            'notes': '',
+        })
+        self.stay.refresh_from_db()
+        self.assertEqual(self.stay.payment_status, GuestStay.PaymentStatus.PAID)
+
+    def test_zero_payment_cannot_be_marked_paid(self):
+        checkout_stay(self.stay, self.user, {
+            'bed_status': Bed.Status.CLEANING,
+            'room_price': 1000,
+            'amount_paid': 0,
+            'payment_method': '',
+            'reference': '',
+            'notes': '',
+        })
+        self.stay.refresh_from_db()
+        self.assertEqual(self.stay.payment_status, GuestStay.PaymentStatus.UNPAID)
+
+    def test_partial_payment_marks_partial(self):
+        checkout_stay(self.stay, self.user, {
+            'bed_status': Bed.Status.CLEANING,
+            'room_price': 1000,
+            'amount_paid': 400,
+            'payment_method': 'cash',
+            'reference': '',
+            'notes': '',
+        })
+        self.stay.refresh_from_db()
+        self.assertEqual(self.stay.payment_status, GuestStay.PaymentStatus.PARTIAL)
+
+    def test_checkout_updates_checkout_date_to_actual_day(self):
+        # Stay was booked out for tomorrow; check out today (early checkout).
+        checkout_stay(self.stay, self.user, {
+            'bed_status': Bed.Status.CLEANING,
+            'room_price': 1000,
+            'amount_paid': 1000,
+            'payment_method': 'cash',
+            'reference': '',
+            'notes': '',
+        })
+        self.stay.refresh_from_db()
+        self.assertEqual(self.stay.checkout_date, timezone.localdate())
+
+
+class FolioTests(DormerPMSTestCase):
+    def setUp(self):
+        super().setUp()
+        from inventory.models import GuestPurchase, GuestPurchaseItem, InventoryItem
+
+        approve_checkin(self.session, self.bed.pk, self.user, room_price=1000)
+        self.stay.refresh_from_db()
+
+        self.product = InventoryItem.objects.create(
+            property=self.property,
+            name='Water Bottle',
+            category=InventoryItem.Category.BEVERAGES,
+            current_stock=50,
+            low_stock_threshold=5,
+            selling_price=20,
+        )
+        # A room-bill purchase still owed at checkout.
+        self.pending_purchase = GuestPurchase.objects.create(
+            property=self.property,
+            guest=self.guest,
+            bill_number='TESTBILL-PENDING',
+            subtotal=40,
+            total=40,
+            payment_method=GuestPurchase.PaymentMethod.ROOM_BILL,
+            payment_status=GuestPurchase.PaymentStatus.PENDING,
+        )
+        GuestPurchaseItem.objects.create(
+            purchase=self.pending_purchase, product=self.product, quantity=2, unit_price=20, total_price=40,
+        )
+        # A POS purchase already paid in cash — should not add to what's owed.
+        self.collected_purchase = GuestPurchase.objects.create(
+            property=self.property,
+            guest=self.guest,
+            bill_number='TESTBILL-COLLECTED',
+            subtotal=20,
+            total=20,
+            payment_method=GuestPurchase.PaymentMethod.CASH,
+            payment_status=GuestPurchase.PaymentStatus.COLLECTED,
+        )
+        GuestPurchaseItem.objects.create(
+            purchase=self.collected_purchase, product=self.product, quantity=1, unit_price=20, total_price=20,
+        )
+
+    def test_pending_only_folio_excludes_already_settled_purchases(self):
+        from .billing import build_folio
+        from inventory.models import GuestPurchase
+
+        folio = build_folio(self.stay, purchase_statuses=[GuestPurchase.PaymentStatus.PENDING])
+        self.assertEqual(folio['purchase_total'], 40)
+        self.assertEqual(folio['grand_total'], 1040)  # room 1000 + pending 40
+        self.assertEqual(folio['balance_due'], 1040)
+
+    def test_full_folio_includes_all_purchases_but_nets_out_settled_ones(self):
+        from finance.models import Payment
+        from .billing import build_folio
+
+        # The collected purchase's matching payment.
+        Payment.objects.create(
+            property=self.property, guest=self.guest, amount=20,
+            method=Payment.Method.CASH, status=Payment.Status.COLLECTED,
+        )
+        folio = build_folio(self.stay)
+        self.assertEqual(folio['purchase_total'], 60)  # 40 pending + 20 collected
+        self.assertEqual(folio['grand_total'], 1060)
+        self.assertEqual(folio['amount_paid'], 20)
+        self.assertEqual(folio['balance_due'], 1040)  # only the pending 40 + room remain owed
+
+    def test_folio_groups_purchases_by_category_label(self):
+        from .billing import build_folio
+
+        folio = build_folio(self.stay, purchase_statuses=['pending'])
+        self.assertEqual(len(folio['purchase_lines']), 1)
+        self.assertEqual(folio['purchase_lines'][0]['label'], 'Beverages')
+
+    def test_invoice_pdf_renders_with_real_line_items(self):
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.get(reverse('reception:invoice_pdf', args=[self.stay.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'application/pdf')
+
+
+class GuestRegisterQueryCountTests(DormerPMSTestCase):
+    """Regression guard: guest_register used to run ~7 extra queries per
+    guest row (visit count, last stay, payment/purchase totals) on top of
+    the base page query set — this pins the query count so it can't creep
+    back in as the guest count grows."""
+
+    def setUp(self):
+        super().setUp()
+        for i in range(15):
+            guest = Guest.objects.create(
+                name=f'Bulk Guest {i}',
+                mobile_number=f'700000{i:04d}',
+                address='Test',
+                nationality='Indian',
+                gender=Guest.Gender.MALE,
+                id_type='Passport',
+                id_number=f'BULK{i}',
+            )
+            GuestStay.objects.create(
+                guest=guest,
+                property=self.property,
+                check_in_date=timezone.localdate() - timedelta(days=2),
+                checkout_date=timezone.localdate() - timedelta(days=1),
+                guest_count=1,
+                purpose_of_visit='Tourism',
+                status=GuestStay.Status.CHECKED_OUT,
+            )
+        self.client.login(username='reception', password='pass12345')
+
+    def test_guest_register_query_count_does_not_scale_with_guest_count(self):
+        # A fixed, small number of queries regardless of how many guests are
+        # on the page — the old per-guest loop scaled at ~7 extra queries
+        # per row (400+ queries for 100 guests). 30 = 27 plus three bulk
+        # fetches added once for the whole page (not per guest) to compute
+        # the loyalty badge: active LoyaltyDiscountTier rows,
+        # LoyaltyBookingSourceRule rows, and completed-stay counts.
+        with self.assertNumQueries(30):
+            self.client.get(reverse('reception:guest_register'))
+
+
+class ExtendStayTests(DormerPMSTestCase):
+    def test_extend_stay_pushes_out_checkout_date(self):
+        approve_checkin(self.session, self.bed.pk, self.user, room_price=1000)
+        self.stay.refresh_from_db()
+        new_date = self.stay.checkout_date + timedelta(days=3)
+
+        extend_stay(self.stay, new_date, self.user)
+
+        self.stay.refresh_from_db()
+        self.assertEqual(self.stay.checkout_date, new_date)
+        self.assertTrue(AuditLog.objects.filter(action='stay.extended').exists())
+
+    def test_cannot_extend_to_an_earlier_date(self):
+        approve_checkin(self.session, self.bed.pk, self.user, room_price=1000)
+        self.stay.refresh_from_db()
+        with self.assertRaises(ValidationError):
+            extend_stay(self.stay, self.stay.checkout_date - timedelta(days=1), self.user)
+
+
+class RejectCheckinTests(DormerPMSTestCase):
+    def test_reject_marks_session_and_stay_and_frees_reserved_bed(self):
+        self.bed.status = Bed.Status.RESERVED
+        self.bed.reserved_by_session = self.session
+        self.bed.save()
+
+        reject_checkin(self.session, self.user, 'Fake ID', request=None)
+
+        self.session.refresh_from_db()
+        self.stay.refresh_from_db()
+        self.bed.refresh_from_db()
+        self.assertEqual(self.session.status, GuestCheckinSession.Status.REJECTED)
+        self.assertEqual(self.stay.status, GuestStay.Status.REJECTED)
+        self.assertEqual(self.bed.status, Bed.Status.AVAILABLE)
+        self.assertIsNone(self.bed.reserved_by_session)
+        self.assertTrue(AuditLog.objects.filter(action='checkin.rejected').exists())
+
+    def test_reject_releases_occupied_bed_if_already_assigned(self):
+        approve_checkin(self.session, self.bed.pk, self.user, payment_status=GuestStay.PaymentStatus.PAID, room_price=1000)
+        self.session.refresh_from_db()
+        # An already-approved session is no longer in a rejectable state,
+        # but if a stay somehow still holds an occupied bed while its
+        # session is manually reset, reject must still release it.
+        self.session.status = GuestCheckinSession.Status.PENDING_RECEPTION
+        self.session.save(update_fields=['status'])
+
+        reject_checkin(self.session, self.user, 'Reversed decision', request=None)
+
+        self.bed.refresh_from_db()
+        self.stay.refresh_from_db()
+        self.assertEqual(self.bed.status, Bed.Status.AVAILABLE)
+        self.assertIsNone(self.stay.bed)
+
+    def test_already_rejected_session_cannot_be_rejected_again(self):
+        reject_checkin(self.session, self.user, 'Fake ID', request=None)
+        with self.assertRaises(ValidationError):
+            reject_checkin(self.session, self.user, 'Again', request=None)
+
+    def test_approved_session_cannot_be_rejected(self):
+        approve_checkin(self.session, self.bed.pk, self.user, payment_status=GuestStay.PaymentStatus.PAID, room_price=1000)
+        self.session.refresh_from_db()
+        with self.assertRaises(ValidationError):
+            reject_checkin(self.session, self.user, 'Too late', request=None)
 
 
 class SecureFileTests(DormerPMSTestCase):
@@ -209,3 +468,982 @@ class ReceptionViewTests(DormerPMSTestCase):
         self.client.login(username='reception', password='pass12345')
         response = self.client.get(reverse('reception:checkin_detail', args=[self.session.pk]))
         self.assertContains(response, 'Possible returning guest')
+
+
+def _png_data_uri():
+    buffer = BytesIO()
+    Image.new('RGB', (4, 4), 'white').save(buffer, format='PNG')
+    encoded = base64.b64encode(buffer.getvalue()).decode('ascii')
+    return f'data:image/png;base64,{encoded}'
+
+
+class CaptureLivePhotoTests(DormerPMSTestCase):
+    def setUp(self):
+        super().setUp()
+        self.client.login(username='reception', password='pass12345')
+        self.url = reverse('reception:capture_live_photo', args=[self.session.pk])
+
+    def test_valid_image_is_accepted(self):
+        response = self.client.post(self.url, {'image_data': _png_data_uri()})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['ok'])
+
+    def test_oversized_payload_is_rejected(self):
+        # Django's own upload-size guard (DATA_UPLOAD_MAX_MEMORY_SIZE) trips
+        # before the view's own size check for a payload this large — both
+        # layers reject it, which is the point.
+        huge_encoded = base64.b64encode(b'0' * (9 * 1024 * 1024)).decode('ascii')
+        response = self.client.post(self.url, {'image_data': f'data:image/png;base64,{huge_encoded}'})
+        self.assertEqual(response.status_code, 400)
+
+    def test_non_image_payload_is_rejected(self):
+        encoded = base64.b64encode(b'not an image').decode('ascii')
+        response = self.client.post(self.url, {'image_data': f'data:image/png;base64,{encoded}'})
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(response.json()['ok'])
+
+    def test_get_is_not_allowed(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 405)
+
+
+class OTPServiceTests(DormerPMSTestCase):
+    """Tests for the OTP service layer (otp_service.py)."""
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+        self.session.otp_code = hash_otp('482731')
+        self.session.otp_created_at = timezone.now()
+        self.session.otp_verified = False
+        self.session.otp_attempts = 0
+        self.session.status = GuestCheckinSession.Status.STARTED
+        self.session.save()
+
+    def test_generate_otp_returns_6_digits(self):
+        otp = generate_otp()
+        self.assertEqual(len(otp), 6)
+        self.assertTrue(otp.isdigit())
+
+    def test_generate_otp_is_random(self):
+        codes = {generate_otp() for _ in range(20)}
+        self.assertGreater(len(codes), 1)
+
+    @override_settings(DEBUG=True, OTP_DEV_SHORTCUT='123456')
+    def test_dev_shortcut_always_passes(self):
+        success, error = verify_otp(self.session, '123456')
+        self.assertTrue(success)
+        self.assertIsNone(error)
+        self.session.refresh_from_db()
+        self.assertTrue(self.session.otp_verified)
+
+    def test_correct_otp_passes(self):
+        success, error = verify_otp(self.session, '482731')
+        self.assertTrue(success)
+        self.assertIsNone(error)
+        self.session.refresh_from_db()
+        self.assertTrue(self.session.otp_verified)
+        self.assertEqual(self.session.status, GuestCheckinSession.Status.OTP_VERIFIED)
+
+    def test_correct_otp_is_single_use(self):
+        success, _ = verify_otp(self.session, '482731')
+        self.assertTrue(success)
+        self.session.refresh_from_db()
+        # The stored hash is cleared, so replaying the same code fails.
+        success, error = verify_otp(self.session, '482731')
+        self.assertFalse(success)
+        self.assertEqual(error, 'Invalid OTP.')
+
+    def test_wrong_otp_returns_invalid_error(self):
+        success, error = verify_otp(self.session, '000000')
+        self.assertFalse(success)
+        self.assertEqual(error, 'Invalid OTP.')
+
+    def test_wrong_otp_locks_out_after_max_attempts(self):
+        for _ in range(5):
+            success, error = verify_otp(self.session, '000000')
+            self.assertFalse(success)
+            self.session.refresh_from_db()
+        success, error = verify_otp(self.session, '482731')
+        self.assertFalse(success)
+        self.assertIn('Too many', error)
+
+    def test_expired_otp_returns_expiry_error(self):
+        self.session.otp_created_at = timezone.now() - timedelta(minutes=6)
+        self.session.save()
+        success, error = verify_otp(self.session, '482731')
+        self.assertFalse(success)
+        self.assertIn('expired', error.lower())
+
+    def test_rate_limit_blocks_after_max_requests(self):
+        mobile = '+919876500001'
+        for _ in range(5):
+            allowed, _ = check_rate_limit(mobile)
+            self.assertTrue(allowed)
+        allowed, error = check_rate_limit(mobile)
+        self.assertFalse(allowed)
+        self.assertIn('Too many', error)
+
+    @override_settings(DEBUG=True)
+    def test_resend_otp_endpoint_returns_new_otp(self):
+        s = self.client.session
+        s['guest_checkin_session_pk'] = self.session.pk
+        s.save()
+        response = self.client.post(reverse('guests:otp_resend'))
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertTrue(data['ok'])
+        self.session.refresh_from_db()
+        self.assertNotEqual(self.session.otp_code, '482731')  # new OTP generated
+        self.assertIsNotNone(self.session.otp_created_at)
+
+    def test_resend_otp_without_session_returns_error(self):
+        response = self.client.post(reverse('guests:otp_resend'))
+        self.assertEqual(response.status_code, 400)
+
+
+def _valid_image_bytes():
+    buffer = BytesIO()
+    Image.new('RGB', (4, 4), 'white').save(buffer, format='JPEG')
+    return buffer.getvalue()
+
+
+class ForeignGuestCFormFlowTests(DormerPMSTestCase):
+    """International-guest wizard, review gate, and approve_checkin C Form gate."""
+
+    def setUp(self):
+        super().setUp()
+        self.foreign_session = GuestCheckinSession.objects.create(
+            mobile_number='+19995550001',
+            otp_verified=True,
+            property=self.property,
+            expires_at=GuestCheckinSession.new_expiry(),
+            status=GuestCheckinSession.Status.OTP_VERIFIED,
+        )
+        s = self.client.session
+        s['guest_checkin_session_pk'] = self.foreign_session.pk
+        s.save()
+        self.checkout = timezone.localdate() + timedelta(days=3)
+
+    def _submit_details(self, nationality='United States'):
+        return self.client.post(reverse('guests:details'), {
+            'name': 'John Traveler',
+            'mobile_number': '+19995550001',
+            'address': '123 Main St, Springfield, USA',
+            'nationality': nationality,
+            'gender': Guest.Gender.MALE,
+            'id_type': 'Passport',
+            'id_number': 'X1234567',
+            'check_in_date': timezone.localdate().isoformat(),
+            'checkout_date': self.checkout.isoformat(),
+            'guest_count': 1,
+            'purpose_of_visit': 'Tourism',
+            'room_preference': '',
+        })
+
+    def _complete_travel_detail(self, guest, stay, **overrides):
+        defaults = dict(
+            guest=guest,
+            session=self.foreign_session,
+            stay=stay,
+            property=self.property,
+            passport_number='X1234567',
+            passport_place_of_issue='New York',
+            passport_issue_date=timezone.localdate() - timedelta(days=300),
+            passport_expiry_date=stay.checkout_date + timedelta(days=400),
+            visa_number='V9988776',
+            visa_issue_date=timezone.localdate() - timedelta(days=10),
+            visa_expiry_date=stay.checkout_date + timedelta(days=10),
+            visa_type='Tourist',
+            visa_place_of_issue='New Delhi',
+            arrived_from='Dubai',
+            date_of_arrival_in_india=timezone.localdate(),
+            purpose_of_visit_c_form='leisure_holiday',
+        )
+        defaults.update(overrides)
+        return GuestTravelDetail.objects.create(**defaults)
+
+    def _add_document(self, guest, document_type):
+        return GuestDocument.objects.create(
+            guest=guest,
+            session=self.foreign_session,
+            property=self.property,
+            document_type=document_type,
+            file=SimpleUploadedFile('doc.jpg', _valid_image_bytes(), content_type='image/jpeg'),
+            original_filename='doc.jpg',
+            content_type='image/jpeg',
+            file_size=10,
+        )
+
+    def test_foreign_guest_happy_path_end_to_end(self):
+        response = self._submit_details()
+        self.assertRedirects(response, reverse('guests:travel_passport'))
+
+        self.foreign_session.refresh_from_db()
+        guest = self.foreign_session.guest
+        self.assertTrue(guest.is_foreign_national)
+        self.assertTrue(guest.requires_c_form)
+        stay = guest.stays.get()
+
+        response = self.client.post(reverse('guests:travel_passport'), {
+            'date_of_birth': '1990-05-01',
+            'passport_number': 'x1234567',
+            'passport_place_of_issue': 'New York',
+            'passport_issue_date': (timezone.localdate() - timedelta(days=365)).isoformat(),
+            'passport_expiry_date': (stay.checkout_date + timedelta(days=400)).isoformat(),
+        })
+        self.assertRedirects(response, reverse('guests:travel_visa'))
+        guest.refresh_from_db()
+        self.assertEqual(guest.date_of_birth.isoformat(), '1990-05-01')
+
+        response = self.client.post(reverse('guests:travel_visa'), {
+            'visa_number': 'V9988776',
+            'visa_issue_date': (timezone.localdate() - timedelta(days=10)).isoformat(),
+            'visa_expiry_date': (stay.checkout_date + timedelta(days=10)).isoformat(),
+            'visa_type': 'Tourist',
+            'visa_place_of_issue': 'New Delhi',
+        })
+        self.assertRedirects(response, reverse('guests:travel_address'))
+
+        response = self.client.post(reverse('guests:travel_address'), {
+            'arrived_from': 'Dubai',
+            'date_of_arrival_in_india': timezone.localdate().isoformat(),
+            'purpose_of_visit_c_form': 'leisure_holiday',
+            'next_destination': '',
+            'india_reference_address': '',
+        })
+        self.assertRedirects(response, reverse('guests:id_upload'))
+
+        response = self.client.post(reverse('guests:id_upload'), {
+            'passport_file': SimpleUploadedFile('passport.jpg', _valid_image_bytes(), content_type='image/jpeg'),
+            'visa_file': SimpleUploadedFile('visa.jpg', _valid_image_bytes(), content_type='image/jpeg'),
+        })
+        self.assertRedirects(response, reverse('guests:review'))
+
+        self.foreign_session.refresh_from_db()
+        self.assertEqual(self.foreign_session.status, GuestCheckinSession.Status.DETAILS_SUBMITTED)
+
+        response = self.client.get(reverse('guests:review'))
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context['is_complete'])
+
+        response = self.client.post(reverse('guests:review'))
+        self.assertRedirects(response, reverse('guests:status'))
+        self.foreign_session.refresh_from_db()
+        self.assertEqual(self.foreign_session.status, GuestCheckinSession.Status.PENDING_RECEPTION)
+
+    def test_nepal_guest_skips_wizard(self):
+        response = self._submit_details(nationality='Nepal')
+        self.assertRedirects(response, reverse('guests:id_upload'))
+        self.foreign_session.refresh_from_db()
+        guest = self.foreign_session.guest
+        self.assertTrue(guest.is_foreign_national)
+        self.assertFalse(guest.requires_c_form)
+
+    def test_review_submit_rejects_incomplete_data(self):
+        self._submit_details()
+        self.foreign_session.refresh_from_db()
+        guest = self.foreign_session.guest
+        stay = guest.stays.get()
+        self._complete_travel_detail(guest, stay, visa_number='', visa_issue_date=None, visa_expiry_date=None, visa_type='')
+
+        response = self.client.post(reverse('guests:review'))
+        self.assertEqual(response.status_code, 200)
+        self.foreign_session.refresh_from_db()
+        self.assertNotEqual(self.foreign_session.status, GuestCheckinSession.Status.PENDING_RECEPTION)
+        self.assertIn('Visa number', response.context['missing_fields'])
+
+    def test_approve_checkin_blocks_incomplete_foreign_guest(self):
+        self._submit_details()
+        self.foreign_session.refresh_from_db()
+        guest = self.foreign_session.guest
+        stay = guest.stays.get()
+        self._add_document(guest, GuestDocument.DocumentType.PASSPORT_BIO)
+        self._add_document(guest, GuestDocument.DocumentType.VISA_PAGE)
+        GuestLivePhoto.objects.create(
+            guest=guest, session=self.foreign_session, stay=stay, property=self.property,
+            file=SimpleUploadedFile('live.jpg', _valid_image_bytes(), content_type='image/jpeg'),
+            original_filename='live.jpg', file_size=10,
+        )
+        # No GuestTravelDetail at all — incomplete.
+        self.foreign_session.status = GuestCheckinSession.Status.PENDING_RECEPTION
+        self.foreign_session.save(update_fields=['status'])
+        with self.assertRaises(ValidationError):
+            approve_checkin(self.foreign_session, self.bed.pk, self.user)
+        stay.refresh_from_db()
+        self.assertEqual(stay.status, GuestStay.Status.PENDING)
+
+    def test_approve_checkin_succeeds_for_complete_foreign_guest(self):
+        self._submit_details()
+        self.foreign_session.refresh_from_db()
+        guest = self.foreign_session.guest
+        guest.date_of_birth = timezone.localdate() - timedelta(days=365 * 30)
+        guest.save(update_fields=['date_of_birth'])
+        stay = guest.stays.get()
+        self._complete_travel_detail(guest, stay)
+        self._add_document(guest, GuestDocument.DocumentType.PASSPORT_BIO)
+        self._add_document(guest, GuestDocument.DocumentType.VISA_PAGE)
+        GuestLivePhoto.objects.create(
+            guest=guest, session=self.foreign_session, stay=stay, property=self.property,
+            file=SimpleUploadedFile('live.jpg', _valid_image_bytes(), content_type='image/jpeg'),
+            original_filename='live.jpg', file_size=10,
+        )
+        self.foreign_session.status = GuestCheckinSession.Status.PENDING_RECEPTION
+        self.foreign_session.save(update_fields=['status'])
+        result = approve_checkin(self.foreign_session, self.bed.pk, self.user, room_price=1000)
+        self.assertEqual(result.status, GuestStay.Status.APPROVED)
+
+    def test_domestic_flow_redirect_chain_unchanged(self):
+        session = GuestCheckinSession.objects.create(
+            mobile_number='+919000000002',
+            otp_verified=True,
+            property=self.property,
+            expires_at=GuestCheckinSession.new_expiry(),
+            status=GuestCheckinSession.Status.OTP_VERIFIED,
+        )
+        s = self.client.session
+        s['guest_checkin_session_pk'] = session.pk
+        s.save()
+        tomorrow = timezone.localdate() + timedelta(days=1)
+        response = self.client.post(reverse('guests:details'), {
+            'name': 'Local Guest',
+            'mobile_number': '+919000000002',
+            'address': 'Local address',
+            'nationality': 'India',
+            'gender': Guest.Gender.MALE,
+            'id_type': 'Aadhaar Card',
+            'id_number': 'A1',
+            'check_in_date': timezone.localdate().isoformat(),
+            'checkout_date': tomorrow.isoformat(),
+            'guest_count': 1,
+            'purpose_of_visit': 'Tourism',
+            'room_preference': '',
+        })
+        self.assertRedirects(response, reverse('guests:id_upload'))
+
+        response = self.client.post(reverse('guests:id_upload'), {
+            'file': SimpleUploadedFile('id.jpg', _valid_image_bytes(), content_type='image/jpeg'),
+        })
+        self.assertRedirects(response, reverse('guests:status'))
+        session.refresh_from_db()
+        self.assertEqual(session.status, GuestCheckinSession.Status.PENDING_RECEPTION)
+
+    def test_c_form_pdf_view(self):
+        self._submit_details()
+        self.foreign_session.refresh_from_db()
+        guest = self.foreign_session.guest
+        stay = guest.stays.get()
+
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.get(reverse('reception:c_form_pdf', args=[stay.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'application/pdf')
+        self.client.logout()
+
+        self.client.login(username='other', password='pass12345')
+        response = self.client.get(reverse('reception:c_form_pdf', args=[stay.pk]))
+        self.assertEqual(response.status_code, 404)
+        self.client.logout()
+
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.get(reverse('reception:c_form_pdf', args=[stay.pk]) + '?download=1')
+        self.assertIn('attachment', response['Content-Disposition'])
+
+
+class PassportScanTests(DormerPMSTestCase):
+    """Optional AI-assisted passport scan entry point — provider calls always mocked."""
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+        self.foreign_session = GuestCheckinSession.objects.create(
+            mobile_number='+19995550002',
+            otp_verified=True,
+            property=self.property,
+            expires_at=GuestCheckinSession.new_expiry(),
+            status=GuestCheckinSession.Status.OTP_VERIFIED,
+        )
+        self.foreign_guest = Guest.objects.create(
+            name='Jane Traveler',
+            mobile_number='+19995550002',
+            address='Abroad',
+            nationality='United States',
+            gender=Guest.Gender.FEMALE,
+            id_type='Passport',
+            id_number='Y7654321',
+            is_foreign_national=True,
+        )
+        self.foreign_session.guest = self.foreign_guest
+        self.foreign_session.save(update_fields=['guest'])
+        s = self.client.session
+        s['guest_checkin_session_pk'] = self.foreign_session.pk
+        s.save()
+        self.url = reverse('guests:travel_passport_scan')
+
+    def _image(self):
+        return SimpleUploadedFile('passport.jpg', _valid_image_bytes(), content_type='image/jpeg')
+
+    def _full_result(self, **overrides):
+        fields = {
+            'full_name': FieldExtraction(value='Jane Traveler', confidence='high'),
+            'date_of_birth': FieldExtraction(value='1992-02-02', confidence='high'),
+            'nationality': FieldExtraction(value='United States', confidence='high'),
+            'passport_number': FieldExtraction(value='Y7654321', confidence='high'),
+            'passport_place_of_issue': FieldExtraction(value='Boston', confidence='high'),
+            'passport_issue_date': FieldExtraction(value='2018-01-01', confidence='high'),
+            'passport_expiry_date': FieldExtraction(value='2028-01-01', confidence='high'),
+        }
+        fields.update(overrides)
+        return PassportScanResult(success=True, fields=fields, mrz_validated=False)
+
+    @patch('guests.views.extract_passport_data')
+    def test_successful_extraction_prefills_and_creates_document(self, mock_extract):
+        mock_extract.return_value = self._full_result()
+        response = self.client.post(self.url, {'image': self._image()})
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertTrue(data['success'])
+        self.assertEqual(data['fields']['passport_number']['value'], 'Y7654321')
+        self.assertIsNotNone(data['document_id'])
+        document = GuestDocument.objects.get(pk=data['document_id'])
+        self.assertEqual(document.document_type, GuestDocument.DocumentType.PASSPORT_BIO)
+
+    @patch('guests.views.extract_passport_data')
+    def test_incomplete_extraction_flags_missing_fields(self, mock_extract):
+        result = self._full_result(passport_expiry_date=FieldExtraction(value='', confidence='low'))
+        mock_extract.return_value = result
+        response = self.client.post(self.url, {'image': self._image()})
+        data = response.json()
+        self.assertTrue(data['success'])
+        self.assertEqual(data['fields']['passport_expiry_date']['value'], '')
+        self.assertEqual(data['fields']['passport_expiry_date']['confidence'], 'low')
+        self.assertEqual(data['fields']['passport_number']['value'], 'Y7654321')
+
+    @patch('guests.views.extract_passport_data')
+    def test_invalid_ai_response_falls_back_gracefully(self, mock_extract):
+        mock_extract.return_value = PassportScanResult(success=False, error='Could not read the passport photo.')
+        response = self.client.post(self.url, {'image': self._image()})
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertFalse(data['success'])
+        self.assertFalse(GuestDocument.objects.filter(guest=self.foreign_guest).exists())
+
+    @patch('guests.views.extract_passport_data')
+    def test_ai_timeout_or_error_falls_back(self, mock_extract):
+        mock_extract.return_value = PassportScanResult(success=False, error='Could not read the passport photo. Please try again or enter details manually.')
+        response = self.client.post(self.url, {'image': self._image()})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()['success'])
+
+    def test_manual_fallback_works_without_scan(self):
+        stay = GuestStay.objects.create(
+            guest=self.foreign_guest, property=self.property, session=self.foreign_session,
+            check_in_date=timezone.localdate(), checkout_date=timezone.localdate() + timedelta(days=2),
+            guest_count=1, purpose_of_visit='Tourism',
+        )
+        response = self.client.post(reverse('guests:travel_passport'), {
+            'date_of_birth': '1992-02-02',
+            'passport_number': 'Y7654321',
+            'passport_place_of_issue': 'Boston',
+            'passport_issue_date': (timezone.localdate() - timedelta(days=200)).isoformat(),
+            'passport_expiry_date': (stay.checkout_date + timedelta(days=300)).isoformat(),
+        })
+        self.assertRedirects(response, reverse('guests:travel_visa'))
+        self.assertTrue(GuestTravelDetail.objects.filter(stay=stay, passport_number='Y7654321').exists())
+
+    @patch('guests.views.extract_passport_data')
+    def test_field_editing_after_extraction_is_respected(self, mock_extract):
+        stay = GuestStay.objects.create(
+            guest=self.foreign_guest, property=self.property, session=self.foreign_session,
+            check_in_date=timezone.localdate(), checkout_date=timezone.localdate() + timedelta(days=2),
+            guest_count=1, purpose_of_visit='Tourism',
+        )
+        mock_extract.return_value = self._full_result()
+        self.client.post(self.url, {'image': self._image()})  # scan returns Y7654321
+
+        response = self.client.post(reverse('guests:travel_passport'), {
+            'date_of_birth': '1992-02-02',
+            'passport_number': 'Z1112223',  # guest edits it before confirming
+            'passport_place_of_issue': 'Boston',
+            'passport_issue_date': (timezone.localdate() - timedelta(days=200)).isoformat(),
+            'passport_expiry_date': (stay.checkout_date + timedelta(days=300)).isoformat(),
+        })
+        travel_detail = GuestTravelDetail.objects.get(stay=stay)
+        self.assertEqual(travel_detail.passport_number, 'Z1112223')
+
+    @patch('guests.views.extract_passport_data')
+    def test_passport_scan_tenant_isolation(self, mock_extract):
+        mock_extract.return_value = self._full_result()
+        session = self.client.session
+        del session['guest_checkin_session_pk']
+        session.save()
+        response = self.client.post(self.url, {'image': self._image()})
+        self.assertEqual(response.status_code, 400)
+        mock_extract.assert_not_called()
+
+    @patch('guests.views.extract_passport_data')
+    def test_passport_scan_rate_limit(self, mock_extract):
+        mock_extract.return_value = self._full_result()
+        for _ in range(5):
+            response = self.client.post(self.url, {'image': self._image()})
+            self.assertEqual(response.status_code, 200)
+        response = self.client.post(self.url, {'image': self._image()})
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(mock_extract.call_count, 5)
+
+    @patch('guests.views.extract_passport_data')
+    def test_sensitive_data_not_logged(self, mock_extract):
+        mock_extract.return_value = self._full_result()
+        self.client.post(self.url, {'image': self._image()})
+        log = AuditLog.objects.filter(action='guest.passport_scan_attempted').latest('created_at')
+        serialized = str(log.metadata)
+        self.assertNotIn('Y7654321', serialized)
+        self.assertNotIn('1992-02-02', serialized)
+        self.assertIn('passport_number', serialized)
+
+
+class GuestProfileFormIIIBadgeTests(DormerPMSTestCase):
+    """Foreign Guest badge + International Guest/Form III section on the guest profile."""
+
+    def _make_foreign_guest(self, property_obj, nationality='United States', mobile='+19995551234'):
+        return Guest.objects.create(
+            name='Alex Foreign',
+            mobile_number=mobile,
+            address='Abroad',
+            nationality=nationality,
+            gender=Guest.Gender.MALE,
+            id_type='Passport',
+            id_number='F1234567',
+            is_foreign_national=True,
+            date_of_birth=timezone.localdate() - timedelta(days=365 * 28),
+        )
+
+    def _make_stay(self, guest, property_obj, bed=None):
+        session = GuestCheckinSession.objects.create(
+            mobile_number=guest.mobile_number,
+            otp_verified=True,
+            guest=guest,
+            property=property_obj,
+            expires_at=GuestCheckinSession.new_expiry(),
+            status=GuestCheckinSession.Status.PENDING_RECEPTION,
+        )
+        return GuestStay.objects.create(
+            guest=guest, property=property_obj, session=session, bed=bed,
+            check_in_date=timezone.localdate(), checkout_date=timezone.localdate() + timedelta(days=2),
+            guest_count=1, purpose_of_visit='Tourism',
+        ), session
+
+    def _complete_travel_detail(self, guest, stay, session, **overrides):
+        defaults = dict(
+            guest=guest, session=session, stay=stay, property=stay.property,
+            passport_number='F1234567', passport_place_of_issue='Boston',
+            passport_issue_date=timezone.localdate() - timedelta(days=300),
+            passport_expiry_date=stay.checkout_date + timedelta(days=400),
+            visa_number='V1112223', visa_issue_date=timezone.localdate() - timedelta(days=10),
+            visa_expiry_date=stay.checkout_date + timedelta(days=10),
+            visa_type='Tourist', visa_place_of_issue='New Delhi',
+            arrived_from='Dubai', date_of_arrival_in_india=timezone.localdate(),
+            purpose_of_visit_c_form='leisure_holiday',
+        )
+        defaults.update(overrides)
+        return GuestTravelDetail.objects.create(**defaults)
+
+    def _add_documents(self, guest, session):
+        for doc_type in (GuestDocument.DocumentType.PASSPORT_BIO, GuestDocument.DocumentType.VISA_PAGE):
+            GuestDocument.objects.create(
+                guest=guest, session=session, property=session.property, document_type=doc_type,
+                file=SimpleUploadedFile('doc.jpg', _valid_image_bytes(), content_type='image/jpeg'),
+                original_filename='doc.jpg', content_type='image/jpeg', file_size=10,
+            )
+
+    def test_foreign_guest_shows_badge_and_complete_status(self):
+        guest = self._make_foreign_guest(self.property)
+        stay, session = self._make_stay(guest, self.property, bed=self.bed)
+        self._complete_travel_detail(guest, stay, session)
+        self._add_documents(guest, session)
+
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.get(reverse('reception:guest_profile', args=[guest.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Foreign Guest')
+        self.assertContains(response, 'International Guest / Form III')
+        self.assertContains(response, 'Complete')
+        self.assertContains(response, 'View Form III')
+        self.assertContains(response, 'Download Form III')
+
+    def test_domestic_guest_shows_no_badge_or_section(self):
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.get(reverse('reception:guest_profile', args=[self.guest.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Foreign Guest')
+        self.assertNotContains(response, 'International Guest / Form III')
+
+    def test_incomplete_foreign_guest_shows_missing_fields_not_view_download(self):
+        guest = self._make_foreign_guest(self.property, mobile='+19995551235')
+        stay, session = self._make_stay(guest, self.property, bed=self.bed)
+        self._complete_travel_detail(guest, stay, session, visa_number='', visa_issue_date=None, visa_expiry_date=None, visa_type='')
+
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.get(reverse('reception:guest_profile', args=[guest.pk]))
+        self.assertContains(response, 'Incomplete')
+        self.assertContains(response, 'Visa number')
+        self.assertNotContains(response, 'View Form III')
+        self.assertNotContains(response, 'Download Form III')
+
+    def test_exempt_nationality_shows_not_required_and_no_badge(self):
+        guest = self._make_foreign_guest(self.property, nationality='Nepal', mobile='+19995551236')
+        self._make_stay(guest, self.property, bed=self.bed)
+        self.assertFalse(guest.requires_c_form)
+
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.get(reverse('reception:guest_profile', args=[guest.pk]))
+        self.assertNotContains(response, 'Foreign Guest')
+        self.assertContains(response, 'International Guest / Form III')
+        self.assertContains(response, 'Not required')
+
+    def test_cross_property_guest_profile_returns_404(self):
+        guest = self._make_foreign_guest(self.other_property, mobile='+19995551237')
+        other_bed_room = self.mixed_room  # irrelevant; stay ties guest to other_property via property field
+        GuestStay.objects.create(
+            guest=guest, property=self.other_property,
+            check_in_date=timezone.localdate(), checkout_date=timezone.localdate() + timedelta(days=1),
+            guest_count=1, purpose_of_visit='Tourism',
+        )
+        self.client.login(username='reception', password='pass12345')  # scoped to self.property
+        response = self.client.get(reverse('reception:guest_profile', args=[guest.pk]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_cross_property_c_form_pdf_returns_404(self):
+        guest = self._make_foreign_guest(self.other_property, mobile='+19995551238')
+        stay, session = self._make_stay(guest, self.other_property)
+        self._complete_travel_detail(guest, stay, session)
+
+        self.client.login(username='reception', password='pass12345')  # scoped to self.property
+        response = self.client.get(reverse('reception:c_form_pdf', args=[stay.pk]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_unauthenticated_access_denied(self):
+        guest = self._make_foreign_guest(self.property, mobile='+19995551239')
+        response = self.client.get(reverse('reception:guest_profile', args=[guest.pk]))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login', response.url)
+
+    def test_view_and_download_form_iii_from_profile(self):
+        guest = self._make_foreign_guest(self.property, mobile='+19995551240')
+        stay, session = self._make_stay(guest, self.property, bed=self.bed)
+        self._complete_travel_detail(guest, stay, session)
+
+        self.client.login(username='reception', password='pass12345')
+        view_response = self.client.get(reverse('reception:c_form_pdf', args=[stay.pk]))
+        self.assertEqual(view_response.status_code, 200)
+        self.assertEqual(view_response['Content-Type'], 'application/pdf')
+
+        download_response = self.client.get(reverse('reception:c_form_pdf', args=[stay.pk]) + '?download=1')
+        self.assertIn('attachment', download_response['Content-Disposition'])
+
+
+
+class DeskCheckinTests(DormerPMSTestCase):
+    """Reception desk check-in fallback for guests who can't complete the
+    QR self check-in. Deliberately exercises this through the *existing*
+    reception:checkin_detail / upload_document / capture_live_photo /
+    approve endpoints wherever the QR flow already reaches them, rather
+    than re-testing document/photo/approval logic that's already covered
+    elsewhere in this file — the point of this feature is that it's the
+    same pipeline, not a parallel one.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.client.login(username='reception', password='pass12345')
+
+    def _details_payload(self, **overrides):
+        payload = {
+            'name': 'Walkin Guest',
+            'mobile_number': '9812345670',
+            'address': '221B Baker Street',
+            'nationality': 'India',
+            'gender': Guest.Gender.MALE,
+            'id_type': 'Aadhaar Card',
+            'id_number': 'AADHAAR001',
+            'check_in_date': timezone.localdate().isoformat(),
+            'checkout_date': (timezone.localdate() + timedelta(days=2)).isoformat(),
+            'guest_count': 1,
+            'purpose_of_visit': 'Tourism',
+            'room_preference': '',
+        }
+        payload.update(overrides)
+        return payload
+
+    # ---- Permissions -------------------------------------------------
+
+    def test_unauthorized_role_cannot_search(self):
+        other = get_user_model().objects.create_user(username='acct-desk', password='pass12345')
+        other.staff_profile.property = self.property
+        other.staff_profile.role = StaffProfile.Role.ACCOUNTANT
+        other.staff_profile.save()
+        self.client.logout()
+        self.client.login(username='acct-desk', password='pass12345')
+        self.assertEqual(self.client.get(reverse('reception:start_desk_checkin')).status_code, 403)
+
+    def test_unauthorized_role_cannot_submit_details(self):
+        other = get_user_model().objects.create_user(username='acct-desk2', password='pass12345')
+        other.staff_profile.property = self.property
+        other.staff_profile.role = StaffProfile.Role.ACCOUNTANT
+        other.staff_profile.save()
+        self.client.logout()
+        self.client.login(username='acct-desk2', password='pass12345')
+        response = self.client.post(reverse('reception:desk_checkin_details'), self._details_payload())
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(GuestCheckinSession.objects.filter(mobile_number='9812345670').exists())
+
+    def test_unauthenticated_redirected_to_login(self):
+        self.client.logout()
+        response = self.client.get(reverse('reception:start_desk_checkin'))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login', response.url)
+
+    # ---- Search --------------------------------------------------------
+
+    def test_search_finds_existing_guest_by_mobile(self):
+        response = self.client.get(reverse('reception:start_desk_checkin'), {'q': self.guest.mobile_number})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.guest.name)
+
+    def test_search_finds_existing_guest_by_name(self):
+        response = self.client.get(reverse('reception:start_desk_checkin'), {'q': 'Asha'})
+        self.assertContains(response, self.guest.mobile_number)
+
+    def test_search_finds_existing_guest_by_id_number(self):
+        response = self.client.get(reverse('reception:start_desk_checkin'), {'q': 'P123'})
+        self.assertContains(response, self.guest.name)
+
+    def test_search_is_scoped_to_property(self):
+        other_guest = Guest.objects.create(
+            name='Other Property Guest', mobile_number='9111111111', address='x',
+            nationality='India', id_type='Passport', id_number='OTHERP1',
+        )
+        GuestStay.objects.create(
+            guest=other_guest, property=self.other_property,
+            check_in_date=timezone.localdate(), checkout_date=timezone.localdate() + timedelta(days=1),
+            purpose_of_visit='Tourism', status=GuestStay.Status.CHECKED_OUT,
+        )
+        response = self.client.get(reverse('reception:start_desk_checkin'), {'q': 'Other Property Guest'})
+        # The query itself is legitimately echoed back into the search box
+        # and the "no matches" copy — assert on the guest's own data (which
+        # would only appear inside an actual result row) instead of the
+        # search term.
+        self.assertEqual(list(response.context['guests']), [])
+        self.assertNotContains(response, '9111111111')
+
+    def test_empty_search_shows_no_results_but_renders(self):
+        response = self.client.get(reverse('reception:start_desk_checkin'))
+        self.assertEqual(response.status_code, 200)
+
+    # ---- Guest details / session creation ------------------------------
+
+    def test_selecting_existing_guest_prefills_the_form(self):
+        response = self.client.get(reverse('reception:desk_checkin_details'), {'guest_id': self.guest.pk})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['form'].initial['mobile_number'], self.guest.mobile_number)
+        self.assertEqual(response.context['existing_guest'], self.guest)
+
+    def test_new_guest_creates_session_marked_as_reception_desk(self):
+        response = self.client.post(reverse('reception:desk_checkin_details'), self._details_payload())
+        session = GuestCheckinSession.objects.get(mobile_number='9812345670')
+        self.assertRedirects(response, reverse('reception:checkin_detail', args=[session.pk]))
+        self.assertEqual(session.checkin_source, GuestCheckinSession.CheckinSource.RECEPTION_DESK)
+        self.assertEqual(session.created_by, self.user)
+        self.assertTrue(session.otp_verified)
+        # Domestic guests land straight in the pending-reception queue —
+        # unlike the QR flow, there's no separate "upload ID" screen before
+        # this; the ID/photo are added on the very next (existing) page.
+        self.assertEqual(session.status, GuestCheckinSession.Status.PENDING_RECEPTION)
+
+        stay = session.stay
+        self.assertEqual(stay.checkin_source, GuestCheckinSession.CheckinSource.RECEPTION_DESK)
+        self.assertEqual(stay.guest.name, 'Walkin Guest')
+
+    def test_returning_guest_profile_is_updated_not_duplicated(self):
+        original_guest_count = Guest.objects.count()
+        response = self.client.post(reverse('reception:desk_checkin_details'), self._details_payload(
+            name='Asha Kumar Updated',
+            mobile_number=self.guest.mobile_number,
+            id_number=self.guest.id_number,
+        ))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Guest.objects.count(), original_guest_count)
+        self.guest.refresh_from_db()
+        self.assertEqual(self.guest.name, 'Asha Kumar Updated')
+
+    def test_desk_checkin_writes_an_audit_trail_entry(self):
+        self.client.post(reverse('reception:desk_checkin_details'), self._details_payload())
+        entry = AuditLog.objects.get(action='checkin.desk_initiated')
+        self.assertEqual(entry.actor, self.user)
+        self.assertEqual(entry.property, self.property)
+        self.assertTrue(entry.metadata['guest_id'])
+
+    def test_checkout_must_be_after_checkin(self):
+        response = self.client.post(reverse('reception:desk_checkin_details'), self._details_payload(
+            checkout_date=timezone.localdate().isoformat(),
+        ))
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(GuestCheckinSession.objects.filter(mobile_number='9812345670').exists())
+
+    def test_reserved_booking_prefills_dates_and_links_stay(self):
+        booking = Booking.objects.create(
+            property=self.property, guest=self.guest,
+            check_in_date=timezone.localdate(), checkout_date=timezone.localdate() + timedelta(days=3),
+            guest_count=2, status=Booking.Status.RESERVED,
+        )
+        get_response = self.client.get(reverse('reception:desk_checkin_details'), {'booking_id': booking.pk})
+        self.assertEqual(get_response.context['form'].initial['checkout_date'], booking.checkout_date)
+
+        response = self.client.post(reverse('reception:desk_checkin_details'), self._details_payload(
+            mobile_number=self.guest.mobile_number,
+            id_number=self.guest.id_number,
+            check_in_date=booking.check_in_date.isoformat(),
+            checkout_date=booking.checkout_date.isoformat(),
+            booking_id=str(booking.pk),
+        ))
+        session = GuestCheckinSession.objects.filter(guest=self.guest).exclude(pk=self.session.pk).latest('created_at')
+        self.assertEqual(session.booking_id, booking.pk)
+        self.assertEqual(session.stay.booking_id, booking.pk)
+
+    # ---- Full domestic desk check-in, through the *existing* endpoints -
+
+    def test_domestic_desk_checkin_reaches_approved_stay_via_existing_endpoints(self):
+        self.client.post(reverse('reception:desk_checkin_details'), self._details_payload())
+        session = GuestCheckinSession.objects.get(mobile_number='9812345670')
+
+        # ID upload — the same reception:upload_document endpoint the QR
+        # flow's fallback already uses; unchanged by this feature.
+        upload_response = self.client.post(
+            reverse('reception:upload_document', args=[session.pk]),
+            {'file': SimpleUploadedFile('id.jpg', _valid_image_bytes(), content_type='image/jpeg')},
+        )
+        self.assertRedirects(upload_response, reverse('reception:checkin_detail', args=[session.pk]))
+        self.assertTrue(session.documents.exists())
+
+        # Live photo — same reception:capture_live_photo endpoint.
+        b64 = base64.b64encode(_valid_image_bytes()).decode()
+        photo_response = self.client.post(
+            reverse('reception:capture_live_photo', args=[session.pk]),
+            {'image_data': f'data:image/jpeg;base64,{b64}'},
+        )
+        self.assertEqual(photo_response.json()['ok'], True)
+
+        # Approve — same reception:approve endpoint / services.approve_checkin.
+        approve_response = self.client.post(reverse('reception:approve', args=[session.pk]), {
+            'booking_source': GuestCheckinSession.BookingSource.WALK_IN,
+            'booking_source_other': '',
+            'room_price': '500',
+            'bed': self.bed.pk,
+            'payment_status': GuestStay.PaymentStatus.UNPAID,
+            'notes': '',
+        })
+        self.assertRedirects(approve_response, reverse('reception:dashboard'))
+
+        stay = session.stay
+        stay.refresh_from_db()
+        self.bed.refresh_from_db()
+        self.assertEqual(stay.status, GuestStay.Status.APPROVED)
+        self.assertEqual(stay.bed, self.bed)
+        self.assertEqual(stay.receptionist, self.user)
+        self.assertEqual(stay.checkin_source, GuestCheckinSession.CheckinSource.RECEPTION_DESK)
+        self.assertEqual(self.bed.status, Bed.Status.OCCUPIED)
+        self.assertTrue(AuditLog.objects.filter(action='checkin.approved', property=self.property).exists())
+
+    # ---- Foreign guest — same Form C gate as the QR flow ----------------
+
+    def test_foreign_guest_desk_checkin_redirects_to_travel_details(self):
+        response = self.client.post(reverse('reception:desk_checkin_details'), self._details_payload(
+            mobile_number='9812345671', id_number='PASSPORT-DESK-1',
+            nationality='United States', id_type='Passport',
+        ))
+        session = GuestCheckinSession.objects.get(mobile_number='9812345671')
+        self.assertRedirects(response, reverse('reception:desk_checkin_travel', args=[session.pk]))
+        self.assertTrue(session.guest.is_foreign_national)
+        self.assertTrue(session.guest.requires_c_form)
+
+    def test_domestic_session_cannot_reach_travel_details_view(self):
+        response = self.client.get(reverse('reception:desk_checkin_travel', args=[self.session.pk]))
+        self.assertRedirects(response, reverse('reception:checkin_detail', args=[self.session.pk]))
+
+    def test_foreign_guest_full_desk_checkin_matches_c_form_gate(self):
+        self.client.post(reverse('reception:desk_checkin_details'), self._details_payload(
+            mobile_number='9812345672', id_number='PASSPORT-DESK-2',
+            nationality='United States', id_type='Passport',
+        ))
+        session = GuestCheckinSession.objects.get(mobile_number='9812345672')
+        stay = session.stay
+
+        # Not complete yet — approve_checkin (reused, unmodified) must
+        # still refuse this exactly as it does for an incomplete QR guest.
+        self.assertFalse(validate_c_form_completeness(session)[0])
+        with self.assertRaises(ValidationError):
+            from .services import approve_checkin
+            approve_checkin(session, self.bed.pk, self.user)
+
+        checkout = stay.checkout_date
+        response = self.client.post(reverse('reception:desk_checkin_travel', args=[session.pk]), {
+            'passport-date_of_birth': '1990-05-01',
+            'passport-passport_number': 'X1234567',
+            'passport-passport_place_of_issue': 'New York',
+            'passport-passport_issue_date': (timezone.localdate() - timedelta(days=300)).isoformat(),
+            'passport-passport_expiry_date': (checkout + timedelta(days=400)).isoformat(),
+            'visa-visa_number': 'V9988776',
+            'visa-visa_issue_date': (timezone.localdate() - timedelta(days=10)).isoformat(),
+            'visa-visa_expiry_date': (checkout + timedelta(days=10)).isoformat(),
+            'visa-visa_type': 'Tourist',
+            'visa-visa_place_of_issue': 'New Delhi',
+            'address-arrived_from': 'Dubai',
+            'address-date_of_arrival_in_india': timezone.localdate().isoformat(),
+            'address-purpose_of_visit_c_form': 'leisure_holiday',
+            'address-next_destination': '',
+            'address-india_reference_address': '',
+            'documents-passport_file': SimpleUploadedFile('passport.jpg', _valid_image_bytes(), content_type='image/jpeg'),
+            'documents-visa_file': SimpleUploadedFile('visa.jpg', _valid_image_bytes(), content_type='image/jpeg'),
+        })
+        self.assertRedirects(response, reverse('reception:checkin_detail', args=[session.pk]))
+
+        session.refresh_from_db()
+        self.assertEqual(session.status, GuestCheckinSession.Status.PENDING_RECEPTION)
+        self.assertTrue(session.documents.filter(document_type=GuestDocument.DocumentType.PASSPORT_BIO).exists())
+        self.assertTrue(session.documents.filter(document_type=GuestDocument.DocumentType.VISA_PAGE).exists())
+        is_complete, missing = validate_c_form_completeness(session)
+        self.assertTrue(is_complete, missing)
+
+        # Live photo, then approve — identical downstream path to the
+        # domestic case and to the QR-originated foreign guest tests above.
+        b64 = base64.b64encode(_valid_image_bytes()).decode()
+        self.client.post(
+            reverse('reception:capture_live_photo', args=[session.pk]),
+            {'image_data': f'data:image/jpeg;base64,{b64}'},
+        )
+        approve_response = self.client.post(reverse('reception:approve', args=[session.pk]), {
+            'booking_source': GuestCheckinSession.BookingSource.WALK_IN,
+            'booking_source_other': '',
+            'room_price': '600',
+            'bed': self.female_bed.pk if session.guest.gender == Guest.Gender.FEMALE else self.bed.pk,
+            'payment_status': GuestStay.PaymentStatus.UNPAID,
+            'notes': '',
+        })
+        self.assertRedirects(approve_response, reverse('reception:dashboard'))
+        stay.refresh_from_db()
+        self.assertEqual(stay.status, GuestStay.Status.APPROVED)
+        self.assertEqual(stay.checkin_source, GuestCheckinSession.CheckinSource.RECEPTION_DESK)
+
+
+class QrFlowUncahngedByDeskCheckinTests(DormerPMSTestCase):
+    """Guards that adding desk check-in didn't touch the guest-facing QR
+    pipeline's own defaults/behavior."""
+
+    def test_qr_originated_session_defaults_to_guest_qr_source(self):
+        response = self.client.post(reverse('qr:start', kwargs={'property_code': self.property.code}), {
+            'mobile_number': '9900011122',
+        })
+        self.assertEqual(response.status_code, 302)
+        session = GuestCheckinSession.objects.get(mobile_number='+919900011122')
+        self.assertEqual(session.checkin_source, GuestCheckinSession.CheckinSource.GUEST_QR)
+        self.assertIsNone(session.created_by)

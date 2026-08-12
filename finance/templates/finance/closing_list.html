@@ -1,0 +1,55 @@
+{% extends "core/base.html" %}
+{% block title %}Daily Closings - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Finance</p>
+    <h1>Daily Closings</h1>
+    <p>{{ closings.paginator.count }} record{{ closings.paginator.count|pluralize }} &middot; cash/UPI/card totals reconciled against the ledger.</p>
+  </div>
+  <div class="header-actions">
+    <a class="button primary compact" href="{% url 'finance:add_closing' %}"><i data-lucide="calculator"></i> Close today</a>
+  </div>
+</section>
+
+{% include "finance/_tabs.html" with active_tab="closings" %}
+
+<section class="premium-card">
+  <form method="get" class="inventory-search">
+    <input type="date" name="from" value="{{ date_from }}" aria-label="From date">
+    <input type="date" name="to" value="{{ date_to }}" aria-label="To date">
+    <button class="button primary compact" type="submit">Filter</button>
+  </form>
+
+  <div class="pms-table-wrap">
+    <table class="pms-table payment-ledger">
+      <thead>
+        <tr><th>Business Date</th><th>Cash</th><th>UPI</th><th>Card/Online</th><th>Expenses</th><th>Net</th><th>Variance</th><th>Closed By</th></tr>
+      </thead>
+      <tbody>
+        {% for closing in closings %}
+          <tr>
+            <td><strong>{{ closing.business_date }}</strong></td>
+            <td class="number-cell">₹{{ closing.cash_total }}</td>
+            <td class="number-cell">₹{{ closing.upi_total }}</td>
+            <td class="number-cell">₹{{ closing.card_total }}</td>
+            <td class="number-cell">₹{{ closing.expense_total }}</td>
+            <td class="number-cell">₹{{ closing.net_total }}</td>
+            <td>
+              {% if closing.cash_variance is not None %}
+                <b class="status-badge {{ closing.variance_css_class }}">₹{{ closing.cash_variance }}</b>
+              {% else %}
+                <span class="muted">Not counted</span>
+              {% endif %}
+            </td>
+            <td>{{ closing.closed_by.get_username|default:"-" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8"><p class="empty">No closings match these filters.</p></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "core/partials/pagination.html" with page_obj=closings %}
+</section>
+{% endblock %}

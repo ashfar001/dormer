@@ -1,0 +1,49 @@
+{% extends "core/base.html" %}
+{% block title %}Operations Report - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Reports</p>
+    <h1>Operations</h1>
+    <p>Cleaning, maintenance, and guest-issue notes, {{ date_from }} to {{ date_to }}</p>
+  </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'reports:operations_export' %}?{{ request.GET.urlencode }}"><i data-lucide="download"></i> Export CSV</a>
+  </div>
+</section>
+
+{% include "reports/_tabs.html" with active_tab="operations" %}
+
+<section class="premium-card">
+  <form method="get" class="inventory-search">
+    <input type="date" name="from" value="{{ date_from }}" aria-label="From date">
+    <input type="date" name="to" value="{{ date_to }}" aria-label="To date">
+    <button class="button primary compact" type="submit">Apply</button>
+  </form>
+</section>
+
+<section class="kpi-grid">
+  <article class="kpi-card urgent"><small>Beds in Maintenance</small><strong>{{ maintenance_beds_count }}</strong><span>right now</span></article>
+  <article class="kpi-card"><small>Beds in Cleaning</small><strong>{{ cleaning_beds_count }}</strong><span>right now</span></article>
+</section>
+
+<section class="premium-card">
+  <div class="card-head"><h2>Notes in Range</h2></div>
+  <div class="pms-table-wrap">
+    <table class="pms-table">
+      <thead><tr><th>Date</th><th>Type</th><th>Guest</th><th>Note</th><th>Staff</th></tr></thead>
+      <tbody>
+        {% for note in notes %}
+          <tr>
+            <td>{{ note.created_at|date:"d M H:i" }}</td>
+            <td><b class="status-badge">{{ note.get_note_type_display }}</b></td>
+            <td>{{ note.stay.guest.name|default:"-" }}</td>
+            <td class="truncate-cell">{{ note.body }}</td>
+            <td>{{ note.created_by.get_username|default:"-" }}</td>
+          </tr>
+        {% empty %}<tr><td colspan="5"><p class="empty">No notes in this range.</p></td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

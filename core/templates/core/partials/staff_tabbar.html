@@ -1,0 +1,30 @@
+{% comment %}
+Mobile tab bar for non-admin staff. Five slots with a raised, role-specific
+primary action in the centre — see STAFF_TAB_PRIMARY in context_processors.
+{% endcomment %}
+<nav class="staff-tabbar" aria-label="Staff navigation">
+  {% for item in staff_tabs.left %}
+    <a class="staff-tab{% if request.resolver_match.view_name == item.match %} is-active{% endif %}"
+       href="{% url item.url_name %}"
+       {% if request.resolver_match.view_name == item.match %}aria-current="page"{% endif %}>
+      <i data-lucide="{{ item.icon }}"></i><span>{{ item.label }}</span>
+    </a>
+  {% endfor %}
+
+  {% if staff_tabs.primary %}
+    <a class="staff-tab staff-tab-primary" href="{% url staff_tabs.primary.url_name %}">
+      <span class="staff-tab-orb"><i data-lucide="{{ staff_tabs.primary.icon }}"></i></span>
+      <span>{{ staff_tabs.primary.label }}</span>
+    </a>
+  {% endif %}
+
+  {% for item in staff_tabs.right %}
+    <a class="staff-tab" href="{% url item.url_name %}{% if item.fragment %}#{{ item.fragment }}{% endif %}">
+      <i data-lucide="{{ item.icon }}"></i><span>{{ item.label }}</span>
+    </a>
+  {% endfor %}
+
+  <button class="staff-tab" type="button" data-account-sheet aria-expanded="false" aria-controls="accountSheet">
+    <i data-lucide="user-round"></i><span>Profile</span>
+  </button>
+</nav>

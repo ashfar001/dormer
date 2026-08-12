@@ -1,0 +1,84 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Upload Documents - Dormer Community{% endblock %}
+{% block content %}
+<section class="ci-screen">
+  <div class="ci-card">
+    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+
+    <nav class="ci-steps" aria-label="Check-in progress">
+      <span class="ci-step done"><i data-lucide="check"></i>Mobile</span>
+      <span class="ci-step done"><i data-lucide="check"></i>OTP</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Details</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Passport</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Visa</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Address</span>
+      <span class="ci-step active">Documents</span>
+      <span class="ci-step">Review</span>
+    </nav>
+
+    <div class="ci-body">
+      <p class="ci-kicker">{{ session.property.name }}</p>
+      <h1 class="ci-heading">Upload Documents</h1>
+      <p class="ci-sub">Please upload clear photos of your passport bio page and visa page.</p>
+
+      {% if has_passport_doc %}
+        <p class="ci-alert ci-alert--good"><i data-lucide="badge-check"></i> Passport photo already on file from your scan.</p>
+      {% endif %}
+
+      <form method="post" enctype="multipart/form-data" class="ci-form ci-upload-form">
+        {% csrf_token %}
+
+        {% if not has_passport_doc %}
+        <div class="ci-upload-zone" id="passportUploadZone">
+          <label class="ci-upload-label" for="{{ form.passport_file.id_for_label }}"><strong>Passport bio page</strong></label>
+          <div class="ci-upload-actions">
+            <label class="ci-upload-btn" for="{{ form.passport_file.id_for_label }}"><i data-lucide="camera"></i><span>Take Photo</span></label>
+            <label class="ci-upload-btn ci-upload-btn--gallery" for="{{ form.passport_file.id_for_label }}"><i data-lucide="image-up"></i><span>Choose from Gallery</span></label>
+          </div>
+          {{ form.passport_file }}
+          <p class="ci-upload-preview" id="passportPreview" style="display:none;"></p>
+        </div>
+        {% if form.passport_file.errors %}<p class="ci-field-error">{{ form.passport_file.errors|join:", " }}</p>{% endif %}
+        {% endif %}
+
+        <div class="ci-upload-zone" id="visaUploadZone">
+          <label class="ci-upload-label" for="{{ form.visa_file.id_for_label }}"><strong>Visa page</strong></label>
+          <div class="ci-upload-actions">
+            <label class="ci-upload-btn" for="{{ form.visa_file.id_for_label }}"><i data-lucide="camera"></i><span>Take Photo</span></label>
+            <label class="ci-upload-btn ci-upload-btn--gallery" for="{{ form.visa_file.id_for_label }}"><i data-lucide="image-up"></i><span>Choose from Gallery</span></label>
+          </div>
+          {{ form.visa_file }}
+          <p class="ci-upload-preview" id="visaPreview" style="display:none;"></p>
+        </div>
+        {% if form.visa_file.errors %}<p class="ci-field-error">{{ form.visa_file.errors|join:", " }}</p>{% endif %}
+
+        <p class="ci-security-micro ci-security-micro--green"><i data-lucide="lock"></i> Your documents are encrypted and securely stored.</p>
+
+        <button class="ci-btn-primary" type="submit">Continue to Review</button>
+      </form>
+    </div>
+  </div>
+</section>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  function wire(zoneId, previewId) {
+    var zone = document.getElementById(zoneId);
+    if (!zone) return;
+    var input = zone.querySelector('input[type="file"]');
+    var preview = document.getElementById(previewId);
+    if (input && preview) {
+      input.addEventListener('change', function () {
+        if (input.files && input.files[0]) {
+          preview.textContent = '✓ ' + input.files[0].name;
+          preview.style.display = 'block';
+        }
+      });
+    }
+  }
+  wire('passportUploadZone', 'passportPreview');
+  wire('visaUploadZone', 'visaPreview');
+});
+</script>
+{% endblock %}

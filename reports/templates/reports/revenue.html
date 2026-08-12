@@ -1,0 +1,60 @@
+{% extends "core/base.html" %}
+{% block title %}Revenue Report - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Reports</p>
+    <h1>Revenue &amp; Expenses</h1>
+    <p>{{ date_from }} to {{ date_to }}</p>
+  </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'reports:revenue_export' %}?{{ request.GET.urlencode }}"><i data-lucide="download"></i> Export CSV</a>
+    <a class="button primary compact" href="{% url 'reports:revenue_export_pdf' %}?{{ request.GET.urlencode }}"><i data-lucide="file-text"></i> Export PDF</a>
+  </div>
+</section>
+
+{% include "reports/_tabs.html" with active_tab="revenue" %}
+
+<section class="premium-card">
+  <form method="get" class="inventory-search">
+    <input type="date" name="from" value="{{ date_from }}" aria-label="From date">
+    <input type="date" name="to" value="{{ date_to }}" aria-label="To date">
+    <button class="button primary compact" type="submit">Apply</button>
+  </form>
+</section>
+
+<section class="kpi-grid">
+  <article class="kpi-card good"><small>Revenue</small><strong>₹{{ revenue_total }}</strong><span>Collected in range</span></article>
+  <article class="kpi-card urgent"><small>Expenses</small><strong>₹{{ expense_total }}</strong><span>Recorded in range</span></article>
+  <article class="kpi-card"><small>Net</small><strong>₹{{ net_total }}</strong><span>Revenue minus expenses</span></article>
+</section>
+
+<section class="module-grid reports-grid">
+  <section class="panel">
+    <div class="panel-head"><div><h2>Revenue by Method</h2></div></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table">
+        <thead><tr><th>Method</th><th>Amount</th></tr></thead>
+        <tbody>
+          {% for row in by_method %}
+            <tr><td>{{ row.method }}</td><td class="number-cell">₹{{ row.total }}</td></tr>
+          {% empty %}<tr><td colspan="2"><p class="empty">No payments in this range.</p></td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><div><h2>Expenses by Category</h2></div></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table">
+        <thead><tr><th>Category</th><th>Amount</th></tr></thead>
+        <tbody>
+          {% for row in by_category %}
+            <tr><td>{{ row.category }}</td><td class="number-cell">₹{{ row.total }}</td></tr>
+          {% empty %}<tr><td colspan="2"><p class="empty">No expenses in this range.</p></td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</section>
+{% endblock %}

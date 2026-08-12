@@ -1,17 +1,39 @@
+from io import BytesIO
+
+from django.conf import settings
 from django.contrib import messages
+from django.core.files.base import ContentFile
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
 from datetime import timedelta
 
 from django.utils import timezone
+from PIL import Image, UnidentifiedImageError
 
 from audit.utils import log_action
 from bookings.models import Booking
 from properties.models import Property
 
-from .forms import GuestDetailsForm, GuestDocumentForm, MobileForm, OTPForm
+from .c_form import validate_c_form_completeness
+from .countries import PURPOSE_OF_VISIT_C_FORM_CHOICES
+from .forms import (
+    GuestDetailsForm,
+    GuestDocumentForm,
+    MobileForm,
+    OTPForm,
+    PassportVisaDocumentForm,
+    TravelAddressForm,
+    TravelPassportForm,
+    TravelVisaForm,
+)
 from .image_utils import compress_image_field
-from .models import Guest, GuestCheckinSession, GuestDocument, GuestStay
-from .services import expire_pending_sessions, generate_otp
+from .models import Guest, GuestCheckinSession, GuestDocument, GuestStay, GuestTravelDetail
+from .otp_service import check_rate_limit, deliver_otp, generate_otp, set_otp, verify_otp
+from .passport_scan import check_passport_scan_rate_limit, extract_passport_data
+from .services import throttled_expire_pending_sessions
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 
 def _session_from_request(request):
@@ -22,32 +44,50 @@ def _session_from_request(request):
 
 
 def qr_start(request, property_code):
-    expire_pending_sessions()
+    throttled_expire_pending_sessions()
     property_obj = get_object_or_404(Property, code=property_code)
     form = MobileForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
         mobile_number = form.cleaned_data['mobile_number']
+
+        # Rate limit check
+        allowed, rate_error = check_rate_limit(mobile_number)
+        if not allowed:
+            messages.error(request, rate_error)
+            return render(request, 'guests/qr_start.html', {
+                'form': form,
+                'property': property_obj,
+                'show_mobile_step': True,
+            })
+
+        otp_code = generate_otp()
+        now = timezone.now()
+
         session = GuestCheckinSession.objects.pending().filter(
             property=property_obj,
             mobile_number=mobile_number,
-            expires_at__gt=timezone.now(),
+            expires_at__gt=now,
         ).first()
         if session is None:
-            session = GuestCheckinSession.objects.create(
-                mobile_number=mobile_number,
-                otp_code=generate_otp(),
-                property=property_obj,
-                expires_at=GuestCheckinSession.new_expiry(),
-            )
+            session = GuestCheckinSession(mobile_number=mobile_number, property=property_obj, expires_at=GuestCheckinSession.new_expiry())
+            set_otp(session, otp_code, now)
+            session.save()
         else:
-            session.otp_code = generate_otp()
+            set_otp(session, otp_code, now)
             session.expires_at = GuestCheckinSession.new_expiry()
-            session.save(update_fields=['otp_code', 'expires_at', 'updated_at'])
+            session.save(update_fields=['otp_code', 'otp_created_at', 'otp_attempts', 'expires_at', 'updated_at'])
+
         request.session['guest_checkin_session_pk'] = session.pk
-        messages.info(request, f'Development OTP: {session.otp_code}')
+        if settings.DEBUG:
+            request.session['dev_otp_plaintext'] = otp_code
+        deliver_otp(mobile_number, otp_code, property_obj)
         log_action(request, 'guest.otp_sent', obj=session, property=property_obj)
         return redirect('guests:otp')
-    return render(request, 'guests/qr_start.html', {'form': form, 'property': property_obj})
+    return render(request, 'guests/qr_start.html', {
+        'form': form,
+        'property': property_obj,
+        'show_mobile_step': request.method == 'POST' or request.GET.get('start') == '1',
+    })
 
 
 def guest_otp(request):
@@ -55,13 +95,60 @@ def guest_otp(request):
     if not session:
         messages.error(request, 'Please start from the property QR link.')
         return redirect('core:home')
+
     form = OTPForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
-        if session.verify_otp(form.cleaned_data['otp_code']):
+        success, error_msg = verify_otp(session, form.cleaned_data['otp_code'])
+        if success:
             log_action(request, 'guest.otp_verified', obj=session, property=session.property)
             return redirect('guests:details')
-        messages.error(request, 'Invalid or expired OTP.')
-    return render(request, 'guests/otp.html', {'form': form, 'session': session})
+        messages.error(request, error_msg)
+
+    # Build context — dev OTP only when DEBUG is on
+    ctx = {'form': form, 'session': session}
+    if settings.DEBUG:
+        session.refresh_from_db()
+        ctx['dev_otp'] = request.session.get('dev_otp_plaintext', settings.OTP_DEV_SHORTCUT)
+        ctx['dev_mobile'] = session.mobile_number
+        if session.otp_created_at:
+            expiry_seconds = getattr(settings, 'OTP_EXPIRY_SECONDS', 300)
+            remaining = (session.otp_created_at + timedelta(seconds=expiry_seconds) - timezone.now()).total_seconds()
+            ctx['dev_otp_remaining'] = max(int(remaining), 0)
+        else:
+            ctx['dev_otp_remaining'] = 0
+
+    return render(request, 'guests/otp.html', ctx)
+
+
+@require_POST
+def resend_otp(request):
+    """JSON endpoint to resend OTP without a full page reload."""
+    session = _session_from_request(request)
+    if not session:
+        return JsonResponse({'ok': False, 'error': 'No active session.'}, status=400)
+
+    # Rate limit
+    allowed, rate_error = check_rate_limit(session.mobile_number)
+    if not allowed:
+        return JsonResponse({'ok': False, 'error': rate_error}, status=429)
+
+    otp_code = generate_otp()
+    now = timezone.now()
+    set_otp(session, otp_code, now)
+    session.save(update_fields=['otp_code', 'otp_created_at', 'otp_attempts', 'updated_at'])
+
+    if settings.DEBUG:
+        request.session['dev_otp_plaintext'] = otp_code
+    deliver_otp(session.mobile_number, otp_code, session.property)
+    log_action(request, 'guest.otp_resent', obj=session, property=session.property)
+
+    data = {'ok': True}
+    if settings.DEBUG:
+        expiry_seconds = getattr(settings, 'OTP_EXPIRY_SECONDS', 300)
+        data['dev_otp'] = otp_code
+        data['dev_remaining'] = expiry_seconds
+
+    return JsonResponse(data)
 
 
 def guest_details(request):
@@ -88,11 +175,10 @@ def guest_details(request):
             'id_type': existing_guest.id_type,
             'id_number': existing_guest.id_number,
         })
-    form = GuestDetailsForm(request.POST or None, initial=initial)
+    form = GuestDetailsForm(request.POST or None, initial=initial, require_id_fields=False)
     if request.method == 'POST' and form.is_valid():
         guest = Guest.objects.filter(
             mobile_number=form.cleaned_data['mobile_number'],
-            id_number=form.cleaned_data['id_number'],
         ).order_by('-updated_at').first()
         guest_data = {
             'name': form.cleaned_data['name'],
@@ -100,9 +186,12 @@ def guest_details(request):
             'address': form.cleaned_data['address'],
             'nationality': form.cleaned_data['nationality'],
             'gender': form.cleaned_data['gender'],
-            'id_type': form.cleaned_data['id_type'],
-            'id_number': form.cleaned_data['id_number'],
+            'is_foreign_national': form.cleaned_data['nationality'] != 'India',
         }
+        if form.cleaned_data.get('id_type'):
+            guest_data['id_type'] = form.cleaned_data['id_type']
+        if form.cleaned_data.get('id_number'):
+            guest_data['id_number'] = form.cleaned_data['id_number']
         if guest:
             for field, value in guest_data.items():
                 setattr(guest, field, value)
@@ -139,6 +228,8 @@ def guest_details(request):
             },
         )
         log_action(request, 'guest.details_submitted', obj=guest, property=session.property)
+        if guest.requires_c_form:
+            return redirect('guests:travel_passport')
         return redirect('guests:id_upload')
     return render(request, 'guests/details.html', {
         'form': form,
@@ -148,11 +239,172 @@ def guest_details(request):
     })
 
 
+def _require_foreign_session(request):
+    """Shared guard for every travel/*, passport-scan, and review view.
+
+    Returns (session, redirect_response). Exactly one is non-None.
+    """
+    session = _session_from_request(request)
+    if not session or not session.guest:
+        messages.error(request, 'Please submit guest details first.')
+        return None, redirect('guests:details')
+    if not session.guest.requires_c_form:
+        return None, redirect('guests:id_upload')
+    return session, None
+
+
+def guest_travel_passport(request):
+    session, bounce = _require_foreign_session(request)
+    if bounce:
+        return bounce
+    stay = getattr(session, 'stay', None)
+    if not stay:
+        messages.error(request, 'Please submit guest details first.')
+        return redirect('guests:details')
+
+    existing_detail = GuestTravelDetail.objects.filter(guest=session.guest).order_by('-created_at').first()
+    initial = {'date_of_birth': session.guest.date_of_birth}
+    if existing_detail:
+        initial.update({
+            'passport_number': existing_detail.passport_number,
+            'passport_place_of_issue': existing_detail.passport_place_of_issue,
+            'passport_issue_date': existing_detail.passport_issue_date,
+            'passport_expiry_date': existing_detail.passport_expiry_date,
+        })
+    form = TravelPassportForm(request.POST or None, initial=initial, stay=stay)
+    if request.method == 'POST' and form.is_valid():
+        session.guest.date_of_birth = form.cleaned_data['date_of_birth']
+        session.guest.save(update_fields=['date_of_birth', 'updated_at'])
+        GuestTravelDetail.objects.update_or_create(
+            stay=stay,
+            defaults={
+                'guest': session.guest,
+                'session': session,
+                'property': session.property,
+                'passport_number': form.cleaned_data['passport_number'],
+                'passport_place_of_issue': form.cleaned_data['passport_place_of_issue'],
+                'passport_issue_date': form.cleaned_data['passport_issue_date'],
+                'passport_expiry_date': form.cleaned_data['passport_expiry_date'],
+            },
+        )
+        return redirect('guests:travel_visa')
+    scanned_document = session.documents.filter(document_type=GuestDocument.DocumentType.PASSPORT_BIO).exists()
+    return render(request, 'guests/travel_passport.html', {'form': form, 'session': session, 'scanned_document': scanned_document})
+
+
+@require_POST
+def guest_passport_scan(request):
+    """AJAX endpoint: extract passport fields from a photo via the configured
+    AI provider. Guest-scoped only (no PK param) — see _session_from_request.
+    Never blocks the flow: every failure returns a JSON error, never a 500,
+    and the manual TravelPassportForm always remains usable regardless.
+    """
+    session = _session_from_request(request)
+    if not session or not session.guest or not session.guest.requires_c_form:
+        return JsonResponse({'success': False, 'error': 'Invalid session.'}, status=400)
+
+    if not settings.PASSPORT_SCAN_ENABLED:
+        return JsonResponse({'success': False, 'error': 'Passport scanning is currently unavailable.'})
+
+    allowed, rate_error = check_passport_scan_rate_limit(session)
+    if not allowed:
+        return JsonResponse({'success': False, 'error': rate_error}, status=429)
+
+    uploaded = request.FILES.get('image')
+    if not uploaded:
+        return JsonResponse({'success': False, 'error': 'No image received.'}, status=400)
+    if uploaded.size > MAX_UPLOAD_BYTES:
+        return JsonResponse({'success': False, 'error': 'Image is too large (max 10MB).'}, status=400)
+
+    image_bytes = uploaded.read()
+    try:
+        image = Image.open(BytesIO(image_bytes))
+        image.verify()
+    except (UnidentifiedImageError, OSError):
+        return JsonResponse({'success': False, 'error': 'That file does not look like a valid image.'}, status=400)
+
+    result = extract_passport_data(image_bytes, getattr(uploaded, 'content_type', ''))
+
+    document_id = None
+    if result.success:
+        document = GuestDocument(
+            guest=session.guest,
+            session=session,
+            property=session.property,
+            document_type=GuestDocument.DocumentType.PASSPORT_BIO,
+            original_filename=uploaded.name,
+            content_type=getattr(uploaded, 'content_type', ''),
+            file_size=len(image_bytes),
+        )
+        document.file.save(uploaded.name, ContentFile(image_bytes), save=True)
+        compress_image_field(document)
+        document_id = document.pk
+
+    # Field NAMES only — never values — go in the audit trail.
+    log_action(request, 'guest.passport_scan_attempted', obj=session.guest, property=session.property, metadata={
+        'success': result.success,
+        'fields_extracted': sorted(name for name, extraction in result.fields.items() if extraction.value),
+        'mrz_validated': result.mrz_validated,
+    })
+
+    if not result.success:
+        return JsonResponse({'success': False, 'error': result.error})
+
+    return JsonResponse({
+        'success': True,
+        'document_id': document_id,
+        'fields': {
+            name: {'value': extraction.value, 'confidence': extraction.confidence}
+            for name, extraction in result.fields.items()
+        },
+    })
+
+
+def guest_travel_visa(request):
+    session, bounce = _require_foreign_session(request)
+    if bounce:
+        return bounce
+    stay = getattr(session, 'stay', None)
+    travel_detail = GuestTravelDetail.objects.filter(stay=stay).first() if stay else None
+    if not travel_detail:
+        messages.error(request, 'Please complete your passport details first.')
+        return redirect('guests:travel_passport')
+
+    form = TravelVisaForm(request.POST or None, instance=travel_detail, stay=stay)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        return redirect('guests:travel_address')
+    return render(request, 'guests/travel_visa.html', {'form': form, 'session': session})
+
+
+def guest_travel_address(request):
+    session, bounce = _require_foreign_session(request)
+    if bounce:
+        return bounce
+    stay = getattr(session, 'stay', None)
+    travel_detail = GuestTravelDetail.objects.filter(stay=stay).first() if stay else None
+    if not travel_detail or not travel_detail.visa_number:
+        messages.error(request, 'Please complete your visa details first.')
+        return redirect('guests:travel_visa')
+
+    form = TravelAddressForm(request.POST or None, instance=travel_detail, stay=stay)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        purpose_value = form.cleaned_data.get('purpose_of_visit_c_form')
+        if purpose_value:
+            stay.purpose_of_visit = dict(PURPOSE_OF_VISIT_C_FORM_CHOICES).get(purpose_value, stay.purpose_of_visit)
+            stay.save(update_fields=['purpose_of_visit'])
+        return redirect('guests:id_upload')
+    return render(request, 'guests/travel_address.html', {'form': form, 'session': session})
+
+
 def guest_id_upload(request):
     session = _session_from_request(request)
     if not session or not session.guest:
         messages.error(request, 'Please submit guest details first.')
         return redirect('guests:details')
+    if session.guest.requires_c_form:
+        return _guest_id_upload_foreign(request, session)
     form = GuestDocumentForm(request.POST or None, request.FILES or None)
     if request.method == 'POST' and form.is_valid():
         uploaded = form.cleaned_data['file']
@@ -172,6 +424,73 @@ def guest_id_upload(request):
         log_action(request, 'guest.id_uploaded', obj=document, property=session.property)
         return redirect('guests:status')
     return render(request, 'guests/id_upload.html', {'form': form, 'session': session})
+
+
+def _guest_id_upload_foreign(request, session):
+    stay = getattr(session, 'stay', None)
+    if not stay or not GuestTravelDetail.objects.filter(stay=stay).exists():
+        messages.error(request, 'Please complete your travel details first.')
+        return redirect('guests:travel_passport')
+
+    has_passport_doc = session.documents.filter(document_type=GuestDocument.DocumentType.PASSPORT_BIO).exists()
+    form = PassportVisaDocumentForm(request.POST or None, request.FILES or None, require_passport=not has_passport_doc)
+    if request.method == 'POST' and form.is_valid():
+        if not has_passport_doc:
+            _save_guest_document(request, session, form.cleaned_data['passport_file'], GuestDocument.DocumentType.PASSPORT_BIO)
+        _save_guest_document(request, session, form.cleaned_data['visa_file'], GuestDocument.DocumentType.VISA_PAGE)
+        session.status = GuestCheckinSession.Status.DETAILS_SUBMITTED
+        session.progress = 'documents_uploaded'
+        session.verification_status = 'Documents uploaded — review pending'
+        session.save(update_fields=['status', 'progress', 'verification_status', 'updated_at'])
+        return redirect('guests:review')
+    return render(request, 'guests/id_upload_foreign.html', {'form': form, 'session': session, 'has_passport_doc': has_passport_doc})
+
+
+def _save_guest_document(request, session, uploaded, document_type):
+    document = GuestDocument(
+        guest=session.guest,
+        session=session,
+        property=session.property,
+        document_type=document_type,
+        original_filename=uploaded.name,
+        content_type=getattr(uploaded, 'content_type', ''),
+        file_size=uploaded.size,
+    )
+    document.file.save(uploaded.name, uploaded, save=True)
+    compress_image_field(document)
+    log_action(request, 'guest.id_uploaded', obj=document, property=session.property)
+    return document
+
+
+def guest_review(request):
+    session, bounce = _require_foreign_session(request)
+    if bounce:
+        return bounce
+    stay = getattr(session, 'stay', None)
+    travel_detail = GuestTravelDetail.objects.filter(stay=stay).first() if stay else None
+
+    is_complete, missing_fields = validate_c_form_completeness(session)
+
+    if request.method == 'POST':
+        is_complete, missing_fields = validate_c_form_completeness(session)
+        if not is_complete:
+            messages.error(request, 'Please complete the following before submitting: ' + ', '.join(missing_fields))
+        else:
+            session.status = GuestCheckinSession.Status.PENDING_RECEPTION
+            session.progress = 'reviewed_and_submitted'
+            session.verification_status = 'Pending receptionist verification'
+            session.save(update_fields=['status', 'progress', 'verification_status', 'updated_at'])
+            log_action(request, 'guest.c_form_data_submitted', obj=session.guest, property=session.property)
+            return redirect('guests:status')
+
+    return render(request, 'guests/review.html', {
+        'session': session,
+        'stay': stay,
+        'travel_detail': travel_detail,
+        'documents': session.documents.all(),
+        'is_complete': is_complete,
+        'missing_fields': missing_fields,
+    })
 
 
 def guest_status(request):

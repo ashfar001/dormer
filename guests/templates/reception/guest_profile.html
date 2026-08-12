@@ -5,7 +5,7 @@
   <header class="guest-profile-header">
     <a class="back-link" href="{% url 'reception:guest_register' %}"><i data-lucide="arrow-left"></i> Guests</a>
     <div>
-      <h1>{{ guest.name }}</h1>
+      <h1>{{ guest.name }}{% if guest.requires_c_form %} <span class="guest-tag info" title="Foreign guest — Form III required">🌐 Foreign Guest</span>{% endif %}</h1>
       <p>{{ guest.mobile_number }} / {{ guest.nationality }} / {{ guest.id_type }} {{ guest.id_number }}</p>
     </div>
   </header>
@@ -31,14 +31,11 @@
     </aside>
 
     <main class="guest-profile-main">
-      <article class="guest-profile-card guest-revenue-strip">
-        <div><span>Total Visits</span><b>{{ total_visits }}</b></div>
-        <div><span>Total Nights</span><b>{{ total_nights }}</b></div>
-        <div><span>Room Revenue</span><b>₹{{ room_revenue }}</b></div>
-        <div><span>POS Purchases</span><b>₹{{ purchase_revenue }}</b></div>
-        <div><span>Total Spend</span><b>₹{{ total_revenue }}</b></div>
-        <div><span>Open Balances</span><b>{{ outstanding_stays }}</b></div>
-      </article>
+      <section class="stat-grid">
+        <div class="stat-tile no-icon"><span class="stat-label">Total Visits</span><span class="stat-value">{{ total_visits }}</span><span class="stat-sub">{{ total_nights }} nights total</span></div>
+        <div class="stat-tile green no-icon"><span class="stat-label">Total Spend</span><span class="stat-value">₹{{ total_revenue }}</span><span class="stat-sub">₹{{ room_revenue }} room · ₹{{ purchase_revenue }} POS</span></div>
+        <div class="stat-tile {% if outstanding_stays %}amber{% else %}green{% endif %} no-icon"><span class="stat-label">Open Balances</span><span class="stat-value">{{ outstanding_stays }}</span><span class="stat-sub">unpaid or partial stays</span></div>
+      </section>
 
       <article class="guest-profile-card">
         <div class="profile-card-head"><h2>Current Stay</h2>{% if current_stay %}<a href="{% url 'reception:stay_detail' current_stay.pk %}">Open stay</a>{% endif %}</div>
@@ -63,64 +60,111 @@
         </div>
       </article>
 
-      <article class="guest-profile-card" id="documents">
-        <div class="profile-card-head"><h2>Documents</h2><span>{{ documents|length }} files</span></div>
-        <div class="document-grid">
-          {% for document in documents %}
-            <article>
-              <i data-lucide="file-text"></i>
-              <div><b>{{ document.original_filename }}</b><span>{{ document.content_type|default:"Guest ID" }}</span></div>
-              <a href="{% url 'secure:document' document.pk %}" target="_blank">Preview</a>
-              <a href="{% url 'secure:document' document.pk %}" download>Download</a>
-            </article>
-          {% empty %}
-            <p class="command-empty">No uploaded ID documents.</p>
-          {% endfor %}
-        </div>
-      </article>
-
+      {% if guest.is_foreign_national %}
       <article class="guest-profile-card">
-        <div class="profile-card-head"><h2>Stay History</h2></div>
-        <div class="history-table">
-          <div class="history-head"><span>Room</span><span>Check-In</span><span>Check-Out</span><span>Amount Paid</span></div>
-          {% for stay in stays %}
-            <div class="history-row">
-              <span>{% if stay.bed %}{{ stay.bed.room.name }} / {{ stay.bed.label }}{% else %}Unassigned{% endif %}</span>
-              <span>{{ stay.check_in_date|date:"d M Y" }}</span>
-              <span>{{ stay.checkout_date|date:"d M Y" }}</span>
-              <span>₹{% for payment in stay.payments.all %}{{ payment.amount }}{% empty %}0{% endfor %}</span>
-            </div>
-          {% empty %}
-            <p class="command-empty">No previous stays.</p>
-          {% endfor %}
-        </div>
+        <div class="profile-card-head"><h2>International Guest / Form III</h2></div>
+        {% if c_form_status == 'not_required' %}
+          <p class="command-empty">Not required — visa-exempt nationality ({{ guest.nationality }}).</p>
+        {% elif c_form_status == 'complete' %}
+          <p><span class="guest-tag good">Complete</span></p>
+          <div class="stay-action-bar">
+            <a class="button ghost compact" href="{% url 'reception:c_form_pdf' c_form_stay.pk %}" target="_blank"><i data-lucide="file-text"></i> View Form III</a>
+            <a class="button ghost compact" href="{% url 'reception:c_form_pdf' c_form_stay.pk %}?download=1"><i data-lucide="download"></i> Download Form III</a>
+          </div>
+        {% else %}
+          <p><span class="guest-tag danger">Incomplete</span></p>
+          <p class="command-empty">Missing: {{ c_form_missing|join:", " }}</p>
+          {% if c_form_session and c_form_session.status != 'approved' and c_form_session.status != 'rejected' %}
+            <a class="button ghost compact" href="{% url 'reception:checkin_detail' c_form_session.pk %}"><i data-lucide="clipboard-list"></i> Complete Form III</a>
+          {% endif %}
+        {% endif %}
       </article>
+      {% endif %}
 
-      <article class="guest-profile-card">
-        <div class="profile-card-head"><h2>Payment History</h2></div>
-        <div class="history-table payment-history">
-          <div class="history-head"><span>Invoice</span><span>Amount</span><span>Status</span><span>Method</span></div>
-          {% for payment in payments %}
-            <div class="history-row">
-              <span>INV-{{ payment.pk|stringformat:"05d" }}</span>
-              <span>₹{{ payment.amount }}</span>
-              <span>{{ payment.get_status_display }}</span>
-              <span>{{ payment.get_method_display }}</span>
-            </div>
-          {% empty %}
-            <p class="command-empty">No payment history.</p>
-          {% endfor %}
-        </div>
+      <article class="guest-profile-card ds-tabs" id="documents">
+        <div class="profile-card-head"><h2>History</h2></div>
+        <input type="radio" name="guest-history" id="gh-tab-stays" class="ds-tab-input" checked>
+        <input type="radio" name="guest-history" id="gh-tab-payments" class="ds-tab-input">
+        <input type="radio" name="guest-history" id="gh-tab-documents" class="ds-tab-input">
+        <nav class="ds-tab-list">
+          <label for="gh-tab-stays">Stays</label>
+          <label for="gh-tab-payments">Payments</label>
+          <label for="gh-tab-documents">Documents ({{ documents|length }})</label>
+        </nav>
+
+        <section class="ds-tab-panel">
+          <div class="pms-table-wrap">
+            <table class="pms-table">
+              <thead><tr><th>Room</th><th>Check-In</th><th>Check-Out</th><th>Amount Paid</th></tr></thead>
+              <tbody>
+                {% for stay in stays %}
+                <tr>
+                  <td>{% if stay.bed %}{{ stay.bed.room.name }} / {{ stay.bed.label }}{% else %}Unassigned{% endif %}</td>
+                  <td>{{ stay.check_in_date|date:"d M Y" }}</td>
+                  <td>{{ stay.checkout_date|date:"d M Y" }}</td>
+                  <td class="number-cell">₹{% for payment in stay.payments.all %}{{ payment.amount }}{% empty %}0{% endfor %}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="4"><p class="empty">No previous stays.</p></td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="ds-tab-panel">
+          <div class="pms-table-wrap">
+            <table class="pms-table">
+              <thead><tr><th>Invoice</th><th>Amount</th><th>Status</th><th>Method</th></tr></thead>
+              <tbody>
+                {% for payment in payments %}
+                <tr>
+                  <td class="mono-cell">INV-{{ payment.pk|stringformat:"05d" }}</td>
+                  <td class="number-cell">₹{{ payment.amount }}</td>
+                  <td><span class="guest-tag {% if payment.status == 'collected' %}good{% else %}danger{% endif %}">{{ payment.get_status_display }}</span></td>
+                  <td>{{ payment.get_method_display }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="4"><p class="empty">No payment history.</p></td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="ds-tab-panel">
+          <div class="document-grid">
+            {% for document in documents %}
+              <article>
+                <i data-lucide="file-text"></i>
+                <div><b>{{ document.original_filename }}</b><span>{{ document.content_type|default:"Guest ID" }}</span></div>
+                <a href="{% url 'secure:document' document.pk %}" target="_blank">Preview</a>
+                <a href="{% url 'secure:document' document.pk %}" download>Download</a>
+              </article>
+            {% empty %}
+              <p class="command-empty">No uploaded ID documents.</p>
+            {% endfor %}
+          </div>
+        </section>
       </article>
     </main>
 
     <aside class="guest-timeline-panel">
       <div class="profile-card-head"><h2>Guest Timeline</h2></div>
-      <div class="activity-timeline">
+      <div class="stay-timeline">
         {% for item in timeline %}
-          <article><i></i><div><b>{{ item.label }}</b><span>{{ item.detail }}</span></div><time>{{ item.time|date:"d M H:i" }}</time></article>
+          <div class="timeline-item {{ item.status }}">
+            <div class="timeline-dot">
+              <i data-lucide="{{ item.icon }}"></i>
+            </div>
+            <div class="timeline-content">
+              <strong>{{ item.label }}</strong>
+              <span>{{ item.detail }}</span>
+              <time>{{ item.time|date:"d M Y H:i" }}</time>
+            </div>
+          </div>
         {% empty %}
-          <p class="command-empty">No timeline events yet.</p>
+          <p class="empty">No timeline events yet.</p>
         {% endfor %}
       </div>
     </aside>

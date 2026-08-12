@@ -1,0 +1,17 @@
+{% extends "core/base.html" %}
+{% block title %}Security - Settings{% endblock %}
+{% block content %}
+<section class="screen-header"><div><p class="section-kicker">Configuration</p><h1>Settings</h1></div></section>
+{% include "core/partials/settings_tabs.html" with active_tab="security" %}
+<section class="panel">
+  <div class="panel-head"><div><h2>Security Posture</h2><p>Configured via environment variables at deployment — not editable from this screen.</p></div></div>
+  <div class="settings-list">
+    <article><strong>Debug mode</strong><span>{% if debug_mode %}On (development only — must be off in production){% else %}Off{% endif %}</span></article>
+    <article><strong>HTTPS redirect</strong><span>{% if https_enforced %}Enforced{% else %}Not enforced{% endif %}</span></article>
+    <article><strong>Secure session cookies</strong><span>{% if session_cookie_secure %}Enabled{% else %}Disabled{% endif %}</span></article>
+    <article><strong>Secure CSRF cookies</strong><span>{% if csrf_cookie_secure %}Enabled{% else %}Disabled{% endif %}</span></article>
+    <article><strong>HSTS</strong><span>{% if hsts_seconds %}{{ hsts_seconds }} seconds{% else %}Disabled{% endif %}</span></article>
+    <article><strong>Allowed hosts</strong><span>{{ allowed_hosts|join:", " }}</span></article>
+  </div>
+</section>
+{% endblock %}

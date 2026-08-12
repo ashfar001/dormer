@@ -1,61 +1,397 @@
 {% extends "core/base.html" %}
 {% block title %}Stay - {{ stay.guest.name }}{% endblock %}
 {% block content %}
-<section class="verify-hero premium-card">
-  <div class="guest-identity">
-    <span class="avatar large">{{ stay.guest.name|first }}</span>
-    <div>
-      <p class="section-kicker">Active stay</p>
-      <h1>{{ stay.guest.name }}</h1>
-      <p>{{ stay.guest.mobile_number }} / {{ stay.bed.room.name|default:"No room" }} / {{ stay.get_payment_status_display }}</p>
+<section class="stay-shell">
+
+  <!-- ── Stay Header ── -->
+  <header class="stay-header premium-card">
+    <div class="stay-header-left">
+      <span class="avatar large">{{ stay.guest.name|first }}</span>
+      <div>
+        <p class="section-kicker">Stay Details</p>
+        <h1>{{ stay.guest.name }}</h1>
+        <p>{{ stay.guest.mobile_number }} · {{ stay.booking_source_label }}</p>
+      </div>
     </div>
+    <div class="stay-header-right">
+      <span class="guest-tag {% if stay.status == 'approved' %}good{% elif stay.status == 'checked_out' %}danger{% elif stay.status == 'pending' %}info{% else %}neutral{% endif %}">
+        {{ stay.get_status_display }}
+      </span>
+      {% if stay.bed %}
+        <span class="stay-room-badge"><i data-lucide="bed-double"></i> {{ stay.bed.room.name }} / {{ stay.bed.label }}</span>
+      {% endif %}
+    </div>
+  </header>
+
+  <!-- ── Quick Action Bar (opens focused modals — no more scroll-and-hunt) ── -->
+  <div class="stay-action-bar">
+    <a class="button ghost compact" href="{% url 'reception:guest_profile' stay.guest.pk %}"><i data-lucide="user"></i> Guest Profile</a>
+    <a class="button ghost compact" href="{% url 'inventory:guest_purchase' %}"><i data-lucide="shopping-bag"></i> Add Purchase</a>
+    {% if stay.status == 'approved' %}
+      <button class="button ghost compact" type="button" data-open-modal="change-room-modal"><i data-lucide="repeat-2"></i> Change Room</button>
+      <button class="button ghost compact" type="button" data-open-modal="extend-modal"><i data-lucide="calendar-plus"></i> Extend Stay</button>
+    {% endif %}
+    <button class="button ghost compact" type="button" data-open-modal="notes-modal"><i data-lucide="notebook-pen"></i> Add Note</button>
+    <button class="button ghost compact" type="button" onclick="window.print()"><i data-lucide="printer"></i> Print Invoice</button>
+    {% if stay.guest.requires_c_form %}
+      <a class="button ghost compact" href="{% url 'reception:c_form_pdf' stay.pk %}" target="_blank"><i data-lucide="file-text"></i> View C Form</a>
+      <a class="button ghost compact" href="{% url 'reception:c_form_pdf' stay.pk %}?download=1"><i data-lucide="download"></i> Download C Form</a>
+    {% endif %}
+    {% if stay.status == 'approved' %}
+      <button class="button primary compact" type="button" data-open-modal="checkout-modal"><i data-lucide="log-out"></i> Checkout — ₹{{ balance_due }} due</button>
+    {% endif %}
   </div>
-  <span class="risk-meter">{{ stay.get_status_display }}</span>
+
+  <div class="stay-grid">
+    <!-- ── Left Column ── -->
+    <main class="stay-main">
+
+      <!-- ── Stay Info Grid ── -->
+      <article class="premium-card">
+        <div class="card-head"><h2>Stay Information</h2><span>{{ stay.check_in_date|date:"d M Y" }} — {{ stay.checkout_date|date:"d M Y" }}</span></div>
+        <div class="stay-info-grid">
+          <div class="stay-info-item">
+            <span class="stay-info-label">Check-in</span>
+            <span class="stay-info-value">{{ stay.check_in_date|date:"d M Y" }}</span>
+          </div>
+          <div class="stay-info-item">
+            <span class="stay-info-label">Check-out</span>
+            <span class="stay-info-value">{{ stay.checkout_date|date:"d M Y" }}</span>
+          </div>
+          <div class="stay-info-item">
+            <span class="stay-info-label">Nights</span>
+            <span class="stay-info-value">
+              {{ stay.stay_nights }} night{{ stay.stay_nights|pluralize }}
+              {% if stay.status == 'approved' and stay.checkout_date < today %}
+                <span class="guest-tag danger">Overstay</span>
+              {% endif %}
+            </span>
+          </div>
+          <div class="stay-info-item">
+            <span class="stay-info-label">Guests</span>
+            <span class="stay-info-value">{{ stay.guest_count }}</span>
+          </div>
+          <div class="stay-info-item">
+            <span class="stay-info-label">Purpose</span>
+            <span class="stay-info-value">{{ stay.purpose_of_visit }}</span>
+          </div>
+          <div class="stay-info-item">
+            <span class="stay-info-label">Room Price</span>
+            <span class="stay-info-value">{{ stay.room_price_label }}</span>
+          </div>
+          <div class="stay-info-item">
+            <span class="stay-info-label">Payment</span>
+            <span class="stay-info-value">
+              <span class="guest-tag {% if stay.payment_status == 'paid' %}good{% elif stay.payment_status == 'partial' %}warn{% else %}danger{% endif %}">
+                {{ stay.get_payment_status_display }}
+              </span>
+            </span>
+          </div>
+          <div class="stay-info-item">
+            <span class="stay-info-label">Booking Source</span>
+            <span class="stay-info-value">{{ stay.booking_source_label }}</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- ── Purchases ── -->
+      <article class="premium-card">
+        <div class="card-head"><h2>Purchases</h2><span>₹{{ purchase_totals }}</span></div>
+        {% if purchases %}
+          <div class="pms-table-wrap">
+            <table class="pms-table">
+              <thead><tr><th>Bill #</th><th>Items</th><th>Amount</th><th>Payment</th><th>Date</th></tr></thead>
+              <tbody>
+                {% for p in purchases %}
+                <tr>
+                  <td class="mono-cell">{{ p.bill_number }}</td>
+                  <td>{{ p.items.count }} item{{ p.items.count|pluralize }}</td>
+                  <td class="number-cell">₹{{ p.total }}</td>
+                  <td><span class="guest-tag {% if p.payment_status == 'collected' %}good{% else %}warn{% endif %}">{{ p.get_payment_status_display }}</span></td>
+                  <td>{{ p.created_at|date:"d M H:i" }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="empty">No purchases recorded.</p>
+        {% endif %}
+      </article>
+
+      <!-- ── Documents ── -->
+      <article class="premium-card" id="documents">
+        <div class="card-head"><h2>Documents</h2><span>{{ documents|length }} files</span></div>
+        <div class="document-grid">
+          {% for document in documents %}
+            <article>
+              <i data-lucide="file-text"></i>
+              <div><b>{{ document.original_filename }}</b><span>{{ document.content_type|default:"Guest ID" }}</span></div>
+              <a href="{% url 'secure:document' document.pk %}" target="_blank">Preview</a>
+            </article>
+          {% empty %}
+            <p class="empty">No uploaded ID documents.</p>
+          {% endfor %}
+        </div>
+      </article>
+
+      {% if room_changes %}
+      <!-- ── Room Change History ── -->
+      <article class="premium-card" id="change-room">
+        <div class="card-head"><h2>Room / Bed Change History</h2></div>
+        <div class="activity-feed premium-feed">
+          {% for change in room_changes %}
+            <article><span class="feed-icon"><i data-lucide="repeat-2"></i></span><div><strong>{{ change.from_bed.room.name }}/{{ change.from_bed.label }} → {{ change.to_bed.room.name }}/{{ change.to_bed.label }}</strong><p>{{ change.reason }}</p></div><time>{{ change.changed_at|date:"d M H:i" }}</time></article>
+          {% endfor %}
+        </div>
+      </article>
+      {% endif %}
+
+      <!-- ── Notes ── -->
+      <article class="premium-card" id="notes">
+        <div class="card-head">
+          <h2>Notes & Issues</h2>
+          <button class="button ghost compact" type="button" data-open-modal="notes-modal"><i data-lucide="plus"></i> Add note</button>
+        </div>
+        <div class="activity-feed premium-feed">
+          {% for note in notes %}
+            <article><span class="feed-icon"><i data-lucide="notebook-tabs"></i></span><div><strong>{{ note.get_note_type_display }}</strong><p>{{ note.body }}</p></div><time>{{ note.created_at|time:"H:i" }}</time></article>
+          {% empty %}
+            <p class="empty">No stay notes yet.</p>
+          {% endfor %}
+        </div>
+      </article>
+    </main>
+
+    <!-- ══ Modals ══ -->
+
+    <!-- ── Checkout Modal (bill + form together — one confident screen) ── -->
+    {% if stay.status == 'approved' %}
+    <dialog id="checkout-modal" class="pms-modal pms-modal-lg">
+      <div class="pms-modal-header">
+        <h2>Finalize Checkout</h2>
+        <button class="pms-modal-close" type="button" data-close-modal="checkout-modal"><i data-lucide="x"></i></button>
+      </div>
+
+      <div class="pms-modal-body">
+        <h3>Loyalty Discount</h3>
+        <div id="loyalty-checkout-panel" data-partial-swap>
+          {% if loyalty_already_redeemed %}
+            <p><b class="status-badge good-status">🎁 Loyalty discount applied</b></p>
+            <p>{{ loyalty_already_redeemed.tier.name }} member — {{ loyalty_already_redeemed.discount_percent_applied }}% loyalty discount, verified by {{ loyalty_already_redeemed.redeemed_by.get_username|default:"—" }}.</p>
+          {% elif loyalty_tier %}
+            <p><span class="pill good">🎁 Loyalty discount available</span></p>
+            <p>{{ stay.guest.name }} qualifies as a <strong>{{ loyalty_tier.name }} member</strong> — {{ loyalty_tier.discount_percent }}% off this bill.</p>
+            <form method="post" action="{% url 'loyalty:send-otp' stay.guest.pk %}" class="ds-form">
+              {% csrf_token %}
+              <button class="button primary compact" type="submit"><i data-lucide="shield-check"></i> Send OTP &amp; Apply Discount</button>
+            </form>
+          {% else %}
+            <p class="empty">{{ loyalty_ineligible_reason|default:"No loyalty discount available for this stay." }}</p>
+          {% endif %}
+        </div>
+      </div>
+
+      <form method="post" action="{% url 'reception:checkout' stay.pk %}" data-confirm="Check out {{ stay.guest.name }} now? This frees their bed and finalizes the stay — it cannot be undone.">
+        <div class="pms-modal-body">
+          {% csrf_token %}
+
+          <dl class="detail-list billing-list checkout-modal-bill">
+            <dt>Room charges</dt><dd>{% if room_charge_total is None %}<b class="status-badge warn">Pending Price</b>{% else %}₹{{ room_charge_total }}{% endif %}</dd>
+            {% for line in folio_lines %}
+            <dt>{{ line.label }}</dt><dd>₹{{ line.amount }}</dd>
+            {% empty %}
+            <dt>Purchases</dt><dd>₹0.00</dd>
+            {% endfor %}
+            {% if discount_line %}
+            <dt>{{ discount_line.label }}</dt><dd>-₹{{ discount_line.amount }}</dd>
+            {% endif %}
+            <div class="billing-divider"></div>
+            <dt>Subtotal</dt><dd>₹{{ grand_total }}</dd>
+            <dt>Amount Paid</dt><dd>₹{{ amount_paid }}</dd>
+            <div class="billing-divider"></div>
+            <dt><strong>Balance Due</strong></dt><dd><strong>₹{{ balance_due }}</strong></dd>
+          </dl>
+
+          <div class="form-grid">
+            <div>
+              <label>Room Price (Total)</label>
+              <input type="number" step="0.01" name="room_price" class="form-control" {% if stay.room_price %}value="{{ stay.room_price }}"{% endif %} {% if stay.room_price is None and stay.booking_source != 'walk_in' %}placeholder="Enter OTA payout amount"{% endif %} required>
+              <small class="form-text">{% if stay.booking_source != 'walk_in' %}OTA Booking: Enter final room revenue.{% endif %}</small>
+            </div>
+
+            <div>
+              <label>Amount Paid Now</label>
+              <input type="number" step="0.01" name="amount_paid" class="form-control" value="{{ balance_due }}">
+              <small class="form-text">Payment status is calculated automatically — pay the full balance to mark the stay Paid.</small>
+            </div>
+
+            <div>
+              <label>Payment Method</label>
+              <select name="payment_method" class="form-control">
+                <option value="cash">Cash</option>
+                <option value="upi">UPI</option>
+                <option value="card">Card</option>
+                <option value="online">Online</option>
+              </select>
+            </div>
+
+            <div>
+              <label>Transaction Reference</label>
+              <input type="text" name="reference" class="form-control" placeholder="Optional">
+            </div>
+
+            <div>
+              <label>Current Bed Status</label>
+              {{ checkout_form.bed_status }}
+            </div>
+
+            <div class="span-all">
+              <label>Checkout Notes</label>
+              <textarea name="notes" class="form-control" rows="2" placeholder="Optional notes..."></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="pms-modal-footer">
+          <a class="button ghost" href="{% url 'reception:invoice_pdf' stay.pk %}" target="_blank"><i data-lucide="printer"></i> Print Invoice</a>
+          <button type="button" class="button ghost" data-close-modal="checkout-modal">Cancel</button>
+          <button type="submit" class="button primary"><i data-lucide="check"></i> Confirm Checkout</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- ── Change Room Modal ── -->
+    <dialog id="change-room-modal" class="pms-modal">
+      <div class="pms-modal-header">
+        <h2>Change Room / Bed</h2>
+        <button class="pms-modal-close" type="button" data-close-modal="change-room-modal"><i data-lucide="x"></i></button>
+      </div>
+      <form method="post" action="{% url 'reception:change_room' stay.pk %}" class="ds-form">
+        <div class="pms-modal-body">
+          {% csrf_token %}
+          {% include "core/partials/form_fields.html" with form=room_change_form %}
+          <p class="form-text">Current bed moves to cleaning status once the change is confirmed.</p>
+        </div>
+        <div class="pms-modal-footer">
+          <button type="button" class="button ghost" data-close-modal="change-room-modal">Cancel</button>
+          <button class="button gold" type="submit"><i data-lucide="repeat-2"></i> Change room</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- ── Extend Stay Modal ── -->
+    <dialog id="extend-modal" class="pms-modal">
+      <div class="pms-modal-header">
+        <h2>Extend Stay</h2>
+        <button class="pms-modal-close" type="button" data-close-modal="extend-modal"><i data-lucide="x"></i></button>
+      </div>
+      <form method="post" action="{% url 'reception:extend_stay' stay.pk %}">
+        <div class="pms-modal-body">
+          {% csrf_token %}
+          <label>New checkout date</label>
+          <input type="date" name="new_checkout_date" class="form-control" min="{{ stay.checkout_date|date:'Y-m-d' }}" required>
+          <p class="form-text">Current checkout: {{ stay.checkout_date|date:"d M Y" }}</p>
+        </div>
+        <div class="pms-modal-footer">
+          <button type="button" class="button ghost" data-close-modal="extend-modal">Cancel</button>
+          <button class="button gold" type="submit"><i data-lucide="calendar-plus"></i> Extend stay</button>
+        </div>
+      </form>
+    </dialog>
+    {% endif %}
+
+    <!-- ── Add Note Modal ── -->
+    <dialog id="notes-modal" class="pms-modal">
+      <div class="pms-modal-header">
+        <h2>Add Note</h2>
+        <button class="pms-modal-close" type="button" data-close-modal="notes-modal"><i data-lucide="x"></i></button>
+      </div>
+      <form method="post" action="{% url 'reception:add_stay_note' stay.pk %}" class="ds-form">
+        <div class="pms-modal-body">
+          {% csrf_token %}
+          {% include "core/partials/form_fields.html" with form=note_form %}
+        </div>
+        <div class="pms-modal-footer">
+          <button type="button" class="button ghost" data-close-modal="notes-modal">Cancel</button>
+          <button class="button primary" type="submit"><i data-lucide="notebook-pen"></i> Add note</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- ── Right Column — Timeline ── -->
+    <aside class="stay-sidebar">
+
+      <!-- ── Guest Info Card ── -->
+      <article class="premium-card">
+        <div class="card-head"><h2>Guest</h2></div>
+        <div class="stay-guest-card">
+          <span class="avatar large">{{ stay.guest.name|first }}</span>
+          <div>
+            <strong>{{ stay.guest.name }}</strong>
+            <small>{{ stay.guest.mobile_number }}</small>
+            <small>{{ stay.guest.nationality }} · {{ stay.guest.id_type }} {{ stay.guest.id_number }}</small>
+          </div>
+        </div>
+      </article>
+
+      <!-- ── Payments ── -->
+      <article class="premium-card">
+        <div class="card-head"><h2>Payments</h2><span>{{ payments|length }} records</span></div>
+        {% for payment in payments %}
+          <div class="stay-payment-item">
+            <div>
+              <strong>₹{{ payment.amount }}</strong>
+              <small>{{ payment.get_method_display }}</small>
+            </div>
+            <div>
+              <span class="guest-tag {% if payment.status == 'collected' %}good{% else %}danger{% endif %}">{{ payment.get_status_display }}</span>
+              <small>{{ payment.paid_at|date:"d M H:i" }}</small>
+            </div>
+          </div>
+        {% empty %}
+          <p class="empty">No payments recorded.</p>
+        {% endfor %}
+      </article>
+
+      <!-- ── Stay Timeline ── -->
+      <article class="premium-card">
+        <div class="card-head"><h2>Stay Timeline</h2></div>
+        <div class="stay-timeline">
+          {% for event in timeline %}
+            <div class="timeline-item {{ event.status }}">
+              <div class="timeline-dot">
+                <i data-lucide="{{ event.icon }}"></i>
+              </div>
+              <div class="timeline-content">
+                <strong>{{ event.label }}</strong>
+                <span>{{ event.detail }}</span>
+                <time>{{ event.time|date:"d M Y H:i" }}</time>
+              </div>
+            </div>
+          {% empty %}
+            <p class="empty">No timeline events yet.</p>
+          {% endfor %}
+        </div>
+      </article>
+
+    </aside>
+  </div>
+
 </section>
+{% endblock %}
 
-<section class="dashboard-grid">
-  <article class="premium-card">
-    <div class="card-head"><h2>Stay Details</h2><span>{{ stay.check_in_date }} - {{ stay.checkout_date }}</span></div>
-    <dl class="detail-list">
-      <dt>Bed</dt><dd>{% if stay.bed %}{{ stay.bed.room.name }} / {{ stay.bed.label }}{% else %}Unassigned{% endif %}</dd>
-      <dt>Payment</dt><dd>{{ stay.get_payment_status_display }}</dd>
-      <dt>Purpose</dt><dd>{{ stay.purpose_of_visit }}</dd>
-      <dt>Approved</dt><dd>{{ stay.approved_at|default:"Pending" }}</dd>
-    </dl>
-  </article>
-
-  <article class="premium-card">
-    <div class="card-head"><h2>Checkout</h2><span>Payment must be paid/refunded</span></div>
-    <form method="post" action="{% url 'reception:checkout' stay.pk %}" class="form-card">
-      {% csrf_token %}
-      {{ checkout_form.as_p }}
-      <button class="button primary" type="submit"><i data-lucide="log-out"></i> Checkout guest</button>
-    </form>
-  </article>
-
-  <article class="premium-card">
-    <div class="card-head"><h2>Room / Bed Change</h2><span>Current bed moves to cleaning</span></div>
-    <form method="post" action="{% url 'reception:change_room' stay.pk %}" class="form-card">
-      {% csrf_token %}
-      {{ room_change_form.as_p }}
-      <button class="button gold" type="submit"><i data-lucide="repeat-2"></i> Change room</button>
-    </form>
-  </article>
-
-  <article class="premium-card">
-    <div class="card-head"><h2>Notes & Issues</h2><span>Reception operational notes</span></div>
-    <form method="post" action="{% url 'reception:add_stay_note' stay.pk %}" class="form-card">
-      {% csrf_token %}
-      {{ note_form.as_p }}
-      <button class="button primary" type="submit"><i data-lucide="notebook-pen"></i> Add note</button>
-    </form>
-    <div class="activity-feed premium-feed">
-      {% for note in notes %}
-        <article><span class="feed-icon"><i data-lucide="notebook-tabs"></i></span><div><strong>{{ note.get_note_type_display }}</strong><p>{{ note.body }}</p></div><time>{{ note.created_at|time:"H:i" }}</time></article>
-      {% empty %}
-        <p class="empty">No stay notes yet.</p>
-      {% endfor %}
-    </div>
-  </article>
-</section>
+{% block extra_scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  // A verified loyalty discount changes the bill's totals, which the
+  // checkout form's fields (grand total, prefilled amount-paid) only show
+  // correctly from a fresh render — see loyalty/templates/loyalty/partials/
+  // success.html, which reloads to ?open_checkout=1 right after applying a
+  // discount so the reopened modal reflects the new balance.
+  if (new URLSearchParams(window.location.search).get('open_checkout') === '1') {
+    const modal = document.getElementById('checkout-modal');
+    if (modal && typeof modal.showModal === 'function') modal.showModal();
+  }
+});
+</script>
 {% endblock %}

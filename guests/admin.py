@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Guest, GuestCheckinSession, GuestDocument, GuestFlag, GuestLivePhoto, GuestStay, GuestStayNote, RoomChange
+from .models import Guest, GuestCheckinSession, GuestDocument, GuestFlag, GuestLivePhoto, GuestStay, GuestStayNote, GuestTravelDetail, RoomChange
 
 
 class GuestFlagInline(admin.TabularInline):
@@ -10,7 +10,8 @@ class GuestFlagInline(admin.TabularInline):
 
 @admin.register(Guest)
 class GuestAdmin(admin.ModelAdmin):
-    list_display = ('name', 'mobile_number', 'nationality', 'id_type', 'id_number', 'updated_at')
+    list_display = ('name', 'mobile_number', 'nationality', 'is_foreign_national', 'date_of_birth', 'id_type', 'id_number', 'updated_at')
+    list_filter = ('is_foreign_national',)
     search_fields = ('name', 'mobile_number', 'id_number', 'nationality')
     inlines = [GuestFlagInline]
 
@@ -31,9 +32,16 @@ class GuestStayAdmin(admin.ModelAdmin):
 
 @admin.register(GuestDocument)
 class GuestDocumentAdmin(admin.ModelAdmin):
-    list_display = ('guest', 'property', 'original_filename', 'compressed', 'created_at')
-    list_filter = ('property', 'compressed', 'created_at')
+    list_display = ('guest', 'property', 'document_type', 'original_filename', 'compressed', 'created_at')
+    list_filter = ('property', 'document_type', 'compressed', 'created_at')
     search_fields = ('guest__name', 'guest__mobile_number', 'original_filename')
+
+
+@admin.register(GuestTravelDetail)
+class GuestTravelDetailAdmin(admin.ModelAdmin):
+    list_display = ('guest', 'property', 'passport_number', 'visa_number', 'passport_expiry_date', 'visa_expiry_date', 'created_at')
+    list_filter = ('property', 'created_at')
+    search_fields = ('guest__name', 'guest__mobile_number', 'passport_number', 'visa_number')
 
 
 @admin.register(GuestLivePhoto)

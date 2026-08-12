@@ -1,0 +1,48 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Visa Details - Dormer Community{% endblock %}
+{% block content %}
+<section class="ci-screen">
+  <div class="ci-card">
+    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+
+    <nav class="ci-steps" aria-label="Check-in progress">
+      <span class="ci-step done"><i data-lucide="check"></i>Mobile</span>
+      <span class="ci-step done"><i data-lucide="check"></i>OTP</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Details</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Passport</span>
+      <span class="ci-step active">Visa</span>
+      <span class="ci-step">Address</span>
+      <span class="ci-step">Documents</span>
+      <span class="ci-step">Review</span>
+    </nav>
+
+    <div class="ci-body">
+      <p class="ci-kicker">{{ session.property.name }}</p>
+      <h1 class="ci-heading">Visa Details</h1>
+      <p class="ci-sub">Enter your Indian visa details exactly as shown on your visa.</p>
+
+      <form method="post" class="ci-form">
+        {% csrf_token %}
+        <div class="ci-field-grid">
+          <label class="ci-label">Visa number{{ form.visa_number }}</label>
+          <label class="ci-label">Type of visa{{ form.visa_type }}</label>
+          <label class="ci-label">Place of issue{{ form.visa_place_of_issue }}</label>
+          <label class="ci-label">Date of issue{{ form.visa_issue_date }}</label>
+          <label class="ci-label">Valid till (expiry){{ form.visa_expiry_date }}</label>
+        </div>
+        <datalist id="visa-type-options">
+          {% for suggestion in form.visa_type_suggestions %}<option value="{{ suggestion }}">{% endfor %}
+        </datalist>
+
+        {% if form.non_field_errors %}<p class="ci-field-error">{{ form.non_field_errors|join:", " }}</p>{% endif %}
+        {% for field in form %}{% if field.errors %}<p class="ci-field-error">{{ field.label }}: {{ field.errors|join:", " }}</p>{% endif %}{% endfor %}
+
+        <p class="ci-security-micro"><i data-lucide="shield-check"></i> Required for foreign guest registration (Form C).</p>
+
+        <button class="ci-btn-primary" type="submit">Continue <i data-lucide="arrow-right"></i></button>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

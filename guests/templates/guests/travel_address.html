@@ -1,0 +1,46 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Travel Details - Dormer Community{% endblock %}
+{% block content %}
+<section class="ci-screen">
+  <div class="ci-card">
+    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+
+    <nav class="ci-steps" aria-label="Check-in progress">
+      <span class="ci-step done"><i data-lucide="check"></i>Mobile</span>
+      <span class="ci-step done"><i data-lucide="check"></i>OTP</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Details</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Passport</span>
+      <span class="ci-step done"><i data-lucide="check"></i>Visa</span>
+      <span class="ci-step active">Address</span>
+      <span class="ci-step">Documents</span>
+      <span class="ci-step">Review</span>
+    </nav>
+
+    <div class="ci-body">
+      <p class="ci-kicker">{{ session.property.name }}</p>
+      <h1 class="ci-heading">Travel Details</h1>
+      <p class="ci-sub">A few last details required for your foreign guest registration.</p>
+
+      <form method="post" class="ci-form">
+        {% csrf_token %}
+        <div class="ci-field-grid">
+          <label class="ci-label">Arrived from (city/country){{ form.arrived_from }}</label>
+          <label class="ci-label">Date of arrival in India{{ form.date_of_arrival_in_india }}</label>
+          <label class="ci-label">Purpose of visit{{ form.purpose_of_visit_c_form }}</label>
+          <label class="ci-label">Next destination (optional){{ form.next_destination }}</label>
+          <label class="ci-label ci-label--full">Local reference address in India (optional){{ form.india_reference_address }}</label>
+          <label class="ci-label ci-checkbox-label">{{ form.employed_in_india }} Are you employed in India?</label>
+        </div>
+
+        {% if form.non_field_errors %}<p class="ci-field-error">{{ form.non_field_errors|join:", " }}</p>{% endif %}
+        {% for field in form %}{% if field.errors %}<p class="ci-field-error">{{ field.label }}: {{ field.errors|join:", " }}</p>{% endif %}{% endfor %}
+
+        <p class="ci-security-micro"><i data-lucide="shield-check"></i> Reception will verify these details before approval.</p>
+
+        <button class="ci-btn-primary" type="submit">Continue to Documents <i data-lucide="arrow-right"></i></button>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

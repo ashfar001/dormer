@@ -1,7 +1,7 @@
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
 
+from accounts.permissions import role_required, scope_queryset
 from audit.utils import log_action
 
 from .forms import ChannelIntegrationForm, DynamicRateRuleForm, NotificationLogForm, NotificationTemplateForm
@@ -16,39 +16,24 @@ from .models import (
 )
 
 
-def _staff_property(user):
-    profile = getattr(user, 'staff_profile', None)
-    return getattr(profile, 'property', None)
-
-
-def _scope(queryset, user):
-    property_obj = _staff_property(user)
-    if property_obj and not user.is_superuser:
-        return queryset.filter(property=property_obj)
-    return queryset
-
-
-@login_required
+@role_required()
 def dashboard(request):
-    sync_logs = ChannelSyncLog.objects.select_related('integration')
-    property_obj = _staff_property(request.user)
-    if property_obj and not request.user.is_superuser:
-        sync_logs = sync_logs.filter(integration__property=property_obj)
+    sync_logs = scope_queryset(request, ChannelSyncLog.objects.select_related('integration'), field='integration__property')
     context = {
-        'channels': _scope(ChannelIntegration.objects.all(), request.user),
+        'channels': scope_queryset(request, ChannelIntegration.objects.all()),
         'sync_logs': sync_logs[:12],
-        'reservations': _scope(ChannelReservation.objects.select_related('integration'), request.user)[:12],
-        'rate_rules': _scope(DynamicRateRule.objects.all(), request.user)[:12],
-        'templates': _scope(NotificationTemplate.objects.all(), request.user)[:12],
-        'notifications': _scope(NotificationLog.objects.select_related('guest', 'stay'), request.user)[:12],
-        'insights': _scope(AIReportInsight.objects.all(), request.user)[:8],
+        'reservations': scope_queryset(request, ChannelReservation.objects.select_related('integration'))[:12],
+        'rate_rules': scope_queryset(request, DynamicRateRule.objects.all())[:12],
+        'templates': scope_queryset(request, NotificationTemplate.objects.all())[:12],
+        'notifications': scope_queryset(request, NotificationLog.objects.select_related('guest', 'stay'))[:12],
+        'insights': scope_queryset(request, AIReportInsight.objects.all())[:8],
     }
     return render(request, 'integrations/dashboard.html', context)
 
 
-@login_required
+@role_required(require_property=True)
 def add_channel(request):
-    property_obj = _staff_property(request.user)
+    property_obj = request.active_property
     form = ChannelIntegrationForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
         channel = form.save(commit=False)
@@ -60,9 +45,9 @@ def add_channel(request):
     return render(request, 'integrations/form.html', {'form': form, 'title': 'Add Channel Integration'})
 
 
-@login_required
+@role_required(require_property=True)
 def add_rate_rule(request):
-    property_obj = _staff_property(request.user)
+    property_obj = request.active_property
     form = DynamicRateRuleForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
         rule = form.save(commit=False)
@@ -74,9 +59,9 @@ def add_rate_rule(request):
     return render(request, 'integrations/form.html', {'form': form, 'title': 'Add Dynamic Rate Rule'})
 
 
-@login_required
+@role_required(require_property=True)
 def add_template(request):
-    property_obj = _staff_property(request.user)
+    property_obj = request.active_property
     form = NotificationTemplateForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
         template = form.save(commit=False)
@@ -88,9 +73,9 @@ def add_template(request):
     return render(request, 'integrations/form.html', {'form': form, 'title': 'Add Notification Template'})
 
 
-@login_required
+@role_required(require_property=True)
 def log_notification(request):
-    property_obj = _staff_property(request.user)
+    property_obj = request.active_property
     form = NotificationLogForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
         notification = form.save(commit=False)
