@@ -8015,6 +8015,51 @@ dialog {
   grid-column: 1 / -1;
 }
 
+/* ── ID proof selector — tappable boxes instead of a text ID number field;
+   the guest only picks which document they'll show at the desk, reception
+   verifies the actual document during the ID upload/review step. ── */
+.ci-id-type-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ci-id-type-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 44px;
+  padding: 9px 10px;
+  border: 1.5px solid var(--ci-border);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ci-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border .15s ease, box-shadow .15s ease, background .15s ease;
+}
+
+.ci-id-type-box input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.ci-id-type-box:hover {
+  border-color: var(--ci-blue);
+}
+
+.ci-id-type-box.selected {
+  border-color: var(--ci-blue);
+  background: rgba(19, 22, 181, .06);
+  box-shadow: 0 0 0 3px rgba(19, 22, 181, .10);
+  color: var(--ci-blue);
+}
+
 /* ── Upload zone ── */
 .ci-upload-zone {
   width: 100%;

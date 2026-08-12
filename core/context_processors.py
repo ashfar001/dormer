@@ -14,6 +14,7 @@ SETTINGS_SECTIONS = [
     ('core:settings_security', 'security', 'Security', 'lock-keyhole'),
     ('core:settings_retention', 'retention', 'Retention Policies', 'archive'),
     ('core:settings_storage', 'storage', 'Storage', 'hard-drive'),
+    ('vault:vault_library', 'guest_files', 'Guest Files', 'folder-lock'),
     ('core:settings_system', 'system', 'System Settings', 'settings-2'),
 ]
 
@@ -79,7 +80,7 @@ def shell_context(request):
         property_obj = get_active_property(request)
         can_switch_property = is_global_admin(user)
         if can_switch_property:
-            switchable_properties = Property.objects.order_by('name')
+            switchable_properties = Property.objects.filter(is_active=True).order_by('name')
         sessions = GuestCheckinSession.objects.pending().filter(status=GuestCheckinSession.Status.PENDING_RECEPTION)
         if property_obj is not None or not can_switch_property:
             sessions = sessions.filter(property=property_obj)

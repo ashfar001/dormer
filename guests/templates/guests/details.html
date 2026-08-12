@@ -36,6 +36,17 @@
           <label class="ci-label">Departure date{{ form.checkout_date }}</label>
           <label class="ci-label">Guests{{ form.guest_count }}</label>
           <label class="ci-label">Purpose of visit{{ form.purpose_of_visit }}</label>
+          <div class="ci-label ci-label--full">
+            ID proof
+            <div class="ci-id-type-grid">
+              {% for value, label in form.fields.id_type.choices %}
+                <label class="ci-id-type-box{% if form.id_type.value == value %} selected{% endif %}">
+                  <input type="radio" name="id_type" value="{{ value }}" {% if form.id_type.value == value %}checked{% endif %} required>
+                  <span>{{ label }}</span>
+                </label>
+              {% endfor %}
+            </div>
+          </div>
           <label class="ci-label ci-label--full">Address{{ form.address }}</label>
           <label class="ci-label ci-label--full">Room preference{{ form.room_preference }}</label>
         </div>
@@ -52,4 +63,12 @@
     </div>
   </div>
 </section>
+<script>
+document.querySelectorAll('.ci-id-type-box input').forEach(function(input) {
+  input.addEventListener('change', function() {
+    document.querySelectorAll('.ci-id-type-box').forEach(function(box) { box.classList.remove('selected'); });
+    input.closest('.ci-id-type-box').classList.add('selected');
+  });
+});
+</script>
 {% endblock %}

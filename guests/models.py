@@ -10,10 +10,7 @@ from django.utils import timezone
 
 
 from .countries import EXEMPT_NATIONALITIES
-from .storage import PrivateMediaStorage
-
-
-private_storage = PrivateMediaStorage()
+from .storage import get_private_storage
 
 
 def private_upload_path(instance, filename):
@@ -322,11 +319,34 @@ class GuestTravelDetail(models.Model):
                 raise ValidationError('Visa must remain valid through the checkout date.')
 
 
+_ID_TYPE_TO_DOCUMENT_TYPE = {
+    'PAN Card': 'pan_card',
+    'Driving License': 'driving_licence',
+    'Passport': 'passport_bio',
+    'Aadhaar Card': 'aadhaar_other_id',
+    'Voter ID': 'aadhaar_other_id',
+    'Other Government ID': 'aadhaar_other_id',
+}
+
+
+def document_type_for_id_type(id_type):
+    """Best-effort mapping from Guest.id_type free text to a GuestDocument
+    category, used when saving a new upload so the vault can bucket ID
+    proofs by type instead of lumping everything under generic "ID Proof".
+    Falls back to ID_PROOF for anything unrecognised — never raises.
+    """
+    return _ID_TYPE_TO_DOCUMENT_TYPE.get(id_type, 'id_proof')
+
+
 class GuestDocument(models.Model):
     class DocumentType(models.TextChoices):
         ID_PROOF = 'id_proof', 'ID Proof'
+        PAN_CARD = 'pan_card', 'PAN Card'
+        AADHAAR_OTHER_ID = 'aadhaar_other_id', 'Aadhaar / Other Government ID'
+        DRIVING_LICENCE = 'driving_licence', 'Driving Licence'
         PASSPORT_BIO = 'passport_bio', 'Passport (bio page)'
         VISA_PAGE = 'visa_page', 'Visa page'
+        OTHER = 'other', 'Other document'
 
     guest = models.ForeignKey(Guest, on_delete=models.CASCADE, related_name='documents')
     session = models.ForeignKey(GuestCheckinSession, on_delete=models.SET_NULL, null=True, blank=True, related_name='documents')
@@ -334,7 +354,7 @@ class GuestDocument(models.Model):
     document_type = models.CharField(max_length=20, choices=DocumentType.choices, default=DocumentType.ID_PROOF)
     file = models.FileField(
         upload_to=private_upload_path,
-        storage=private_storage,
+        storage=get_private_storage,
         validators=[FileExtensionValidator(['jpg', 'jpeg', 'png', 'webp', 'pdf'])],
     )
     original_filename = models.CharField(max_length=255)
@@ -363,7 +383,7 @@ class GuestLivePhoto(models.Model):
     session = models.ForeignKey(GuestCheckinSession, on_delete=models.SET_NULL, null=True, blank=True, related_name='live_photos')
     stay = models.ForeignKey(GuestStay, on_delete=models.SET_NULL, null=True, blank=True, related_name='live_photos')
     property = models.ForeignKey('properties.Property', on_delete=models.CASCADE, related_name='guest_live_photos')
-    file = models.ImageField(upload_to=private_upload_path, storage=private_storage)
+    file = models.ImageField(upload_to=private_upload_path, storage=get_private_storage)
     captured_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
     captured_at = models.DateTimeField(default=timezone.now)
     original_filename = models.CharField(max_length=255, blank=True)

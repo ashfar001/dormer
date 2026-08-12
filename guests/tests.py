@@ -18,7 +18,7 @@ from bookings.models import Booking
 from properties.models import Bed, Property, Room
 
 from .c_form import validate_c_form_completeness
-from .models import Guest, GuestCheckinSession, GuestDocument, GuestLivePhoto, GuestStay, GuestTravelDetail
+from .models import Guest, GuestCheckinSession, GuestDocument, GuestLivePhoto, GuestStay, GuestTravelDetail, document_type_for_id_type
 from .otp_service import check_rate_limit, generate_otp, hash_otp, verify_otp
 from .passport_scan import FieldExtraction, PassportScanResult
 from .services import approve_checkin, change_room, checkout_stay, expire_pending_sessions, extend_stay, reject_checkin
@@ -444,6 +444,327 @@ class SecureFileTests(DormerPMSTestCase):
         self.client.login(username='other', password='pass12345')
         response = self.client.get(reverse('secure:document', args=[self.document.pk]))
         self.assertEqual(response.status_code, 404)
+
+
+class GuestFilesVaultTests(DormerPMSTestCase):
+    def setUp(self):
+        super().setUp()
+        self.admin_user = get_user_model().objects.create_user(username='propadmin', password='adminpass123')
+        self.admin_user.staff_profile.role = StaffProfile.Role.PROPERTY_ADMIN
+        self.admin_user.staff_profile.property = self.property
+        self.admin_user.staff_profile.save()
+        self.foreign_guest = Guest.objects.create(
+            name='John Foreigner',
+            mobile_number='8888888888',
+            address='Abroad',
+            nationality='American',
+            gender=Guest.Gender.MALE,
+            id_type='Passport',
+            id_number='PP999',
+            is_foreign_national=True,
+        )
+        self.passport_doc = GuestDocument.objects.create(
+            guest=self.foreign_guest,
+            property=self.property,
+            document_type=GuestDocument.DocumentType.PASSPORT_BIO,
+            file=SimpleUploadedFile('passport.jpg', b'passport-bytes', content_type='image/jpeg'),
+            original_filename='passport.jpg',
+            file_size=10,
+        )
+        cache.clear()
+
+    def _unlock_vault(self, password):
+        return self.client.post(reverse('vault:vault_reauth'), {'password': password})
+
+    def test_receptionist_cannot_access_guest_files_even_with_direct_url(self):
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.get(reverse('vault:vault_library'))
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_user_redirected_to_login(self):
+        response = self.client.get(reverse('vault:vault_library'))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response.url)
+
+    def test_property_admin_without_reauth_is_redirected_to_verification(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        response = self.client.get(reverse('vault:vault_library'))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse('vault:vault_reauth'), response.url)
+
+    def test_wrong_password_does_not_unlock_and_is_logged(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        response = self._unlock_vault('wrong-password')
+        self.assertEqual(response.status_code, 200)
+        library_response = self.client.get(reverse('vault:vault_library'))
+        self.assertEqual(library_response.status_code, 302)
+        self.assertTrue(AuditLog.objects.filter(action='guest_files.reauth_failed').exists())
+
+    def test_repeated_failed_attempts_lock_out_reauth(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        for _ in range(5):
+            self._unlock_vault('wrong-password')
+        response = self.client.get(reverse('vault:vault_reauth'))
+        self.assertContains(response, 'locked')
+
+    def test_correct_password_unlocks_and_logs_success(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        response = self._unlock_vault('adminpass123')
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(AuditLog.objects.filter(action='guest_files.reauth_success').exists())
+
+        library_response = self.client.get(reverse('vault:vault_library'))
+        self.assertEqual(library_response.status_code, 200)
+        self.assertContains(library_response, 'Asha Kumar')
+        self.assertContains(library_response, 'Foreign Guest')
+
+    def test_domestic_guest_shows_no_foreign_badge(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('adminpass123')
+        response = self.client.get(reverse('vault:vault_library'))
+        self.assertContains(response, 'Asha Kumar')
+        self.assertNotContains(response, 'Domestic Guest')
+
+    def test_search_matches_document_filename(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('adminpass123')
+        response = self.client.get(reverse('vault:vault_library'), {'q': 'passport.jpg'})
+        self.assertContains(response, 'John Foreigner')
+        self.assertNotContains(response, 'Asha Kumar')
+
+    def test_exact_date_filter(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('adminpass123')
+        today = timezone.localdate().isoformat()
+        response = self.client.get(reverse('vault:vault_library'), {'date': today})
+        self.assertContains(response, 'John Foreigner')
+
+        tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
+        empty_response = self.client.get(reverse('vault:vault_library'), {'date': tomorrow})
+        self.assertNotContains(empty_response, 'John Foreigner')
+
+    def test_date_range_filter(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('adminpass123')
+        today = timezone.localdate().isoformat()
+        response = self.client.get(reverse('vault:vault_library'), {'date_from': today, 'date_to': today})
+        self.assertContains(response, 'John Foreigner')
+
+        past = (timezone.localdate() - timedelta(days=5)).isoformat()
+        older = (timezone.localdate() - timedelta(days=3)).isoformat()
+        empty_response = self.client.get(reverse('vault:vault_library'), {'date_from': past, 'date_to': older})
+        self.assertNotContains(empty_response, 'John Foreigner')
+
+    def test_logout_clears_vault_verification(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('adminpass123')
+        self.client.get(reverse('vault:vault_library'))
+        self.client.logout()
+        self.client.login(username='propadmin', password='adminpass123')
+        response = self.client.get(reverse('vault:vault_library'))
+        self.assertEqual(response.status_code, 302)
+
+    def test_document_view_and_download_are_audit_logged(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('adminpass123')
+
+        self.client.get(reverse('vault:vault_document', args=[self.passport_doc.pk]))
+        self.assertTrue(AuditLog.objects.filter(action='guest_files.document_viewed').exists())
+
+        self.client.get(reverse('vault:vault_document', args=[self.passport_doc.pk]) + '?download=1')
+        self.assertTrue(AuditLog.objects.filter(action='guest_files.document_downloaded').exists())
+
+    def test_property_admin_cannot_access_other_property_documents(self):
+        other_doc = GuestDocument.objects.create(
+            guest=self.guest,
+            property=self.other_property,
+            document_type=GuestDocument.DocumentType.VISA_PAGE,
+            file=SimpleUploadedFile('visa.jpg', b'visa-bytes', content_type='image/jpeg'),
+            original_filename='visa.jpg',
+            file_size=10,
+        )
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('adminpass123')
+        response = self.client.get(reverse('vault:vault_document', args=[other_doc.pk]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_settings_page_shows_guest_files_tab_for_property_admin(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('adminpass123')
+        response = self.client.get(reverse('vault:vault_library'))
+        self.assertContains(response, 'Guest Files')
+
+    def test_pan_card_upload_categorised_separately_from_generic_id_proof(self):
+        self.guest.id_type = 'PAN Card'
+        self.guest.save(update_fields=['id_type'])
+        pan_doc = GuestDocument.objects.create(
+            guest=self.guest, property=self.property,
+            document_type=document_type_for_id_type(self.guest.id_type),
+            file=SimpleUploadedFile('pan.jpg', b'pan-bytes', content_type='image/jpeg'),
+            original_filename='pan.jpg', file_size=10,
+        )
+        self.assertEqual(pan_doc.document_type, GuestDocument.DocumentType.PAN_CARD)
+
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('adminpass123')
+        response = self.client.get(reverse('vault:vault_library'))
+        self.assertContains(response, 'PAN CARD')
+        self.assertContains(response, 'pan.jpg')
+
+    def test_desk_upload_maps_id_type_to_document_category(self):
+        self.guest.id_type = 'Driving License'
+        self.guest.save(update_fields=['id_type'])
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.post(reverse('reception:upload_document', args=[self.session.pk]), {
+            'file': SimpleUploadedFile('dl.jpg', b'dl-bytes', content_type='image/jpeg'),
+        })
+        self.assertEqual(response.status_code, 302)
+        newest = GuestDocument.objects.filter(guest=self.guest).order_by('-created_at').first()
+        self.assertEqual(newest.document_type, GuestDocument.DocumentType.DRIVING_LICENCE)
+
+    def test_existing_legacy_document_types_still_render(self):
+        # self.document (from base setUp) is a plain, pre-existing ID_PROOF
+        # record — the redesign must not lose or miscategorise it.
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('adminpass123')
+        response = self.client.get(reverse('vault:vault_library'))
+        self.assertContains(response, 'ID PROOF')
+        self.assertContains(response, self.document.original_filename)
+
+
+class VaultZipDownloadTests(DormerPMSTestCase):
+    def setUp(self):
+        super().setUp()
+        self.admin_user = get_user_model().objects.create_user(username='vaultadmin', password='vaultpass123')
+        self.admin_user.staff_profile.role = StaffProfile.Role.PROPERTY_ADMIN
+        self.admin_user.staff_profile.property = self.property
+        self.admin_user.staff_profile.save()
+        cache.clear()
+        self.client.login(username='vaultadmin', password='vaultpass123')
+        self.client.post(reverse('vault:vault_reauth'), {'password': 'vaultpass123'})
+
+        self.passport_doc = GuestDocument.objects.create(
+            guest=self.guest, property=self.property,
+            document_type=GuestDocument.DocumentType.PASSPORT_BIO,
+            file=SimpleUploadedFile('passport.jpg', b'passport-bytes', content_type='image/jpeg'),
+            original_filename='passport.jpg', file_size=10,
+        )
+        self.other_id_doc = GuestDocument.objects.create(
+            guest=self.guest, property=self.property,
+            document_type=GuestDocument.DocumentType.OTHER,
+            file=SimpleUploadedFile('extra.pdf', b'%PDF-1.4 extra', content_type='application/pdf'),
+            original_filename='extra.pdf', file_size=10,
+        )
+
+    def _zip_names(self, response):
+        import zipfile
+        with zipfile.ZipFile(BytesIO(response.content)) as archive:
+            return archive.namelist()
+
+    def test_zip_download_filtered_by_category_contains_only_that_category(self):
+        response = self.client.get(reverse('vault:vault_zip'), {'doc_type': 'passport'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'application/zip')
+        names = self._zip_names(response)
+        self.assertTrue(any(n.startswith('Passport/') for n in names))
+        self.assertFalse(any(n.startswith('Other/') for n in names))
+
+    def test_zip_download_respects_date_range(self):
+        tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
+        response = self.client.get(reverse('vault:vault_zip'), {'date_from': tomorrow, 'date_to': tomorrow})
+        self.assertEqual(response.status_code, 302)  # no matches -> redirected with a message, no empty zip
+
+    def test_zip_download_selected_files_only(self):
+        response = self.client.post(reverse('vault:vault_zip'), {'files': [f'document:{self.passport_doc.pk}']})
+        self.assertEqual(response.status_code, 200)
+        names = self._zip_names(response)
+        self.assertEqual(len(names), 1)
+        self.assertTrue(names[0].startswith('Passport/'))
+
+    def test_zip_selection_ignores_files_outside_property_scope(self):
+        foreign_property_doc = GuestDocument.objects.create(
+            guest=self.guest, property=self.other_property,
+            document_type=GuestDocument.DocumentType.OTHER,
+            file=SimpleUploadedFile('cross.jpg', b'cross-bytes', content_type='image/jpeg'),
+            original_filename='cross.jpg', file_size=10,
+        )
+        response = self.client.post(reverse('vault:vault_zip'), {
+            'files': [f'document:{self.passport_doc.pk}', f'document:{foreign_property_doc.pk}'],
+        })
+        self.assertEqual(response.status_code, 200)
+        names = self._zip_names(response)
+        self.assertEqual(len(names), 1)
+        self.assertNotIn('cross.jpg', ''.join(names))
+
+    def test_zip_collision_safe_naming(self):
+        GuestDocument.objects.create(
+            guest=self.guest, property=self.property,
+            document_type=GuestDocument.DocumentType.OTHER,
+            file=SimpleUploadedFile('extra.pdf', b'%PDF-1.4 second', content_type='application/pdf'),
+            original_filename='extra.pdf', file_size=10,
+        )
+        response = self.client.get(reverse('vault:vault_zip'), {'doc_type': 'other'})
+        names = self._zip_names(response)
+        other_names = [n for n in names if n.startswith('Other/')]
+        self.assertEqual(len(other_names), 2)
+        self.assertEqual(len(set(other_names)), 2)  # no collision — both present under distinct names
+
+    def test_bulk_download_is_audit_logged_without_sensitive_content(self):
+        self.client.get(reverse('vault:vault_zip'), {'doc_type': 'passport'})
+        log = AuditLog.objects.filter(action='guest_files.bulk_download').latest('created_at')
+        self.assertEqual(log.metadata.get('mode'), 'filtered')
+        self.assertGreaterEqual(log.metadata.get('file_count'), 1)
+        serialized = str(log.metadata)
+        self.assertNotIn('passport.jpg', serialized)
+        self.assertNotIn('passport-bytes', serialized)
+
+    def test_c_form_appears_in_vault_only_when_complete(self):
+        foreign_guest = Guest.objects.create(
+            name='Vault Traveler', mobile_number='+19995559999', address='Abroad',
+            nationality='United States', gender=Guest.Gender.MALE, id_type='Passport', id_number='V123456',
+            is_foreign_national=True, date_of_birth=timezone.localdate() - timedelta(days=365 * 30),
+        )
+        session = GuestCheckinSession.objects.create(
+            mobile_number=foreign_guest.mobile_number, otp_verified=True, guest=foreign_guest, property=self.property,
+            expires_at=GuestCheckinSession.new_expiry(), status=GuestCheckinSession.Status.PENDING_RECEPTION,
+        )
+        stay = GuestStay.objects.create(
+            guest=foreign_guest, property=self.property, session=session,
+            check_in_date=timezone.localdate(), checkout_date=timezone.localdate() + timedelta(days=2),
+            guest_count=1, purpose_of_visit='Tourism',
+        )
+        response = self.client.get(reverse('vault:vault_library'), {'doc_type': 'c_forms'})
+        self.assertNotContains(response, f'Form-C-{stay.pk}.pdf')
+
+        GuestTravelDetail.objects.create(
+            guest=foreign_guest, session=session, stay=stay, property=self.property,
+            passport_number='V123456', passport_place_of_issue='NY',
+            passport_issue_date=timezone.localdate() - timedelta(days=300),
+            passport_expiry_date=stay.checkout_date + timedelta(days=400),
+            visa_number='VZ1', visa_issue_date=timezone.localdate() - timedelta(days=10),
+            visa_expiry_date=stay.checkout_date + timedelta(days=10), visa_type='Tourist',
+            arrived_from='Dubai', date_of_arrival_in_india=timezone.localdate(),
+            purpose_of_visit_c_form='leisure_holiday',
+        )
+        GuestDocument.objects.create(
+            guest=foreign_guest, session=session, property=self.property,
+            document_type=GuestDocument.DocumentType.PASSPORT_BIO,
+            file=SimpleUploadedFile('p.jpg', b'x', content_type='image/jpeg'),
+            original_filename='p.jpg', file_size=1,
+        )
+        GuestDocument.objects.create(
+            guest=foreign_guest, session=session, property=self.property,
+            document_type=GuestDocument.DocumentType.VISA_PAGE,
+            file=SimpleUploadedFile('v.jpg', b'x', content_type='image/jpeg'),
+            original_filename='v.jpg', file_size=1,
+        )
+        stay.approved_at = timezone.now()
+        stay.save(update_fields=['approved_at'])
+
+        response = self.client.get(reverse('vault:vault_library'), {'doc_type': 'c_forms'})
+        self.assertContains(response, f'Form-C-{stay.pk}.pdf')
+        self.assertContains(response, 'Vault Traveler')
+        self.assertContains(response, 'Foreign Guest')
 
 
 class ReceptionViewTests(DormerPMSTestCase):

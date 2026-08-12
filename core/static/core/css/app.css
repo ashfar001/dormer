@@ -2526,3 +2526,188 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* Guest Files vault — file-centric document archive */
+.vault-filter-bar { flex-wrap: wrap; }
+
+.vault-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.vault-total-count { color: var(--muted); font-size: 13px; font-weight: 700; }
+
+.vault-selection-bar {
+  position: sticky;
+  top: 8px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--dormer-blue);
+  color: #fff;
+  border-radius: 14px;
+  padding: 12px 16px;
+  margin: 16px 0;
+  box-shadow: 0 14px 34px rgba(11,13,141,.25);
+}
+
+.vault-selection-bar strong { font-size: 16px; }
+
+.vault-selection-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.vault-selection-actions .button.ghost {
+  background: rgba(255,255,255,.12);
+  border-color: rgba(255,255,255,.35);
+  color: #fff;
+}
+
+.vault-category { margin-top: 26px; }
+
+.vault-category-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.vault-category-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: .03em;
+  margin: 0;
+  color: var(--ink);
+}
+
+.vault-file-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 14px;
+}
+
+.vault-file-card {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+  background: var(--surface);
+  transition: box-shadow .15s ease, transform .15s ease;
+}
+
+.vault-file-card:hover { box-shadow: 0 14px 34px rgba(15,23,42,.08); transform: translateY(-1px); }
+
+.vault-file-select { position: absolute; top: 10px; left: 10px; z-index: 2; }
+.vault-file-select input { width: 18px; height: 18px; accent-color: var(--dormer-blue); cursor: pointer; }
+
+.vault-file-thumb {
+  display: block;
+  height: 140px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+
+.vault-file-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  cursor: zoom-in;
+}
+
+.vault-file-thumb--pdf,
+.vault-file-thumb--other {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.vault-file-thumb--pdf .lucide,
+.vault-file-thumb--other .lucide { width: 32px; height: 32px; }
+
+.vault-file-thumb--pdf span,
+.vault-file-thumb--other span { font-size: 11px; font-weight: 800; text-transform: uppercase; }
+
+.vault-file-meta { display: grid; gap: 2px; }
+
+.vault-file-name {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vault-file-guest {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.vault-file-sub { font-size: 11px; color: var(--muted); }
+.vault-file-meta time { font-size: 11px; color: var(--muted); }
+
+.vault-file-actions { display: flex; gap: 10px; }
+.vault-file-actions .document-link { font-size: 12px; }
+
+/* Lightbox */
+.vault-lightbox {
+  width: min(1100px, calc(100% - 40px));
+  background: rgba(9,11,63,.92);
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.vault-lightbox[open] { display: flex; }
+
+.vault-lightbox img {
+  max-width: calc(100% - 120px);
+  max-height: 82vh;
+  object-fit: contain;
+  border-radius: 10px;
+}
+
+.vault-lightbox-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  background: rgba(255,255,255,.15);
+  color: #fff;
+}
+
+.vault-lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  background: rgba(255,255,255,.15);
+  color: #fff;
+}
+
+.vault-lightbox-prev { left: 16px; }
+.vault-lightbox-next { right: 16px; }
+
+@media (max-width: 720px) {
+  .vault-toolbar { flex-direction: column; align-items: flex-start; }
+  .vault-selection-bar { flex-direction: column; align-items: flex-start; }
+}

@@ -1,0 +1,24 @@
+{% extends "core/base.html" %}
+{% block title %}Verify Identity - Guest Files{% endblock %}
+{% block content %}
+<section class="login-screen">
+  <div class="login-card">
+    <div class="login-copy">
+      <p class="section-kicker">Security Checkpoint</p>
+      <h1><i data-lucide="shield-alert"></i> Confirm it's you</h1>
+      <p>Guest Files contains sensitive ID, passport, and visa documents. Re-enter your password to continue.</p>
+    </div>
+    {% if locked_out %}
+      <p class="message error">Too many failed attempts. Guest Files is locked for {{ lockout_minutes }} minutes.</p>
+    {% else %}
+      <form method="post" class="ds-form">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        {% include "core/partials/form_fields.html" %}
+        <button class="button primary" type="submit"><i data-lucide="lock-keyhole"></i> Verify &amp; Continue</button>
+      </form>
+    {% endif %}
+    <p class="empty"><a href="{% url 'core:settings' %}">Back to Settings</a></p>
+  </div>
+</section>
+{% endblock %}

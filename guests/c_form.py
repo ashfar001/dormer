@@ -3,12 +3,17 @@
 Public API:
     validate_c_form_completeness(session_or_stay) -> (is_complete, missing_field_labels)
     build_c_form_context(stay)                    -> dict of every Form C field
+    render_c_form_pdf(stay)                       -> BytesIO of the PDF, or None if reportlab is missing
     c_form_pdf(request, pk)                       -> Django view, PDF response
 
 validate_c_form_completeness() is the single source of truth for "is this
 guest's Form C data complete" — imported both by the guest-facing review
 step (guests/views.py) and by the approval hard-gate (guests/services.py),
 so the two can never drift out of sync.
+
+render_c_form_pdf() is the single source of truth for the actual PDF bytes
+— imported both by the c_form_pdf view and by the Guest Files vault's ZIP
+export (guests/vault_views.py), so there is exactly one Form C generator.
 """
 
 from io import BytesIO
@@ -42,6 +47,18 @@ REQUIRED_TRAVEL_FIELDS = [
 
 def _scoped_stays(request):
     return scope_queryset(request, GuestStay.objects.select_related('guest', 'property', 'bed', 'bed__room'))
+
+
+def qualifying_c_form_stays(request):
+    """Stays whose Form C is complete enough to hand to FRRO — the set the
+    Guest Files vault's "C Forms" category and ZIP export both draw from.
+    Reuses the exact same completeness gate as approval/review, so the
+    vault never lists a stay that couldn't actually produce a full form.
+    """
+    stays = _scoped_stays(request).select_related('guest', 'property', 'receptionist', 'travel_detail').filter(
+        guest__is_foreign_national=True,
+    )
+    return [stay for stay in stays if stay.guest.requires_c_form and validate_c_form_completeness(stay)[0]]
 
 
 def _resolve_session_and_stay(session_or_stay):
@@ -204,26 +221,25 @@ def _format_value(value):
     return str(value)
 
 
-@role_required(*RECEPTION_ROLES)
-def c_form_pdf(request, pk):
+def render_c_form_pdf(stay):
     """Render Form C / Form III as a print-ready A4 PDF reproducing the
     official government layout (see the reference image in the project's
     design notes) — same field order/numbering, photograph box, purpose
     checklist and signature block as the real paper form, filled in with
     the stay's actual stored data rather than a redesigned dashboard-style
     document.
+
+    Returns a seeked-to-0 BytesIO of the PDF, or None if reportlab isn't
+    installed — callers decide how to surface that (redirect+message for
+    the interactive view, skip-and-count for the ZIP export).
     """
     try:
         from reportlab.lib.pagesizes import A4
         from reportlab.lib.utils import ImageReader
         from reportlab.pdfgen import canvas
     except ImportError:
-        from django.contrib import messages
-        from django.shortcuts import redirect
-        messages.error(request, 'PDF generation library not installed.')
-        return redirect('reception:stay_detail', pk=pk)
+        return None
 
-    stay = get_object_or_404(_scoped_stays(request), pk=pk)
     ctx = build_c_form_context(stay)
 
     buffer = BytesIO()
@@ -445,6 +461,18 @@ def c_form_pdf(request, pk):
     p.showPage()
     p.save()
     buffer.seek(0)
+    return buffer
+
+
+@role_required(*RECEPTION_ROLES)
+def c_form_pdf(request, pk):
+    stay = get_object_or_404(_scoped_stays(request), pk=pk)
+    buffer = render_c_form_pdf(stay)
+    if buffer is None:
+        from django.contrib import messages
+        from django.shortcuts import redirect
+        messages.error(request, 'PDF generation library not installed.')
+        return redirect('reception:stay_detail', pk=pk)
 
     as_attachment = request.GET.get('download') == '1'
     log_action(request, 'guest.c_form_generated', obj=stay, property=stay.property, metadata={'download': as_attachment})

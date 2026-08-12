@@ -39,7 +39,7 @@ from .forms import (
     TravelVisaForm,
 )
 from .image_utils import compress_image_field
-from .models import Guest, GuestCheckinSession, GuestDocument, GuestFlag, GuestLivePhoto, GuestStay, GuestTravelDetail
+from .models import Guest, GuestCheckinSession, GuestDocument, GuestFlag, GuestLivePhoto, GuestStay, GuestTravelDetail, document_type_for_id_type
 from .services import approve_checkin, change_room, checkout_stay, extend_stay, reject_checkin, throttled_expire_pending_sessions
 # Reused as-is from the guest-facing (QR) upload step — see its docstring in
 # guests/views.py. Desk check-in documents (passport/visa page images) must
@@ -406,8 +406,8 @@ def dashboard(request):
         'recent_checkouts': recent_checkouts,
         'active_stays': active_stays[:8],
     }
-    total_beds = sum(bed_counts.values()) or 1
-    context['occupancy_percent'] = round((context['occupied_beds_count'] / total_beds) * 100)
+    total_beds = sum(bed_counts.values())
+    context['occupancy_percent'] = round((context['occupied_beds_count'] / total_beds) * 100) if total_beds else 0
     context['total_beds'] = total_beds
     return render(request, 'reception/dashboard.html', context)
 
@@ -497,6 +497,7 @@ def upload_document(request, pk):
         document.guest = session.guest
         document.session = session
         document.property = session.property
+        document.document_type = document_type_for_id_type(session.guest.id_type)
         document.original_filename = uploaded.name
         document.content_type = getattr(uploaded, 'content_type', '')
         document.file_size = uploaded.size

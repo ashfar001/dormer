@@ -8,8 +8,10 @@ from django.utils import timezone
 class Property(models.Model):
     name = models.CharField(max_length=120)
     code = models.SlugField(unique=True)
+    is_active = models.BooleanField(default=True)
     address = models.TextField(blank=True)
     phone = models.CharField(max_length=20, blank=True)
+    email = models.EmailField(blank=True)
     latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     checkin_radius_meters = models.PositiveIntegerField(default=settings.ATTENDANCE_DEFAULT_RADIUS_METERS, blank=True)

@@ -93,10 +93,9 @@ class GuestDetailsForm(forms.ModelForm):
             'id_number': forms.TextInput(attrs={'placeholder': 'ID number exactly as shown'}),
         }
 
-    def __init__(self, *args, require_id_fields=True, **kwargs):
+    def __init__(self, *args, require_id_number=True, **kwargs):
         super().__init__(*args, **kwargs)
-        if not require_id_fields:
-            self.fields['id_type'].required = False
+        if not require_id_number:
             self.fields['id_number'].required = False
 
     def clean(self):
@@ -328,3 +327,10 @@ class StayNoteForm(forms.ModelForm):
         model = GuestStayNote
         fields = ['note_type', 'body']
         widgets = {'body': forms.Textarea(attrs={'rows': 3})}
+
+
+class GuestFilesReauthForm(forms.Form):
+    password = forms.CharField(
+        label='Confirm your password',
+        widget=forms.PasswordInput(attrs={'autocomplete': 'current-password', 'autofocus': True}),
+    )

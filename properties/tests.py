@@ -297,3 +297,180 @@ class StockActionPasswordSettingsTests(TestCase):
         self.property.refresh_from_db()
         self.assertNotEqual(self.property.stock_action_password, 'CorrectHorse1')
         self.assertTrue(self.property.stock_action_password.startswith('pbkdf2_') or ':' in self.property.stock_action_password)
+
+
+class PropertyDjangoAdminTests(TestCase):
+    """Django Admin's Property management section (superuser-only)."""
+
+    def setUp(self):
+        self.superuser = User.objects.create_superuser(username='django_admin', password='pass12345', email='admin@dormer.test')
+        self.client.login(username='django_admin', password='pass12345')
+        self.property = Property.objects.create(name='Dormer Admin Test', code='admin-test-hostel')
+
+    def test_property_list_view_shows_computed_counts(self):
+        room = Room.objects.create(property=self.property, name='M1', dorm_gender=Room.DormGender.MIXED)
+        Bed.objects.create(room=room, label='A')
+        staff = User.objects.create_user(username='admintest-staff', password='pass12345')
+        staff.staff_profile.property = self.property
+        staff.staff_profile.save()
+
+        response = self.client.get(reverse('admin:properties_property_changelist'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Dormer Admin Test')
+        properties = list(response.context['cl'].result_list)
+        listed = next(p for p in properties if p.pk == self.property.pk)
+        self.assertEqual(listed._staff_count, 1)
+        self.assertEqual(listed._room_count, 1)
+        self.assertEqual(listed._bed_count, 1)
+
+    def test_create_property_from_admin(self):
+        response = self.client.post(reverse('admin:properties_property_add'), {
+            'name': 'Brand New Hostel',
+            'code': 'brand-new-hostel',
+            'is_active': 'on',
+            'address': '1 New Street',
+            'phone': '9998887777',
+            'email': 'newhostel@dormer.test',
+            'checkin_radius_meters': 50,
+            'staffprofile_set-TOTAL_FORMS': 0,
+            'staffprofile_set-INITIAL_FORMS': 0,
+            'staffprofile_set-MIN_NUM_FORMS': 0,
+            'staffprofile_set-MAX_NUM_FORMS': 1000,
+            'floors-TOTAL_FORMS': 0,
+            'floors-INITIAL_FORMS': 0,
+            'floors-MIN_NUM_FORMS': 0,
+            'floors-MAX_NUM_FORMS': 1000,
+            'rooms-TOTAL_FORMS': 0,
+            'rooms-INITIAL_FORMS': 0,
+            'rooms-MIN_NUM_FORMS': 0,
+            'rooms-MAX_NUM_FORMS': 1000,
+            '_save': 'Save',
+        })
+        self.assertEqual(response.status_code, 302)
+        created = Property.objects.get(code='brand-new-hostel')
+        self.assertEqual(created.name, 'Brand New Hostel')
+        self.assertEqual(created.email, 'newhostel@dormer.test')
+        self.assertTrue(created.is_active)
+
+    def test_edit_property_from_admin(self):
+        response = self.client.post(reverse('admin:properties_property_change', args=[self.property.pk]), {
+            'name': 'Dormer Admin Test Renamed',
+            'code': self.property.code,
+            'is_active': 'on',
+            'address': 'Updated address',
+            'phone': '9111111111',
+            'email': 'updated@dormer.test',
+            'checkin_radius_meters': 60,
+            'staffprofile_set-TOTAL_FORMS': 0,
+            'staffprofile_set-INITIAL_FORMS': 0,
+            'staffprofile_set-MIN_NUM_FORMS': 0,
+            'staffprofile_set-MAX_NUM_FORMS': 1000,
+            'floors-TOTAL_FORMS': 0,
+            'floors-INITIAL_FORMS': 0,
+            'floors-MIN_NUM_FORMS': 0,
+            'floors-MAX_NUM_FORMS': 1000,
+            'rooms-TOTAL_FORMS': 0,
+            'rooms-INITIAL_FORMS': 0,
+            'rooms-MIN_NUM_FORMS': 0,
+            'rooms-MAX_NUM_FORMS': 1000,
+            '_save': 'Save',
+        })
+        self.assertEqual(response.status_code, 302)
+        self.property.refresh_from_db()
+        self.assertEqual(self.property.name, 'Dormer Admin Test Renamed')
+        self.assertEqual(self.property.phone, '9111111111')
+        self.assertEqual(self.property.email, 'updated@dormer.test')
+
+    def test_assign_new_staff_to_property_via_staffprofile_admin(self):
+        # StaffProfile.user is a OneToOneField auto-created for every user,
+        # so assigning a not-yet-assigned staff member to a property means
+        # editing their existing profile via the StaffProfile admin (the
+        # Property page's inline can only show/edit staff already on that
+        # property, since a new inline row would collide with the OneToOne).
+        staff = User.objects.create_user(username='new-assignee', password='pass12345')
+        response = self.client.post(reverse('admin:accounts_staffprofile_change', args=[staff.staff_profile.pk]), {
+            'user': staff.pk,
+            'role': StaffProfile.Role.RECEPTIONIST,
+            'property': self.property.pk,
+            '_save': 'Save',
+        })
+        self.assertEqual(response.status_code, 302)
+        staff.refresh_from_db()
+        self.assertEqual(staff.staff_profile.property_id, self.property.pk)
+        self.assertEqual(staff.staff_profile.role, StaffProfile.Role.RECEPTIONIST)
+
+    def test_reassign_staff_role_via_property_inline(self):
+        # Staff already on this property CAN be edited in place from the
+        # Property change page (this is what the inline is for).
+        staff = User.objects.create_user(username='already-assigned', password='pass12345')
+        staff.staff_profile.property = self.property
+        staff.staff_profile.role = StaffProfile.Role.STAFF
+        staff.staff_profile.save()
+
+        response = self.client.post(reverse('admin:properties_property_change', args=[self.property.pk]), {
+            'name': self.property.name,
+            'code': self.property.code,
+            'is_active': 'on',
+            'address': '', 'phone': '', 'email': '',
+            'checkin_radius_meters': 50,
+            'staffprofile_set-TOTAL_FORMS': 1,
+            'staffprofile_set-INITIAL_FORMS': 1,
+            'staffprofile_set-MIN_NUM_FORMS': 0,
+            'staffprofile_set-MAX_NUM_FORMS': 1000,
+            'staffprofile_set-0-id': staff.staff_profile.pk,
+            'staffprofile_set-0-user': staff.pk,
+            'staffprofile_set-0-role': StaffProfile.Role.MANAGER,
+            'floors-TOTAL_FORMS': 0,
+            'floors-INITIAL_FORMS': 0,
+            'floors-MIN_NUM_FORMS': 0,
+            'floors-MAX_NUM_FORMS': 1000,
+            'rooms-TOTAL_FORMS': 0,
+            'rooms-INITIAL_FORMS': 0,
+            'rooms-MIN_NUM_FORMS': 0,
+            'rooms-MAX_NUM_FORMS': 1000,
+            '_save': 'Save',
+        })
+        self.assertEqual(response.status_code, 302)
+        staff.refresh_from_db()
+        self.assertEqual(staff.staff_profile.role, StaffProfile.Role.MANAGER)
+        self.assertEqual(staff.staff_profile.property_id, self.property.pk)
+
+    def test_deactivate_action_stops_new_qr_checkins(self):
+        response = self.client.post(reverse('admin:properties_property_changelist'), {
+            'action': 'deactivate_properties',
+            '_selected_action': [self.property.pk],
+        })
+        self.assertEqual(response.status_code, 302)
+        self.property.refresh_from_db()
+        self.assertFalse(self.property.is_active)
+
+        guest_response = self.client.get(reverse('guests:qr_start', args=[self.property.code]))
+        self.assertEqual(guest_response.status_code, 404)
+
+    def test_activate_action_reverses_deactivation(self):
+        self.property.is_active = False
+        self.property.save(update_fields=['is_active'])
+        response = self.client.post(reverse('admin:properties_property_changelist'), {
+            'action': 'activate_properties',
+            '_selected_action': [self.property.pk],
+        })
+        self.assertEqual(response.status_code, 302)
+        self.property.refresh_from_db()
+        self.assertTrue(self.property.is_active)
+
+    def test_inactive_property_excluded_from_switcher(self):
+        other = Property.objects.create(name='Inactive One', code='inactive-one', is_active=False)
+        self.superuser.staff_profile.property = None
+        self.superuser.staff_profile.save()
+        response = self.client.get(reverse('core:home'))
+        self.assertNotIn(other, list(response.context.get('switchable_properties', [])))
+
+    def test_non_superuser_staff_cannot_access_django_admin_property_section(self):
+        self.client.logout()
+        staff = User.objects.create_user(username='regular-staff', password='pass12345')
+        staff.staff_profile.role = StaffProfile.Role.RECEPTIONIST
+        staff.staff_profile.property = self.property
+        staff.staff_profile.save()
+        self.client.login(username='regular-staff', password='pass12345')
+        response = self.client.get(reverse('admin:properties_property_changelist'))
+        self.assertEqual(response.status_code, 302)  # redirected to admin login, not authorized as staff

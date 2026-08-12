@@ -189,13 +189,44 @@ STORAGES = {
 
 MEDIA_URL = '/media/'
 RENDER_DISK_PATH = os.environ.get('RENDER_DISK_PATH')
-if RENDER_DISK_PATH:
+if TESTING:
+    # The test suite uploads real files through GuestDocument/GuestLivePhoto/
+    # InventoryItem fixtures; without an isolated root those writes land in
+    # the real dev media directories and accumulate on every run. Route them
+    # to a throwaway temp directory instead.
+    import tempfile
+
+    _test_media_root = Path(tempfile.mkdtemp(prefix='dormer_test_media_'))
+    MEDIA_ROOT = _test_media_root / 'media'
+    _default_private_media_root = _test_media_root / 'private_media'
+elif RENDER_DISK_PATH:
     MEDIA_ROOT = Path(RENDER_DISK_PATH) / 'media'
-    PRIVATE_MEDIA_ROOT = Path(RENDER_DISK_PATH) / 'private_media'
+    _default_private_media_root = Path(RENDER_DISK_PATH) / 'private_media'
 else:
     MEDIA_ROOT = BASE_DIR / 'media'
-    PRIVATE_MEDIA_ROOT = BASE_DIR / 'private_media'
+    _default_private_media_root = BASE_DIR / 'private_media'
+
+# Private storage for guest-sensitive files (ID proofs, passports, visas,
+# live photos). Never wired to a public URL — only MEDIA_ROOT is served
+# publicly. In production PRIVATE_MEDIA_ROOT must point outside the Git
+# working tree, or PRIVATE_STORAGE_BACKEND must be set to 's3' — enforced
+# by the system check in guests/checks.py.
+PRIVATE_STORAGE_BACKEND = os.environ.get('PRIVATE_STORAGE_BACKEND', 'filesystem')
+PRIVATE_MEDIA_ROOT = os.environ.get('PRIVATE_MEDIA_ROOT') or _default_private_media_root
+
+# Only used when PRIVATE_STORAGE_BACKEND=s3 (see guests/storage.py).
+PRIVATE_STORAGE_BUCKET = os.environ.get('PRIVATE_STORAGE_BUCKET', '')
+PRIVATE_STORAGE_REGION = os.environ.get('PRIVATE_STORAGE_REGION', '')
+PRIVATE_STORAGE_ENDPOINT_URL = os.environ.get('PRIVATE_STORAGE_ENDPOINT_URL') or None
+PRIVATE_STORAGE_ACCESS_KEY = os.environ.get('PRIVATE_STORAGE_ACCESS_KEY') or None
+PRIVATE_STORAGE_SECRET_KEY = os.environ.get('PRIVATE_STORAGE_SECRET_KEY') or None
+
 GUEST_FILE_RETENTION_DAYS = 180
+
+# Guest Files vault (Settings -> Guest Files) re-authentication controls.
+GUEST_FILES_REAUTH_MINUTES = 15
+GUEST_FILES_REAUTH_MAX_ATTEMPTS = 5
+GUEST_FILES_REAUTH_LOCKOUT_MINUTES = 15
 
 LOGIN_URL = '/accounts/login/'
 LOGIN_REDIRECT_URL = '/'

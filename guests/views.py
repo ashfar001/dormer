@@ -28,7 +28,7 @@ from .forms import (
     TravelVisaForm,
 )
 from .image_utils import compress_image_field
-from .models import Guest, GuestCheckinSession, GuestDocument, GuestStay, GuestTravelDetail
+from .models import Guest, GuestCheckinSession, GuestDocument, GuestStay, GuestTravelDetail, document_type_for_id_type
 from .otp_service import check_rate_limit, deliver_otp, generate_otp, set_otp, verify_otp
 from .passport_scan import check_passport_scan_rate_limit, extract_passport_data
 from .services import throttled_expire_pending_sessions
@@ -45,7 +45,7 @@ def _session_from_request(request):
 
 def qr_start(request, property_code):
     throttled_expire_pending_sessions()
-    property_obj = get_object_or_404(Property, code=property_code)
+    property_obj = get_object_or_404(Property, code=property_code, is_active=True)
     form = MobileForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
         mobile_number = form.cleaned_data['mobile_number']
@@ -175,7 +175,7 @@ def guest_details(request):
             'id_type': existing_guest.id_type,
             'id_number': existing_guest.id_number,
         })
-    form = GuestDetailsForm(request.POST or None, initial=initial, require_id_fields=False)
+    form = GuestDetailsForm(request.POST or None, initial=initial, require_id_number=False)
     if request.method == 'POST' and form.is_valid():
         guest = Guest.objects.filter(
             mobile_number=form.cleaned_data['mobile_number'],
@@ -412,6 +412,7 @@ def guest_id_upload(request):
         document.guest = session.guest
         document.session = session
         document.property = session.property
+        document.document_type = document_type_for_id_type(session.guest.id_type)
         document.original_filename = uploaded.name
         document.content_type = getattr(uploaded, 'content_type', '')
         document.file_size = uploaded.size
