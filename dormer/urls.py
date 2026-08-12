@@ -32,6 +32,7 @@ urlpatterns = [
     path('integrations/', include('integrations.urls')),
     path('reports/', include('reports.urls')),
     path('secure/', include('guests.secure_urls')),
+    path('settings/guest-files/', include('guests.vault_urls')),
     path('accounts/login/', auth_views.LoginView.as_view(template_name='core/login.html'), name='login'),
     path('accounts/logout/', auth_views.LogoutView.as_view(), name='logout'),
     path('admin/', admin.site.urls),

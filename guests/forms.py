@@ -152,6 +152,13 @@ class RoomChangeForm(forms.Form):
         self.fields['to_bed'].queryset = queryset.select_related('room')
 
 
+class GuestFilesReauthForm(forms.Form):
+    password = forms.CharField(
+        label='Confirm your password',
+        widget=forms.PasswordInput(attrs={'autocomplete': 'current-password', 'autofocus': True}),
+    )
+
+
 class StayNoteForm(forms.ModelForm):
     class Meta:
         model = GuestStayNote

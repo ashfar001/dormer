@@ -1,12 +1,14 @@
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import StaffProfile
 from audit.models import AuditLog
 from bookings.models import Booking
 from properties.models import Bed, Property, Room
@@ -209,3 +211,125 @@ class ReceptionViewTests(DormerPMSTestCase):
         self.client.login(username='reception', password='pass12345')
         response = self.client.get(reverse('reception:checkin_detail', args=[self.session.pk]))
         self.assertContains(response, 'Possible returning guest')
+
+
+class GuestFilesVaultTests(DormerPMSTestCase):
+    def setUp(self):
+        super().setUp()
+        self.admin_user = get_user_model().objects.create_user(username='propadmin', password='adminpass123')
+        self.admin_user.staff_profile.role = StaffProfile.Role.PROPERTY_ADMIN
+        self.admin_user.staff_profile.property = self.property
+        self.admin_user.staff_profile.save()
+        self.foreign_guest = Guest.objects.create(
+            name='John Foreigner',
+            mobile_number='8888888888',
+            address='Abroad',
+            nationality='American',
+            gender=Guest.Gender.MALE,
+            id_type='Passport',
+            id_number='PP999',
+        )
+        self.passport_doc = GuestDocument.objects.create(
+            guest=self.foreign_guest,
+            property=self.property,
+            document_type=GuestDocument.DocumentType.PASSPORT,
+            file=SimpleUploadedFile('passport.jpg', b'passport-bytes', content_type='image/jpeg'),
+            original_filename='passport.jpg',
+            file_size=10,
+        )
+        cache.clear()
+
+    def _unlock_vault(self, username, password):
+        session = self.client.session
+        session.save()
+        response = self.client.post(reverse('vault:vault_reauth'), {'password': password})
+        return response
+
+    def test_receptionist_cannot_access_guest_files_even_with_direct_url(self):
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.get(reverse('vault:vault_library'))
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_user_redirected_to_login(self):
+        response = self.client.get(reverse('vault:vault_library'))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response.url)
+
+    def test_property_admin_without_reauth_is_redirected_to_verification(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        response = self.client.get(reverse('vault:vault_library'))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse('vault:vault_reauth'), response.url)
+
+    def test_wrong_password_does_not_unlock_and_is_logged(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        response = self._unlock_vault('propadmin', 'wrong-password')
+        self.assertEqual(response.status_code, 200)
+        library_response = self.client.get(reverse('vault:vault_library'))
+        self.assertEqual(library_response.status_code, 302)
+        self.assertTrue(AuditLog.objects.filter(action='guest_files.reauth_failed').exists())
+
+    def test_repeated_failed_attempts_lock_out_reauth(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        for _ in range(5):
+            self._unlock_vault('propadmin', 'wrong-password')
+        response = self.client.get(reverse('vault:vault_reauth'))
+        self.assertContains(response, 'locked')
+
+    def test_correct_password_unlocks_and_logs_success(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        response = self._unlock_vault('propadmin', 'adminpass123')
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(AuditLog.objects.filter(action='guest_files.reauth_success').exists())
+
+        library_response = self.client.get(reverse('vault:vault_library'))
+        self.assertEqual(library_response.status_code, 200)
+        self.assertContains(library_response, 'Asha Kumar')
+        self.assertContains(library_response, 'Foreign Guest')
+
+    def test_logout_clears_vault_verification(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('propadmin', 'adminpass123')
+        self.client.get(reverse('vault:vault_library'))
+        self.client.logout()
+        self.client.login(username='propadmin', password='adminpass123')
+        response = self.client.get(reverse('vault:vault_library'))
+        self.assertEqual(response.status_code, 302)
+
+    def test_document_view_and_download_are_audit_logged(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('propadmin', 'adminpass123')
+
+        self.client.get(reverse('vault:vault_document', args=[self.passport_doc.pk]))
+        self.assertTrue(AuditLog.objects.filter(action='guest_files.document_viewed').exists())
+
+        self.client.get(reverse('vault:vault_document', args=[self.passport_doc.pk]) + '?download=1')
+        self.assertTrue(AuditLog.objects.filter(action='guest_files.document_downloaded').exists())
+
+    def test_property_admin_cannot_access_other_property_documents(self):
+        other_doc = GuestDocument.objects.create(
+            guest=self.guest,
+            property=self.other_property,
+            document_type=GuestDocument.DocumentType.VISA,
+            file=SimpleUploadedFile('visa.jpg', b'visa-bytes', content_type='image/jpeg'),
+            original_filename='visa.jpg',
+            file_size=10,
+        )
+        self.client.login(username='propadmin', password='adminpass123')
+        self._unlock_vault('propadmin', 'adminpass123')
+        response = self.client.get(reverse('vault:vault_document', args=[other_doc.pk]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_foreign_guest_indicator(self):
+        self.assertTrue(self.foreign_guest.is_foreign)
+        self.assertFalse(self.guest.is_foreign)
+
+    def test_settings_page_hides_guest_files_link_for_receptionist(self):
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.get(reverse('core:settings'))
+        self.assertNotContains(response, 'Open Guest Files')
+
+    def test_settings_page_shows_guest_files_link_for_property_admin(self):
+        self.client.login(username='propadmin', password='adminpass123')
+        response = self.client.get(reverse('core:settings'))
+        self.assertContains(response, 'Open Guest Files')

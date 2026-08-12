@@ -42,6 +42,12 @@ class Guest(models.Model):
     def __str__(self):
         return f'{self.name} ({self.mobile_number})'
 
+    @property_decorator
+    def is_foreign(self):
+        home_nationalities = {n.strip().lower() for n in getattr(settings, 'DOMESTIC_NATIONALITIES', ['india', 'indian'])}
+        nationality = (self.nationality or '').strip().lower()
+        return bool(nationality) and nationality not in home_nationalities
+
 
 class GuestFlag(models.Model):
     class FlagType(models.TextChoices):
@@ -189,9 +195,16 @@ class GuestStay(models.Model):
 
 
 class GuestDocument(models.Model):
+    class DocumentType(models.TextChoices):
+        ID_PROOF = 'id_proof', 'ID Proof'
+        PASSPORT = 'passport', 'Passport'
+        VISA = 'visa', 'Visa'
+        OTHER = 'other', 'Other document'
+
     guest = models.ForeignKey(Guest, on_delete=models.CASCADE, related_name='documents')
     session = models.ForeignKey(GuestCheckinSession, on_delete=models.SET_NULL, null=True, blank=True, related_name='documents')
     property = models.ForeignKey('properties.Property', on_delete=models.CASCADE, related_name='guest_documents')
+    document_type = models.CharField(max_length=16, choices=DocumentType.choices, default=DocumentType.ID_PROOF)
     file = models.FileField(
         upload_to=private_upload_path,
         storage=private_storage,
@@ -208,7 +221,7 @@ class GuestDocument(models.Model):
         ordering = ['-created_at']
 
     def __str__(self):
-        return f'{self.guest} ID proof'
+        return f'{self.guest} {self.get_document_type_display()}'
 
     def save(self, *args, **kwargs):
         if not self.delete_after:

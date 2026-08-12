@@ -133,6 +133,12 @@ MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 PRIVATE_MEDIA_ROOT = BASE_DIR / 'private_media'
 GUEST_FILE_RETENTION_DAYS = 180
+DOMESTIC_NATIONALITIES = ['india', 'indian']
+
+# Guest Files vault (Settings -> Guest Files) re-authentication controls.
+GUEST_FILES_REAUTH_MINUTES = 15
+GUEST_FILES_REAUTH_MAX_ATTEMPTS = 5
+GUEST_FILES_REAUTH_LOCKOUT_MINUTES = 15
 
 LOGIN_URL = '/accounts/login/'
 LOGIN_REDIRECT_URL = '/'

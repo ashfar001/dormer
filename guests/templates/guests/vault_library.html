@@ -1,0 +1,169 @@
+{% extends "core/base.html" %}
+{% block title %}Guest Files - The Dormer Community{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Settings / Secure Area</p>
+    <h1><i data-lucide="folder-lock"></i> Guest Files</h1>
+    <p>Verified session active for {{ verified_until_minutes }} minutes. Every view and download is recorded in the audit log.</p>
+  </div>
+  <form method="get" class="inline-filter">
+    <input type="text" name="q" value="{{ query }}" placeholder="Search guest name, phone, nationality">
+    <button class="button primary compact" type="submit"><i data-lucide="search"></i> Search</button>
+  </form>
+</section>
+
+<section class="kpi-grid">
+  <article class="kpi-card"><small>Guests with files</small><strong>{{ total_guests }}</strong><span>Matching current filters</span></article>
+  <article class="kpi-card"><small>Documents</small><strong>{{ total_documents }}</strong><span>ID proof, passport, visa, other</span></article>
+  <article class="kpi-card urgent"><small>Photos</small><strong>{{ total_photos }}</strong><span>Live check-in captures</span></article>
+</section>
+
+<form method="get" class="enterprise-toolbar vault-filters">
+  <input type="hidden" name="q" value="{{ query }}">
+  <input type="month" name="month" value="{{ month }}" aria-label="Month filter">
+  <select name="doc_type" aria-label="Document type filter">
+    <option value="">All document types</option>
+    {% for value, label in document_types %}
+      <option value="{{ value }}" {% if value == doc_type %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <select name="nationality" aria-label="Foreign or domestic filter">
+    <option value="">Foreign &amp; domestic</option>
+    <option value="foreign" {% if nationality_filter == 'foreign' %}selected{% endif %}>Foreign guests</option>
+    <option value="domestic" {% if nationality_filter == 'domestic' %}selected{% endif %}>Domestic guests</option>
+  </select>
+  <select name="sort" aria-label="Sort order">
+    <option value="recent" {% if sort == 'recent' %}selected{% endif %}>Newest upload first</option>
+    <option value="oldest" {% if sort == 'oldest' %}selected{% endif %}>Oldest first</option>
+    <option value="name" {% if sort == 'name' %}selected{% endif %}>Guest name (A-Z)</option>
+  </select>
+  <button class="button ghost compact" type="submit"><i data-lucide="filter"></i> Apply filters</button>
+</form>
+
+<section class="vault-guest-list">
+  {% for card in guest_cards %}
+    <article class="panel vault-guest-card">
+      <div class="panel-head vault-guest-head">
+        <div>
+          <h2>{{ card.guest.name }}</h2>
+          <p>
+            <i data-lucide="phone"></i> {{ card.guest.mobile_number }}
+            &nbsp;&middot;&nbsp;
+            <i data-lucide="flag"></i> {{ card.guest.nationality|default:"-" }}
+            {% if card.guest.is_foreign %}
+              <b class="status-badge warn">Foreign Guest</b>
+            {% else %}
+              <b class="status-badge good-status">Domestic Guest</b>
+            {% endif %}
+          </p>
+        </div>
+        <span class="status-badge">{{ card.guest.id_type }}</span>
+      </div>
+
+      <div class="vault-section">
+        <h3><i data-lucide="user"></i> Profile / Details</h3>
+        <div class="settings-list vault-profile-grid">
+          <article><strong>Address</strong><span>{{ card.guest.address|default:"-" }}</span></article>
+          <article><strong>ID type / number</strong><span>{{ card.guest.id_type }} / {{ card.guest.id_number }}</span></article>
+          <article><strong>Last ID upload</strong><span>{{ card.guest.last_id_uploaded_at|date:"d M Y H:i"|default:"-" }}</span></article>
+        </div>
+      </div>
+
+      <div class="vault-section">
+        <h3><i data-lucide="image"></i> Guest Photograph ({{ card.photos|length }})</h3>
+        {% if card.photos %}
+          <div class="vault-file-grid">
+            {% for photo in card.photos %}
+              <div class="vault-file-tile">
+                <img src="{% url 'vault:vault_live_photo' photo.pk %}" alt="Live photo" loading="lazy">
+                <span>{{ photo.captured_at|date:"d M Y H:i" }}</span>
+                <div class="vault-file-actions">
+                  <a class="document-link" href="{% url 'vault:vault_live_photo' photo.pk %}" target="_blank"><i data-lucide="eye"></i> View</a>
+                  <a class="document-link" href="{% url 'vault:vault_live_photo' photo.pk %}?download=1" download><i data-lucide="download"></i> Download</a>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="empty">No live photo captured.</p>
+        {% endif %}
+      </div>
+
+      <div class="vault-section">
+        <h3><i data-lucide="credit-card"></i> ID Proof ({{ card.id_proofs|length }})</h3>
+        {% if card.id_proofs %}
+          <ul class="vault-doc-list">
+            {% for doc in card.id_proofs %}
+              <li>
+                <span><i data-lucide="file-text"></i> {{ doc.original_filename }}</span>
+                <time>{{ doc.created_at|date:"d M Y H:i" }}</time>
+                <a class="document-link" href="{% url 'vault:vault_document' doc.pk %}" target="_blank"><i data-lucide="eye"></i> View</a>
+                <a class="document-link" href="{% url 'vault:vault_document' doc.pk %}?download=1" download><i data-lucide="download"></i> Download</a>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="empty">No ID proof on file.</p>
+        {% endif %}
+      </div>
+
+      <div class="vault-section vault-section-passport">
+        <h3><i data-lucide="book-open"></i> Passport ({{ card.passports|length }})</h3>
+        {% if card.passports %}
+          <ul class="vault-doc-list">
+            {% for doc in card.passports %}
+              <li>
+                <span><i data-lucide="file-text"></i> {{ doc.original_filename }}</span>
+                <time>{{ doc.created_at|date:"d M Y H:i" }}</time>
+                <a class="document-link" href="{% url 'vault:vault_document' doc.pk %}" target="_blank"><i data-lucide="eye"></i> View</a>
+                <a class="document-link" href="{% url 'vault:vault_document' doc.pk %}?download=1" download><i data-lucide="download"></i> Download</a>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="empty">No passport on file.</p>
+        {% endif %}
+      </div>
+
+      <div class="vault-section vault-section-visa">
+        <h3><i data-lucide="stamp"></i> Visa ({{ card.visas|length }})</h3>
+        {% if card.visas %}
+          <ul class="vault-doc-list">
+            {% for doc in card.visas %}
+              <li>
+                <span><i data-lucide="file-text"></i> {{ doc.original_filename }}</span>
+                <time>{{ doc.created_at|date:"d M Y H:i" }}</time>
+                <a class="document-link" href="{% url 'vault:vault_document' doc.pk %}" target="_blank"><i data-lucide="eye"></i> View</a>
+                <a class="document-link" href="{% url 'vault:vault_document' doc.pk %}?download=1" download><i data-lucide="download"></i> Download</a>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="empty">No visa on file.</p>
+        {% endif %}
+      </div>
+
+      <div class="vault-section">
+        <h3><i data-lucide="file"></i> Other Documents ({{ card.others|length }})</h3>
+        {% if card.others %}
+          <ul class="vault-doc-list">
+            {% for doc in card.others %}
+              <li>
+                <span><i data-lucide="file-text"></i> {{ doc.original_filename }}</span>
+                <time>{{ doc.created_at|date:"d M Y H:i" }}</time>
+                <a class="document-link" href="{% url 'vault:vault_document' doc.pk %}" target="_blank"><i data-lucide="eye"></i> View</a>
+                <a class="document-link" href="{% url 'vault:vault_document' doc.pk %}?download=1" download><i data-lucide="download"></i> Download</a>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="empty">No other documents.</p>
+        {% endif %}
+      </div>
+    </article>
+  {% empty %}
+    <p class="empty">No guest files match the current search and filters.</p>
+  {% endfor %}
+</section>
+{% endblock %}

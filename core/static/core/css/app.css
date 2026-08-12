@@ -2203,3 +2203,107 @@ body {
     grid-column: 2;
   }
 }
+
+/* Guest Files vault */
+.vault-open-link { margin-top: 14px; }
+
+.vault-filters {
+  flex-wrap: wrap;
+}
+
+.vault-guest-list {
+  display: grid;
+  gap: 20px;
+  margin-top: 20px;
+}
+
+.vault-guest-card { display: grid; gap: 18px; }
+
+.vault-guest-head { align-items: flex-start; }
+
+.vault-guest-head p {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--muted);
+  font-weight: 700;
+  margin-top: 6px;
+}
+
+.vault-guest-head p .lucide { width: 14px; height: 14px; }
+
+.vault-section {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.vault-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  margin: 0 0 10px;
+}
+
+.vault-section-passport,
+.vault-section-visa {
+  background: var(--soft);
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  margin-top: 4px;
+}
+
+.vault-section-visa { border-color: var(--gold); }
+.vault-section-passport { border-color: var(--dormer-blue-2); }
+
+.vault-profile-grid { grid-template-columns: repeat(3, 1fr); }
+
+.vault-file-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.vault-file-tile {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px;
+  display: grid;
+  gap: 6px;
+  background: var(--surface);
+}
+
+.vault-file-tile img {
+  width: 100%;
+  height: 120px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.vault-file-tile span { color: var(--muted); font-size: 12px; font-weight: 700; }
+
+.vault-file-actions { display: flex; gap: 10px; }
+
+.vault-doc-list { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
+
+.vault-doc-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+
+.vault-doc-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+
+.vault-doc-list li span { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+
+.vault-doc-list li time { color: var(--muted); font-size: 12px; margin-right: auto; }
+
+@media (max-width: 720px) {
+  .vault-profile-grid { grid-template-columns: 1fr; }
+  .vault-doc-list li time { margin-right: 0; width: 100%; }
+}

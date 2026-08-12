@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from audit.models import AuditLog
 from accounts.models import StaffProfile
+from accounts.permissions import is_guest_files_admin
 from bookings.models import Booking
 from finance.models import Payment
 from guests.models import GuestCheckinSession, GuestStay, GuestStayNote
@@ -213,4 +214,5 @@ def settings_page(request):
         'staff_profiles': staff[:80],
         'retention_days': getattr(settings, 'GUEST_FILE_RETENTION_DAYS', 180),
         'private_media_root': getattr(settings, 'PRIVATE_MEDIA_ROOT', ''),
+        'can_view_guest_files': is_guest_files_admin(request.user),
     })

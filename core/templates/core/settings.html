@@ -14,6 +14,9 @@
   <a href="#"><i data-lucide="users-round"></i> Users</a>
   <a href="#"><i data-lucide="shield-check"></i> Roles</a>
   <a href="#"><i data-lucide="lock-keyhole"></i> Security</a>
+  {% if can_view_guest_files %}
+    <a href="{% url 'vault:vault_library' %}"><i data-lucide="folder-lock"></i> Guest Files</a>
+  {% endif %}
   <a href="#"><i data-lucide="archive"></i> Retention Policies</a>
   <a href="#"><i data-lucide="hard-drive"></i> Storage</a>
   <a href="#"><i data-lucide="settings-2"></i> System Settings</a>
@@ -71,6 +74,16 @@
         {% endfor %}
       </div>
     </section>
+    {% if can_view_guest_files %}
+    <section class="panel">
+      <div class="panel-head"><div><h2>Guest Files</h2><p>Passport, visa, ID proof, and photo library for authorized admins only.</p></div></div>
+      <div class="settings-list">
+        <article><strong>Access</strong><span>Super Admin &amp; Property Admin only, re-verified by password</span></article>
+        <article><strong>Contains</strong><span>Profile details, photos, ID proof, passport, visa, other documents</span></article>
+      </div>
+      <a class="review-button vault-open-link" href="{% url 'vault:vault_library' %}"><i data-lucide="folder-lock"></i> Open Guest Files</a>
+    </section>
+    {% endif %}
     <section class="panel">
       <div class="panel-head"><div><h2>Secure Storage</h2><p>Private local storage is used for Phase 1 documents.</p></div></div>
       <div class="settings-list">
