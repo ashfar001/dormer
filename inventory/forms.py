@@ -28,10 +28,10 @@ def convenience_product_queryset(queryset):
 class StockActionPasswordMixin:
     """Adds a `stock_action_password` field, checked against the active
     property's shared password (Property.check_stock_action_password).
-    Gates Add Product and Stock In/Out — set once by a Property Admin or
-    Super Admin under Settings > System, then required from anyone (any
-    role that can already reach the page) performing the action. Not used
-    for editing an existing product, and never for POS/guest purchases.
+    Gates Stock In/Out only — set once by a Property Admin or Super Admin
+    under Settings > System, then required from anyone (any role that can
+    already reach the page) performing the action. Not used for adding or
+    editing a product, and never for POS/guest purchases.
     """
 
     def _add_stock_action_password_field(self):
@@ -51,7 +51,7 @@ class StockActionPasswordMixin:
         return raw
 
 
-class InventoryItemForm(StockActionPasswordMixin, forms.ModelForm):
+class InventoryItemForm(forms.ModelForm):
     class Meta:
         model = InventoryItem
         fields = [
@@ -64,18 +64,13 @@ class InventoryItemForm(StockActionPasswordMixin, forms.ModelForm):
             'notes': forms.Textarea(attrs={'rows': 3}),
         }
 
-    def __init__(self, *args, property=None, require_stock_password=False, **kwargs):
+    def __init__(self, *args, property=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.property = property or getattr(self.instance, 'property', None)
         for field_name in ['sku', 'barcode', 'supplier', 'expiry_date', 'notes']:
             self.fields[field_name].required = False
         if property:
             self.fields['supplier'].queryset = property.suppliers.all()
-        # Only Add Product asks for this — editing an existing product's
-        # other fields (price, category, photo, etc.) doesn't touch stock
-        # and isn't gated.
-        if require_stock_password:
-            self._add_stock_action_password_field()
 
     def clean_sku(self):
         sku = self.cleaned_data.get('sku', '').strip()

@@ -84,7 +84,6 @@ class InventoryPhase2Tests(TestCase):
             'purchase_price': '5',
             'selling_price': '10',
             'low_stock_threshold': '10',
-            'stock_action_password': 'shelf-pin-9',
         }, format='multipart')
         self.assertRedirects(response, reverse('inventory:dashboard'))
         self.assertTrue(AuditLog.objects.filter(action='inventory.item_created').exists())
@@ -255,10 +254,10 @@ class SupplierManagementTests(TestCase):
 
 
 class StockActionPasswordTests(TestCase):
-    """Shared, Settings-configured password gating Add Product and Stock
-    In/Out. Replaces the earlier Manager-only/personal-password design:
-    any role that can already reach these admin-only forms may use them,
-    provided they know the property's stock action password. POS/guest
+    """Shared, Settings-configured password gating Stock In/Out. Replaces
+    the earlier Manager-only/personal-password design: any role that can
+    already reach this admin-only form may use it, provided they know the
+    property's stock action password. Add/edit product and POS/guest
     purchases are untouched."""
 
     def setUp(self):
@@ -285,47 +284,30 @@ class StockActionPasswordTests(TestCase):
         data = {
             'image': tiny_image(), 'name': 'New Snack', 'category': InventoryItem.Category.FOOD_SNACKS,
             'current_stock': '20', 'unit': 'pcs', 'purchase_price': '5', 'selling_price': '10',
-            'low_stock_threshold': '5', 'stock_action_password': 'warehouse-42',
+            'low_stock_threshold': '5',
         }
         data.update(overrides)
         return self.client.post(reverse('inventory:add_item'), data, format='multipart')
 
-    def test_add_product_without_password_is_rejected(self):
-        response = self._add_product(stock_action_password='')
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(InventoryItem.objects.filter(name='New Snack').exists())
+    def test_add_product_does_not_ask_for_the_password(self):
+        # Neither the form nor a successful submission requires it —
+        # only Stock In/Out is gated.
+        self.client.force_login(self.admin)
+        get_response = self.client.get(reverse('inventory:add_item'))
+        self.assertNotContains(get_response, 'stock_action_password')
 
-    def test_add_product_with_wrong_password_is_rejected(self):
-        response = self._add_product(stock_action_password='not-it')
-        self.assertEqual(response.status_code, 200)
-        self.assertFormError(response.context['form'], 'stock_action_password', 'Incorrect stock action password.')
-        self.assertFalse(InventoryItem.objects.filter(name='New Snack').exists())
-
-    def test_add_product_with_correct_password_succeeds(self):
         response = self._add_product()
         self.assertRedirects(response, reverse('inventory:dashboard'))
         self.assertTrue(InventoryItem.objects.filter(name='New Snack', property=self.property).exists())
 
-    def test_add_product_blocked_when_no_password_configured(self):
-        self.property.stock_action_password = ''
-        self.property.save(update_fields=['stock_action_password'])
-        response = self._add_product()
-        self.assertEqual(response.status_code, 200)
-        self.assertFormError(
-            response.context['form'], 'stock_action_password',
-            'No stock action password has been set yet. Ask a Property Admin to set one under Settings › System.',
-        )
-        self.assertFalse(InventoryItem.objects.filter(name='New Snack').exists())
-
     def test_editing_a_product_does_not_ask_for_the_password(self):
-        # Only creation is gated — matches what was actually requested.
         self.client.force_login(self.admin)
         response = self.client.get(reverse('inventory:edit_item', args=[self.item.pk]))
         self.assertNotContains(response, 'stock_action_password')
 
     def test_receptionist_cannot_reach_add_product_at_all(self):
-        # The shared password is a second layer on top of the existing
-        # admin-only page gate (INVENTORY_ROLES), not a replacement for it.
+        # Add Product stays admin-only (INVENTORY_ROLES) even without the
+        # password gate.
         self.client.force_login(self.receptionist)
         response = self.client.get(reverse('inventory:add_item'))
         self.assertEqual(response.status_code, 403)

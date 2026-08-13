@@ -34,9 +34,9 @@ REUSABLE_ASSET_KEYWORDS = [
 
 # Inventory management is admin-only; role_required() with no extra roles
 # means ADMIN_ROLES (super_admin/property_admin) only. On top of that role
-# check, Add Product and Stock In/Out (inventory/forms.py's
-# StockActionPasswordMixin) also require the property's shared stock action
-# password, set under Settings > System. POS/guest purchases are untouched.
+# check, Stock In/Out (inventory/forms.py's StockActionPasswordMixin) also
+# requires the property's shared stock action password, set under
+# Settings > System. Add/edit product and POS/guest purchases are untouched.
 INVENTORY_ROLES = ()
 # The POS is also operated by reception staff selling to guests at the desk.
 POS_ROLES = (Role.RECEPTIONIST,)
@@ -255,18 +255,15 @@ def item_detail(request, pk):
 
 @role_required(*INVENTORY_ROLES, require_property=True)
 def add_item(request):
-    return item_form(request, require_stock_password=True)
+    return item_form(request)
 
 
 @role_required(*INVENTORY_ROLES, require_property=True)
 def edit_item(request, pk):
-    # Editing an existing product's price/category/photo/etc. isn't gated —
-    # only creating one is. (current_stock is still editable here; see the
-    # note on inventory.forms.StockActionPasswordMixin if that changes.)
     return item_form(request, pk=pk)
 
 
-def item_form(request, pk=None, require_stock_password=False):
+def item_form(request, pk=None):
     property_obj = request.active_property
     queryset = scope_queryset(request, InventoryItem.objects.all())
     item = get_object_or_404(queryset, pk=pk) if pk else None
@@ -276,7 +273,7 @@ def item_form(request, pk=None, require_stock_password=False):
         initial['barcode'] = scanned_barcode
     form = InventoryItemForm(
         request.POST or None, request.FILES or None, property=property_obj, instance=item,
-        initial=initial, require_stock_password=require_stock_password,
+        initial=initial,
     )
     if request.method == 'POST' and form.is_valid():
         item = form.save(commit=False)
@@ -288,8 +285,7 @@ def item_form(request, pk=None, require_stock_password=False):
         else:
             item.archived_at = None
         item.save()
-        metadata = {'authorized_via': 'stock_action_password'} if require_stock_password else {}
-        log_action(request, 'inventory.item_updated' if pk else 'inventory.item_created', obj=item, property=item.property, metadata=metadata)
+        log_action(request, 'inventory.item_updated' if pk else 'inventory.item_created', obj=item, property=item.property)
         messages.success(request, 'Product saved.')
         return redirect('inventory:dashboard')
     return render(request, 'inventory/item_form.html', {'form': form, 'item': item})
