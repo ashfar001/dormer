@@ -8,23 +8,44 @@
     <p>Clock-in/out history for assigned staff.</p>
   </div>
   <div class="header-actions">
-    <a class="button ghost compact" href="{% url 'attendance:payouts' %}"><i data-lucide="wallet"></i> Payouts</a>
-    <a class="button ghost compact" href="{% url 'attendance:leave_requests' %}"><i data-lucide="calendar-check"></i> Leave requests</a>
-    <a class="button ghost compact" href="{% url 'attendance:assignments' %}"><i data-lucide="user-cog"></i> Manage assignments</a>
-    <a class="button primary compact" href="{% url 'attendance:records_export' %}?date={{ date_filter }}"><i data-lucide="file-down"></i> Export Excel</a>
+    <a class="button primary compact" href="{% url 'attendance:records_export' %}?date_from={{ date_from }}&date_to={{ date_to }}"><i data-lucide="file-down"></i> Export Excel</a>
   </div>
 </section>
+
+{% include "attendance/_tabs.html" with active_tab="records" %}
 
 <section class="ops-grid">
   <article class="panel">
     <div class="panel-head"><div><h2>Records</h2></div></div>
-    <form method="get" class="ds-form" style="max-width:16rem">
+    <form method="get" class="ds-field-row" style="max-width:28rem">
       <div class="ds-field">
-        <label for="record-date">Date</label>
-        <input type="date" id="record-date" name="date" value="{{ date_filter }}" onchange="this.form.requestSubmit()">
+        <label for="record-date-from">From</label>
+        <input type="date" id="record-date-from" name="date_from" value="{{ date_from }}" onchange="this.form.requestSubmit()">
+      </div>
+      <div class="ds-field">
+        <label for="record-date-to">To</label>
+        <input type="date" id="record-date-to" name="date_to" value="{{ date_to }}" onchange="this.form.requestSubmit()">
       </div>
     </form>
-    <div class="pms-table-wrap">
+
+    {% if summary.daily_rows %}
+      <div class="kpi-grid" style="margin:16px 0 0;">
+        <article class="kpi-card good"><small>Total Hours</small><strong>{{ summary.total_hours }}h</strong><span>in this range</span></article>
+        <article class="kpi-card"><small>Days Covered</small><strong>{{ summary.days_covered }}</strong><span>with at least one punch</span></article>
+      </div>
+      <div class="pms-table-wrap" style="margin-top:16px;">
+        <table class="pms-table">
+          <thead><tr><th>Date</th><th>Total Hours</th><th>Staff Clocked In</th></tr></thead>
+          <tbody>
+          {% for row in summary.daily_rows %}
+            <tr><td>{{ row.date|date:"d M Y" }}</td><td>{{ row.hours }}</td><td>{{ row.staff_count }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+
+    <div class="pms-table-wrap" style="margin-top:16px;">
       <table class="pms-table settings-ledger">
         <thead><tr><th>Date</th><th>Staff</th><th>Property</th><th>Clock In</th><th>Clock Out</th><th>Hours</th><th>Action</th></tr></thead>
         <tbody>

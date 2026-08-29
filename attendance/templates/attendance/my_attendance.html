@@ -9,6 +9,9 @@
       <h1>Attendance</h1>
       <p class="sd-greeting-sub">Clock in and out at your assigned properties. Your device location must be within range.</p>
     </div>
+    {% if 'team_attendance' in visible_nav %}
+      <a class="sd-link" href="{% url 'attendance:records' %}">Manage team attendance <i data-lucide="chevron-right"></i></a>
+    {% endif %}
   </section>
 
   <section class="sd-section">
@@ -123,6 +126,8 @@
     <p>Clock in and out at your assigned properties. Your device location must be within range.</p>
   </div>
 </section>
+
+{% include "attendance/_tabs.html" with active_tab="my_attendance" %}
 
 <section class="kpi-grid">
   <article class="kpi-card good"><small>This Week</small><strong>{{ week_hours }}h</strong><span>hours worked</span></article>

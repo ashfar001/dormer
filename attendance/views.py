@@ -90,17 +90,59 @@ def deactivate_assignment(request, pk):
 
 
 def _filtered_records(request):
+    """Date-range filter for the records list/export.
+
+    ``date_from``/``date_to`` support "this day to this day"; a single
+    ``date`` (still accepted for old links/bookmarks) filters one exact
+    day, same as setting both ends to it.
+    """
     records_qs = scope_queryset(request, AttendanceRecord.objects.select_related('staff__user', 'property'))
-    date_filter = request.GET.get('date')
-    if date_filter:
-        records_qs = records_qs.filter(date=date_filter)
-    return records_qs, date_filter or ''
+    single_date = request.GET.get('date') or ''
+    date_from = request.GET.get('date_from') or single_date
+    date_to = request.GET.get('date_to') or single_date
+    if date_from:
+        records_qs = records_qs.filter(date__gte=date_from)
+    if date_to:
+        records_qs = records_qs.filter(date__lte=date_to)
+    return records_qs, date_from, date_to
+
+
+def _records_summary(records_qs):
+    """Total hours + per-day coverage for whatever range is selected —
+    "how much work is covered per day" without opening the Excel export."""
+    total_hours = 0
+    daily = {}
+    for record in records_qs:
+        hours = record.hours_worked() or 0
+        total_hours += hours
+        day = daily.setdefault(record.date, {'hours': 0, 'staff': set()})
+        day['hours'] += hours
+        if record.clock_in_at:
+            day['staff'].add(record.staff_id)
+    daily_rows = [
+        {'date': day, 'hours': round(data['hours'], 1), 'staff_count': len(data['staff'])}
+        for day, data in sorted(daily.items(), reverse=True)
+    ]
+    return {
+        'total_hours': round(total_hours, 1),
+        'days_covered': len(daily),
+        'daily_rows': daily_rows,
+    }
 
 
 @role_required(*ATTENDANCE_MANAGE_ROLES)
 def records(request):
-    records_qs, date_filter = _filtered_records(request)
-    return render(request, 'attendance/record_list.html', {'records': records_qs[:200], 'date_filter': date_filter})
+    records_qs, date_from, date_to = _filtered_records(request)
+    records_qs = records_qs.order_by('-date')
+    # Only worth aggregating once a range is actually chosen — otherwise
+    # this would silently summarize "all records ever" by default.
+    summary = _records_summary(records_qs[:2000]) if (date_from or date_to) else None
+    return render(request, 'attendance/record_list.html', {
+        'records': records_qs[:200],
+        'date_from': date_from,
+        'date_to': date_to,
+        'summary': summary,
+    })
 
 
 @role_required(*ATTENDANCE_MANAGE_ROLES)
@@ -119,27 +161,50 @@ def edit_record(request, pk):
 def records_export(request):
     from reports.excel import render_workbook_xlsx
 
-    records_qs, date_filter = _filtered_records(request)
-    subtitle = f'Date: {date_filter}' if date_filter else 'All dates'
-    rows = [
-        [
+    records_qs, date_from, date_to = _filtered_records(request)
+    records_qs = records_qs.order_by('-date')
+    if date_from and date_to and date_from == date_to:
+        subtitle = f'Date: {date_from}'
+    elif date_from or date_to:
+        subtitle = f'{date_from or "the beginning"} to {date_to or "today"}'
+    else:
+        subtitle = 'All dates'
+
+    detail_rows = []
+    total_hours = 0
+    for record in records_qs[:5000]:
+        hours = record.hours_worked()
+        total_hours += hours or 0
+        detail_rows.append([
             record.date.strftime('%Y-%m-%d'),
             record.staff.user.username,
             record.property.name,
             timezone.localtime(record.clock_in_at).strftime('%H:%M') if record.clock_in_at else '',
             timezone.localtime(record.clock_out_at).strftime('%H:%M') if record.clock_out_at else '',
-            round(record.hours_worked(), 2) if record.hours_worked() else '',
-        ]
-        for record in records_qs.order_by('-date')[:5000]
-    ]
+            round(hours, 2) if hours else '',
+        ])
+
+    summary = _records_summary(records_qs[:5000])
+    daily_rows = [[row['date'].strftime('%Y-%m-%d'), row['hours'], row['staff_count']] for row in summary['daily_rows']]
+
     return render_workbook_xlsx(
         'attendance-records.xlsx',
-        [{
-            'name': 'Attendance Records',
-            'subtitle': subtitle,
-            'headers': ['Date', 'Staff', 'Property', 'Clock In', 'Clock Out', 'Hours'],
-            'rows': rows,
-        }],
+        [
+            {
+                'name': 'Attendance Records',
+                'subtitle': subtitle,
+                'headers': ['Date', 'Staff', 'Property', 'Clock In', 'Clock Out', 'Hours'],
+                'rows': detail_rows,
+                'totals_row': ['', '', '', '', 'Total', round(total_hours, 2)],
+            },
+            {
+                'name': 'Daily Totals',
+                'subtitle': f'{subtitle} — how much work was covered each day',
+                'headers': ['Date', 'Total Hours', 'Staff Clocked In'],
+                'rows': daily_rows,
+                'totals_row': ['Total', round(total_hours, 2), ''],
+            },
+        ],
         workbook_title='Attendance Records',
     )
 

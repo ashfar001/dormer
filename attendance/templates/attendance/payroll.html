@@ -8,6 +8,9 @@
       <h1>Payroll</h1>
       <p class="sd-greeting-sub">Your verified hours and attendance history.</p>
     </div>
+    {% if 'team_attendance' in visible_nav %}
+      <a class="sd-link" href="{% url 'attendance:payouts' %}">Manage team payouts <i data-lucide="chevron-right"></i></a>
+    {% endif %}
   </section>
 
   <section class="sd-section">
@@ -116,6 +119,8 @@
     <p>Your verified hours and attendance history. Payout tracking isn't configured yet.</p>
   </div>
 </section>
+
+{% include "attendance/_tabs.html" with active_tab="payroll" %}
 
 <section class="kpi-grid">
   <article class="kpi-card good"><small>This Week</small><strong>{{ week_hours }}h</strong><span>hours worked</span></article>

@@ -8,10 +8,11 @@
     <p>Approve or reject time-off requests from your team.</p>
   </div>
   <div class="header-actions">
-    <a class="button ghost compact" href="{% url 'attendance:records' %}"><i data-lucide="clock"></i> Attendance records</a>
     <a class="button primary compact" href="{% url 'attendance:leave_requests_export' %}?status={{ status_filter }}"><i data-lucide="file-down"></i> Export Excel</a>
   </div>
 </section>
+
+{% include "attendance/_tabs.html" with active_tab="leave" %}
 
 <section class="premium-card">
   <form method="get" class="inventory-search">

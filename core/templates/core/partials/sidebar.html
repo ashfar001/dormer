@@ -39,8 +39,7 @@
     {% endif %}
 
     <p>My Work</p>
-    <a title="Attendance" class="{% if ns == 'attendance' and name == 'my_attendance' %}active{% endif %}" {% if ns == 'attendance' and name == 'my_attendance' %}aria-current="page"{% endif %} href="{% url 'attendance:my_attendance' %}"><i data-lucide="map-pin-check"></i><b>Attendance</b></a>
-    {% if 'team_attendance' in visible_nav %}<a title="Team Attendance" class="{% if ns == 'attendance' and name == 'records' or ns == 'attendance' and name == 'assignments' %}active{% endif %}" {% if ns == 'attendance' and name == 'records' or ns == 'attendance' and name == 'assignments' %}aria-current="page"{% endif %} href="{% url 'attendance:records' %}"><i data-lucide="users-round"></i><b>Team Attendance</b></a>{% endif %}
+    <a title="Attendance" class="{% if ns == 'attendance' %}active{% endif %}" {% if ns == 'attendance' %}aria-current="page"{% endif %} href="{% url 'attendance:my_attendance' %}"><i data-lucide="map-pin-check"></i><b>Attendance</b></a>
 
     {% if 'rooms_beds' in visible_nav or 'housekeeping' in visible_nav or 'maintenance' in visible_nav or 'inventory' in visible_nav %}
     <p>Property</p>

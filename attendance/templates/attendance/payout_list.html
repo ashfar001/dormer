@@ -8,10 +8,11 @@
     <p>Record salary/wage disbursements. There's no rate model, so this is a paid-amount ledger, not an auto-calculated payroll.</p>
   </div>
   <div class="header-actions">
-    <a class="button ghost compact" href="{% url 'attendance:records' %}"><i data-lucide="clock"></i> Attendance records</a>
     <a class="button primary compact" href="{% url 'attendance:payouts_export' %}"><i data-lucide="file-down"></i> Export Excel</a>
   </div>
 </section>
+
+{% include "attendance/_tabs.html" with active_tab="payouts" %}
 
 <section class="ops-grid">
   <article class="panel">
