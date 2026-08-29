@@ -244,7 +244,17 @@ def attendance_summary(request, leave_limit=10):
         leave_taken_this_year = 0
     else:
         assignments_qs = StaffPropertyAssignment.objects.select_related('property').filter(staff=profile, is_active=True)
+        # A night shift's record still has clock_out_at unset after the
+        # date rolls over — keyed only by date=today, that shift would
+        # vanish from "current status" the moment midnight passes even
+        # though the staff member never clocked out. An open record (any
+        # date) always takes priority over a plain "today" one.
         today_records = {r.property_id: r for r in AttendanceRecord.objects.filter(staff=profile, date=today)}
+        open_records = {
+            r.property_id: r
+            for r in AttendanceRecord.objects.filter(staff=profile, clock_in_at__isnull=False, clock_out_at__isnull=True)
+        }
+        today_records = {**today_records, **open_records}
 
         def _total_hours(since):
             total = 0
@@ -506,6 +516,19 @@ def clock_in(request, property_pk):
             status=400,
         )
 
+    # A night shift's clock-out can land the next calendar day, so an
+    # already-open record (from today OR an earlier date) must block a
+    # fresh clock-in here — otherwise it'd not be found and left dangling
+    # forever once the date rolls over (see clock_out below).
+    open_record = AttendanceRecord.objects.filter(
+        staff=assignment.staff, property=property_obj, clock_in_at__isnull=False, clock_out_at__isnull=True,
+    ).order_by('-date').first()
+    if open_record:
+        return JsonResponse({
+            'ok': False,
+            'error': f'Already clocked in since {timezone.localtime(open_record.clock_in_at):%d %b, %H:%M} — clock out first.',
+        }, status=400)
+
     today = timezone.localdate()
     record, _created = AttendanceRecord.objects.get_or_create(staff=assignment.staff, property=property_obj, date=today)
     if record.clock_in_at:
@@ -544,15 +567,19 @@ def clock_out(request, property_pk):
             status=400,
         )
 
+    # Close whichever shift is actually open, not "today's" record — a
+    # night shift clocked in before midnight has date = yesterday, and a
+    # lookup pinned to today's date would never find it, silently
+    # abandoning that punch instead of letting it be closed.
     today = timezone.localdate()
-    try:
-        record = AttendanceRecord.objects.get(staff=assignment.staff, property=property_obj, date=today)
-    except AttendanceRecord.DoesNotExist:
+    record = AttendanceRecord.objects.filter(
+        staff=assignment.staff, property=property_obj, clock_in_at__isnull=False, clock_out_at__isnull=True,
+    ).order_by('-date').first()
+    if record is None:
+        today_record = AttendanceRecord.objects.filter(staff=assignment.staff, property=property_obj, date=today).first()
+        if today_record and today_record.clock_out_at:
+            return JsonResponse({'ok': False, 'error': 'Already clocked out today.'}, status=400)
         return JsonResponse({'ok': False, 'error': 'Clock in before clocking out.'}, status=400)
-    if not record.clock_in_at:
-        return JsonResponse({'ok': False, 'error': 'Clock in before clocking out.'}, status=400)
-    if record.clock_out_at:
-        return JsonResponse({'ok': False, 'error': 'Already clocked out today.'}, status=400)
     record.clock_out_at = timezone.now()
     record.clock_out_latitude = latitude
     record.clock_out_longitude = longitude
