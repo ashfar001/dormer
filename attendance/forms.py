@@ -1,5 +1,6 @@
 from django import forms
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 
 from accounts.models import StaffProfile
 
@@ -60,6 +61,16 @@ class AttendanceRecordForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields['clock_in_at'].input_formats = ['%Y-%m-%dT%H:%M']
         self.fields['clock_out_at'].input_formats = ['%Y-%m-%dT%H:%M']
+        # The stored value is UTC-aware; a datetime-local widget just
+        # strftimes whatever datetime it's handed with no timezone
+        # conversion, so without this the edit form shows the UTC
+        # wall-clock time instead of the local time the punch actually
+        # happened at (e.g. a 19:58 IST clock-in showing as 14:28).
+        if self.instance.pk:
+            if self.instance.clock_in_at:
+                self.initial['clock_in_at'] = timezone.localtime(self.instance.clock_in_at)
+            if self.instance.clock_out_at:
+                self.initial['clock_out_at'] = timezone.localtime(self.instance.clock_out_at)
 
     def clean(self):
         cleaned_data = super().clean()
