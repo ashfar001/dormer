@@ -1523,6 +1523,16 @@ a.stat-tile:hover {
   word-break: normal;
 }
 
+/* Give the trailing Action column enough room for its buttons under
+   table-layout: fixed, which otherwise splits width evenly across columns
+   and squeezes "Edit"/"Deactivate" until their labels wrap letter-by-letter.
+   Ledgers with their own nth-child width rules (guest/bookings/inventory)
+   override this further down the cascade. */
+.pms-table th:last-child {
+  width: 190px;
+  white-space: nowrap;
+}
+
 .pms-table th {
   position: sticky;
   top: 0;
@@ -6996,6 +7006,16 @@ dialog {
 .ops-table td:first-child,
 .pms-table td:first-child {
   overflow-wrap: normal;
+}
+
+/* Action-column buttons must never wrap mid-word ("Deactiv ate") — narrow
+   fixed-layout columns should scroll (.pms-table-wrap) instead of breaking
+   button labels apart. */
+.ops-table td.table-actions,
+.pms-table td.table-actions {
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: nowrap;
 }
 
 .guest-ledger-card,
