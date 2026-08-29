@@ -19,7 +19,9 @@ primary action in the centre — see STAFF_TAB_PRIMARY in context_processors.
   {% endif %}
 
   {% for item in staff_tabs.right %}
-    <a class="staff-tab" href="{% url item.url_name %}{% if item.fragment %}#{{ item.fragment }}{% endif %}">
+    <a class="staff-tab{% if request.resolver_match.view_name == item.match %} is-active{% endif %}"
+       href="{% url item.url_name %}{% if item.fragment %}#{{ item.fragment }}{% endif %}"
+       {% if request.resolver_match.view_name == item.match %}aria-current="page"{% endif %}>
       <i data-lucide="{{ item.icon }}"></i><span>{{ item.label }}</span>
     </a>
   {% endfor %}

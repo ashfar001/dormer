@@ -1,6 +1,140 @@
 {% extends "core/base.html" %}
 {% block title %}Maintenance - Dormer PMS{% endblock %}
 {% block content %}
+{% if staff_shell %}
+<div class="sd">
+  <section class="sd-section">
+    <div class="sd-greeting">
+      <h1>Maintenance</h1>
+      <p class="sd-greeting-sub">Blocked beds, room issues, and open maintenance work that affects check-ins.</p>
+    </div>
+    <a class="sd-attend-cta" href="{% url 'properties:create_maintenance_ticket' %}" style="margin-top:14px;">
+      <i data-lucide="wrench"></i> Create Ticket
+    </a>
+  </section>
+
+  <section class="sd-section">
+    <h2 class="sd-h2">Overview</h2>
+    <div class="sd-glance">
+      <article class="sd-stat">
+        <span class="sd-ico tone-danger"><i data-lucide="triangle-alert"></i></span>
+        <small>Open Work</small>
+        <strong>{{ open_count }}</strong>
+        <em>beds and notes</em>
+      </article>
+      <article class="sd-stat">
+        <span class="sd-ico tone-danger"><i data-lucide="flame"></i></span>
+        <small>High Priority</small>
+        <strong>{{ high_priority_count }}</strong>
+        <em>needs attention now</em>
+      </article>
+      <article class="sd-stat">
+        <span class="sd-ico tone-warning"><i data-lucide="bed"></i></span>
+        <small>Blocked Beds</small>
+        <strong>{{ maintenance_beds|length }}</strong>
+        <em>maintenance status</em>
+      </article>
+      <article class="sd-stat">
+        <span class="sd-ico tone-success"><i data-lucide="check-check"></i></span>
+        <small>Resolved (7d)</small>
+        <strong>{{ resolved_week_count }}</strong>
+        <em>tickets closed</em>
+      </article>
+    </div>
+  </section>
+
+  <section class="sd-section">
+    <h2 class="sd-h2">Maintenance Beds</h2>
+    <div class="report-presets">
+      <a class="chip-link{% if not priority_filter %} active{% endif %}" href="{% url 'core:maintenance' %}">All priorities</a>
+      {% for value, label in priority_choices %}
+        <a class="chip-link{% if priority_filter == value %} active{% endif %}" href="?priority={{ value }}">{{ label }}</a>
+      {% endfor %}
+    </div>
+    <div class="sd-stack" style="margin-top:12px;">
+      {% for bed in maintenance_beds %}
+        <article class="sd-attend {% if bed.open_ticket.priority == 'high' %}sd-attend--out{% endif %}">
+          <header>
+            <span class="sd-attend-mark" aria-hidden="true"><i data-lucide="bed"></i></span>
+            <div>
+              <small>{{ bed.room.property.name }}</small>
+              <strong>{{ bed.room.name }} / {{ bed.label }}</strong>
+            </div>
+          </header>
+          <p class="sd-attend-note">{{ bed.open_ticket.description|default:"No description on file." }}</p>
+          {% if bed.open_ticket %}
+            <p class="sd-attend-place">
+              <b class="status-badge {% if bed.open_ticket.priority == 'high' %}danger-status{% elif bed.open_ticket.priority == 'low' %}good-status{% else %}warn{% endif %}">{{ bed.open_ticket.get_priority_display }}</b>
+              <em>&middot; {{ bed.open_ticket.created_by.get_username|default:"System" }} &middot; {{ bed.open_ticket.created_at|timesince }} ago</em>
+            </p>
+            <form method="post" action="{% url 'properties:resolve_maintenance_ticket' bed.open_ticket.pk %}" data-confirm="Mark {{ bed.room.name }} / {{ bed.label }} as resolved and make the bed available again?">
+              {% csrf_token %}
+              <button class="sd-attend-cta ghost" type="submit"><i data-lucide="check"></i> Mark Resolved</button>
+            </form>
+          {% else %}
+            <a class="sd-attend-cta ghost" href="{% url 'properties:rooms_beds' %}"><i data-lucide="bed-double"></i> Open room</a>
+          {% endif %}
+        </article>
+      {% empty %}
+        <div class="sd-empty">
+          <span class="sd-ico tone-success"><i data-lucide="check-check"></i></span>
+          <strong>Nothing blocked</strong>
+          <p>{% if priority_filter %}No {{ priority_filter }}-priority tickets open right now.{% else %}No beds are blocked for maintenance.{% endif %}</p>
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="sd-section">
+    <h2 class="sd-h2">Issue Notes</h2>
+    {% if maintenance_notes %}
+      <div class="sd-list">
+        {% for note in maintenance_notes %}
+          <div class="sd-leave-row">
+            <span class="sd-ico tone-warning"><i data-lucide="wrench"></i></span>
+            <span class="sd-row-body">
+              <strong>{{ note.stay.bed.room.name|default:"Room issue" }}</strong>
+              <small>{{ note.body|truncatechars:60 }}</small>
+            </span>
+            <span class="sd-leave-trailing"><time>{{ note.created_at|time:"H:i" }}</time></span>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="sd-empty">
+        <span class="sd-ico tone-warning"><i data-lucide="wrench"></i></span>
+        <strong>No maintenance notes yet</strong>
+        <p>Notes staff leave on stays show up here.</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="sd-section">
+    <h2 class="sd-h2">Recently Resolved</h2>
+    {% if recently_resolved %}
+      <div class="sd-list">
+        {% for ticket in recently_resolved %}
+          <div class="sd-leave-row">
+            <span class="sd-ico tone-success"><i data-lucide="check-circle"></i></span>
+            <span class="sd-row-body">
+              <strong>{{ ticket.bed.room.name }} / {{ ticket.bed.label }}</strong>
+              <small>{{ ticket.description|truncatechars:60 }}</small>
+            </span>
+            <span class="sd-leave-trailing"><time>{{ ticket.resolved_at|date:"d M" }}</time></span>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="sd-empty">
+        <span class="sd-ico tone-success"><i data-lucide="check-circle"></i></span>
+        <strong>Nothing resolved this week yet</strong>
+        <p>Closed-out tickets from the last 7 days show up here.</p>
+      </div>
+    {% endif %}
+  </section>
+</div>
+
+{% else %}
 <section class="screen-header">
   <div>
     <p class="section-kicker">Property Operations</p>
@@ -109,4 +243,5 @@
     </article>
   </aside>
 </section>
+{% endif %}
 {% endblock %}

@@ -60,7 +60,7 @@ def _staff_tabs(user, profile):
              'match': 'attendance:my_attendance'},
         ],
         'right': [
-            {'url_name': 'core:home', 'icon': 'wallet', 'label': 'Payout', 'fragment': 'payroll'},
+            {'url_name': 'attendance:payroll', 'icon': 'wallet', 'label': 'Payout', 'match': 'attendance:payroll'},
         ],
     }
 
