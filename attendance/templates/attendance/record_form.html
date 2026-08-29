@@ -12,7 +12,20 @@
   <form method="post" class="ds-form">
     {% csrf_token %}
     {% include "core/partials/form_fields.html" %}
-    <button class="button primary" type="submit"><i data-lucide="clock"></i> Save</button>
+    <button class="button primary" type="submit" data-confirm-password="Enter your password to save this change to {{ record.staff.user.username }}'s attendance record.">
+      <i data-lucide="clock"></i> Save
+    </button>
+  </form>
+</section>
+
+<section class="premium-card form-card-narrow" style="margin-top:16px;">
+  <h3 style="margin-top:0;">Delete this record</h3>
+  <p class="muted">Permanently removes this punch. This can't be undone.</p>
+  <form method="post" action="{% url 'attendance:delete_record' record.pk %}">
+    {% csrf_token %}
+    <button class="button danger-button" type="submit" data-confirm-password="Delete {{ record.staff.user.username }}'s attendance record for {{ record.date|date:"d M Y" }}? Enter your password to confirm.">
+      <i data-lucide="trash-2"></i> Delete Record
+    </button>
   </form>
 </section>
 {% endblock %}

@@ -149,12 +149,31 @@ def records(request):
 def edit_record(request, pk):
     record = get_object_or_404(scope_queryset(request, AttendanceRecord.objects.select_related('staff__user', 'property')), pk=pk)
     form = AttendanceRecordForm(request.POST or None, instance=record)
-    if request.method == 'POST' and form.is_valid():
-        form.save()
-        log_action(request, 'attendance.record_updated', obj=record, property=record.property)
-        messages.success(request, f'Attendance record updated for {record.staff.user.username} on {record.date:%d %b %Y}.')
-        return redirect('attendance:records')
+    if request.method == 'POST':
+        if not request.user.check_password(request.POST.get('confirm_password', '')):
+            messages.error(request, 'Incorrect password — attendance record was not changed.')
+        elif form.is_valid():
+            form.save()
+            log_action(request, 'attendance.record_updated', obj=record, property=record.property)
+            messages.success(request, f'Attendance record updated for {record.staff.user.username} on {record.date:%d %b %Y}.')
+            return redirect('attendance:records')
     return render(request, 'attendance/record_form.html', {'form': form, 'record': record})
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES)
+@require_POST
+def delete_record(request, pk):
+    record = get_object_or_404(scope_queryset(request, AttendanceRecord.objects.select_related('staff__user', 'property')), pk=pk)
+    if not request.user.check_password(request.POST.get('confirm_password', '')):
+        messages.error(request, 'Incorrect password — attendance record was not deleted.')
+        return redirect('attendance:edit_record', pk=pk)
+    log_action(request, 'attendance.record_deleted', obj=record, property=record.property,
+               metadata={'date': str(record.date), 'staff': record.staff.user.username})
+    staff_username = record.staff.user.username
+    record_date = record.date
+    record.delete()
+    messages.success(request, f'Attendance record for {staff_username} on {record_date:%d %b %Y} deleted.')
+    return redirect('attendance:records')
 
 
 @role_required(*ATTENDANCE_MANAGE_ROLES)

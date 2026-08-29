@@ -16,6 +16,7 @@ urlpatterns = [
     path('records/', views.records, name='records'),
     path('records/export/', views.records_export, name='records_export'),
     path('records/<int:pk>/edit/', views.edit_record, name='edit_record'),
+    path('records/<int:pk>/delete/', views.delete_record, name='delete_record'),
     path('leave/request/', views.request_leave, name='request_leave'),
     path('leave/', views.leave_requests, name='leave_requests'),
     path('leave/export/', views.leave_requests_export, name='leave_requests_export'),

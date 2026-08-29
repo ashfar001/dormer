@@ -190,6 +190,74 @@
     // browser's native confirm().
     window.showConfirmDialog = showConfirmDialog;
 
+    // ── Password-confirmation dialog for high-sensitivity actions ──
+    // Usage: add data-confirm-password="Message" to a <form> or a submit
+    // <button>/<a>. Like data-confirm, but collects the signed-in user's
+    // own password and submits it as confirm_password for the view to
+    // check with request.user.check_password() — e.g. editing/deleting an
+    // attendance punch, where a plain yes/no isn't enough accountability.
+    document.addEventListener('click', function (event) {
+      const trigger = event.target.closest('[data-confirm-password]');
+      if (!trigger) return;
+      const form = trigger.tagName === 'FORM' ? trigger : trigger.closest('form');
+      if (trigger.dataset.confirmed === 'true') return;
+      event.preventDefault();
+      showPasswordDialog(trigger.dataset.confirmPassword || 'Enter your password to confirm.', function (password) {
+        trigger.dataset.confirmed = 'true';
+        if (form) {
+          let input = form.querySelector('input[name="confirm_password"]');
+          if (!input) {
+            input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = 'confirm_password';
+            form.appendChild(input);
+          }
+          input.value = password;
+          form.requestSubmit ? form.requestSubmit(trigger.tagName === 'BUTTON' ? trigger : undefined) : form.submit();
+        } else if (trigger.tagName === 'A') {
+          window.location.href = trigger.href;
+        }
+      });
+    });
+
+    function showPasswordDialog(message, onConfirm) {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'ds-confirm-modal';
+      dialog.innerHTML =
+        '<p></p>' +
+        '<div class="ds-field">' +
+        '<label for="ds-confirm-password-input">Password</label>' +
+        '<input type="password" id="ds-confirm-password-input" autocomplete="current-password" data-password-input>' +
+        '</div>' +
+        '<div class="ds-confirm-actions">' +
+        '<button type="button" class="button ghost compact" data-cancel>Cancel</button>' +
+        '<button type="button" class="button primary compact" data-confirm-yes>Confirm</button>' +
+        '</div>';
+      dialog.querySelector('p').textContent = message;
+      document.body.appendChild(dialog);
+      const input = dialog.querySelector('[data-password-input]');
+      const close = function () { dialog.close(); dialog.remove(); };
+      dialog.addEventListener('cancel', close); // Esc key
+      dialog.addEventListener('click', function (event) {
+        if (event.target === dialog) close(); // click on the backdrop padding, not the content
+      });
+      dialog.querySelector('[data-cancel]').addEventListener('click', close);
+      const submit = function () {
+        if (!input.value) { input.focus(); return; }
+        const password = input.value;
+        close();
+        onConfirm(password);
+      };
+      dialog.querySelector('[data-confirm-yes]').addEventListener('click', submit);
+      input.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') { event.preventDefault(); submit(); }
+      });
+      dialog.showModal();
+      input.focus();
+    }
+
+    window.showPasswordDialog = showPasswordDialog;
+
     // ── Partial-swap panels (no page reload) ──
     // A container marked data-partial-swap auto-wires every descendant
     // <form> to fetch() its action and swap the response HTML into the
