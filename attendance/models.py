@@ -105,3 +105,29 @@ class LeaveRequest(models.Model):
 
     def __str__(self):
         return f'{self.staff} leave {self.start_date} to {self.end_date}'
+
+
+class StaffPayout(models.Model):
+    """A recorded salary/wage disbursement to a staff member.
+
+    There's no rate/salary model in this codebase (see
+    core/staff_dashboard.py's ``_payroll`` docstring) — this only records
+    that a payout *happened*, for a period, so admins have a paper trail
+    and the staff payroll screen has something real to show instead of
+    "not configured yet".
+    """
+    staff = models.ForeignKey('accounts.StaffProfile', on_delete=models.CASCADE, related_name='payouts')
+    property = models.ForeignKey('properties.Property', on_delete=models.CASCADE, related_name='staff_payouts')
+    period_start = models.DateField()
+    period_end = models.DateField()
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    paid_on = models.DateField(default=timezone.localdate)
+    note = models.CharField(max_length=280, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-paid_on', '-created_at']
+
+    def __str__(self):
+        return f'{self.staff} — {self.amount} on {self.paid_on}'

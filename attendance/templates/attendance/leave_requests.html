@@ -9,6 +9,7 @@
   </div>
   <div class="header-actions">
     <a class="button ghost compact" href="{% url 'attendance:records' %}"><i data-lucide="clock"></i> Attendance records</a>
+    <a class="button primary compact" href="{% url 'attendance:leave_requests_export' %}?status={{ status_filter }}"><i data-lucide="file-down"></i> Export Excel</a>
   </div>
 </section>
 

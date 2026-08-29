@@ -354,6 +354,7 @@ def _quick_actions(user, profile):
             _action('users-round', 'primary', 'Team Attendance', 'attendance:records'),
             _action('calendar-clock', 'warning', 'Approvals', 'attendance:leave_requests'),
             _action('map-pin-plus', 'success', 'Assignments', 'attendance:assignments'),
+            _action('wallet', 'accent', 'Payouts', 'attendance:payouts'),
         ]
     if _can(user, profile, 'maintenance'):
         actions.append(_action('wrench', 'warning', 'Maintenance', 'core:maintenance'))
@@ -364,20 +365,37 @@ def _quick_actions(user, profile):
 def _payroll(profile, summary, today):
     """Verified work summary for this staff member.
 
-    ``payout`` stays ``None`` until a payout model exists — the card renders
-    a "not configured yet" line instead of inventing an amount.
+    ``payout`` stays ``None`` until at least one ``StaffPayout`` has been
+    recorded for this person — the card renders a "not configured yet" line
+    instead of inventing an amount. Once an admin logs a payout, this
+    switches to showing what's actually been paid.
     """
+    from attendance.models import StaffPayout
+
     month_start = today.replace(day=1)
     days_present = AttendanceRecord.objects.filter(
         staff=profile, date__gte=month_start, clock_in_at__isnull=False
     ).count()
+
+    payout = None
+    all_payouts = StaffPayout.objects.filter(staff=profile)
+    latest = all_payouts.order_by('-paid_on').first()
+    if latest is not None:
+        month_paid = all_payouts.filter(paid_on__gte=month_start).aggregate(total=Sum('amount'))['total'] or 0
+        payout = {
+            'earned': month_paid,
+            'paid': month_paid,
+            'last_paid_on': latest.paid_on,
+            'pending': 0,
+        }
+
     return {
         'month_label': today.strftime('%B %Y'),
         'month_hours': summary['month_hours'],
         'week_hours': summary['week_hours'],
         'days_present': days_present,
         'leave_taken': summary['leave_taken_this_year'],
-        'payout': None,
+        'payout': payout,
     }
 
 

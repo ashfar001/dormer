@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 
 from accounts.models import StaffProfile
 
-from .models import LeaveRequest, StaffPropertyAssignment
+from .models import AttendanceRecord, LeaveRequest, StaffPayout, StaffPropertyAssignment
 
 
 class StaffPropertyAssignmentForm(forms.ModelForm):
@@ -42,3 +42,56 @@ class LeaveRequestForm(forms.ModelForm):
 
 class LeaveDecisionForm(forms.Form):
     decision_note = forms.CharField(required=False, max_length=280, widget=forms.TextInput())
+
+
+class AttendanceRecordForm(forms.ModelForm):
+    """Lets a manager/admin correct a clock-in/out punch — e.g. a staff
+    member forgot to clock out, or the wrong time was captured. Identity
+    fields (staff/property/date) are fixed; only the punch times move."""
+    class Meta:
+        model = AttendanceRecord
+        fields = ['clock_in_at', 'clock_out_at']
+        widgets = {
+            'clock_in_at': forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'),
+            'clock_out_at': forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['clock_in_at'].input_formats = ['%Y-%m-%dT%H:%M']
+        self.fields['clock_out_at'].input_formats = ['%Y-%m-%dT%H:%M']
+
+    def clean(self):
+        cleaned_data = super().clean()
+        clock_in_at = cleaned_data.get('clock_in_at')
+        clock_out_at = cleaned_data.get('clock_out_at')
+        if clock_in_at and clock_out_at and clock_out_at <= clock_in_at:
+            raise ValidationError('Clock out must be after clock in.')
+        return cleaned_data
+
+
+class StaffPayoutForm(forms.ModelForm):
+    class Meta:
+        model = StaffPayout
+        fields = ['staff', 'period_start', 'period_end', 'amount', 'paid_on', 'note']
+        widgets = {
+            'period_start': forms.DateInput(attrs={'type': 'date'}),
+            'period_end': forms.DateInput(attrs={'type': 'date'}),
+            'paid_on': forms.DateInput(attrs={'type': 'date'}),
+            'note': forms.TextInput(),
+        }
+
+    def __init__(self, *args, staff_queryset=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if staff_queryset is not None:
+            self.fields['staff'].queryset = staff_queryset
+        else:
+            self.fields['staff'].queryset = StaffProfile.objects.select_related('user')
+
+    def clean(self):
+        cleaned_data = super().clean()
+        start = cleaned_data.get('period_start')
+        end = cleaned_data.get('period_end')
+        if start and end and end < start:
+            raise ValidationError('Period end cannot be before the period start.')
+        return cleaned_data

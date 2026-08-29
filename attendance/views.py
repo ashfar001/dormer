@@ -11,9 +11,15 @@ from audit.utils import log_action
 from core.pagination import paginate
 from properties.models import Property
 
-from .forms import LeaveDecisionForm, LeaveRequestForm, StaffPropertyAssignmentForm
+from .forms import (
+    AttendanceRecordForm,
+    LeaveDecisionForm,
+    LeaveRequestForm,
+    StaffPayoutForm,
+    StaffPropertyAssignmentForm,
+)
 from .geo import haversine_distance_meters
-from .models import AttendanceRecord, LeaveRequest, StaffPropertyAssignment
+from .models import AttendanceRecord, LeaveRequest, StaffPayout, StaffPropertyAssignment
 
 ATTENDANCE_MANAGE_ROLES = (Role.MANAGER,)
 
@@ -83,13 +89,59 @@ def deactivate_assignment(request, pk):
     return redirect('attendance:assignments')
 
 
-@role_required(*ATTENDANCE_MANAGE_ROLES)
-def records(request):
+def _filtered_records(request):
     records_qs = scope_queryset(request, AttendanceRecord.objects.select_related('staff__user', 'property'))
     date_filter = request.GET.get('date')
     if date_filter:
         records_qs = records_qs.filter(date=date_filter)
-    return render(request, 'attendance/record_list.html', {'records': records_qs[:200], 'date_filter': date_filter or ''})
+    return records_qs, date_filter or ''
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES)
+def records(request):
+    records_qs, date_filter = _filtered_records(request)
+    return render(request, 'attendance/record_list.html', {'records': records_qs[:200], 'date_filter': date_filter})
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES)
+def edit_record(request, pk):
+    record = get_object_or_404(scope_queryset(request, AttendanceRecord.objects.select_related('staff__user', 'property')), pk=pk)
+    form = AttendanceRecordForm(request.POST or None, instance=record)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        log_action(request, 'attendance.record_updated', obj=record, property=record.property)
+        messages.success(request, f'Attendance record updated for {record.staff.user.username} on {record.date:%d %b %Y}.')
+        return redirect('attendance:records')
+    return render(request, 'attendance/record_form.html', {'form': form, 'record': record})
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES)
+def records_export(request):
+    from reports.excel import render_workbook_xlsx
+
+    records_qs, date_filter = _filtered_records(request)
+    subtitle = f'Date: {date_filter}' if date_filter else 'All dates'
+    rows = [
+        [
+            record.date.strftime('%Y-%m-%d'),
+            record.staff.user.username,
+            record.property.name,
+            timezone.localtime(record.clock_in_at).strftime('%H:%M') if record.clock_in_at else '',
+            timezone.localtime(record.clock_out_at).strftime('%H:%M') if record.clock_out_at else '',
+            round(record.hours_worked(), 2) if record.hours_worked() else '',
+        ]
+        for record in records_qs.order_by('-date')[:5000]
+    ]
+    return render_workbook_xlsx(
+        'attendance-records.xlsx',
+        [{
+            'name': 'Attendance Records',
+            'subtitle': subtitle,
+            'headers': ['Date', 'Staff', 'Property', 'Clock In', 'Clock Out', 'Hours'],
+            'rows': rows,
+        }],
+        workbook_title='Attendance Records',
+    )
 
 
 def attendance_summary(request, leave_limit=10):
@@ -142,9 +194,11 @@ def my_attendance(request):
 
 @login_required
 def payroll(request):
-    """Verified work summary + this month's daily timesheet for the logged-in
-    staff member. There's no salary/payout model yet (see
-    core/staff_dashboard.py), so this shows hours and attendance, not money."""
+    """Verified work summary, this month's daily timesheet, and payout
+    history for the logged-in staff member. There's no salary/rate model
+    (see core/staff_dashboard.py) — StaffPayout only records that a payout
+    happened, so admins have a trail and this page has something real to
+    show instead of "not configured yet"."""
     profile = getattr(request.user, 'staff_profile', None)
     today = timezone.localdate()
     month_start = today.replace(day=1)
@@ -152,11 +206,13 @@ def payroll(request):
     if profile is None:
         month_records = AttendanceRecord.objects.none()
         days_present = 0
+        recent_payouts = StaffPayout.objects.none()
     else:
         month_records = AttendanceRecord.objects.filter(
             staff=profile, date__gte=month_start
         ).select_related('property').order_by('-date')
         days_present = month_records.filter(clock_in_at__isnull=False).count()
+        recent_payouts = StaffPayout.objects.filter(staff=profile).order_by('-paid_on')[:12]
     return render(request, 'attendance/payroll.html', {
         'today': today,
         'month_label': today.strftime('%B %Y'),
@@ -165,6 +221,7 @@ def payroll(request):
         'leave_taken_this_year': summary['leave_taken_this_year'],
         'days_present': days_present,
         'month_records': month_records,
+        'recent_payouts': recent_payouts,
     })
 
 
@@ -185,18 +242,56 @@ def request_leave(request):
     return render(request, 'attendance/leave_request_form.html', {'form': form})
 
 
-@role_required(*ATTENDANCE_MANAGE_ROLES)
-def leave_requests(request):
+def _filtered_leaves(request):
     leaves = scope_queryset(request, LeaveRequest.objects.select_related('staff__user', 'staff__property'), field='staff__property')
     status_filter = request.GET.get('status', LeaveRequest.Status.PENDING)
     if status_filter:
         leaves = leaves.filter(status=status_filter)
+    return leaves, status_filter
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES)
+def leave_requests(request):
+    leaves, status_filter = _filtered_leaves(request)
     return render(request, 'attendance/leave_requests.html', {
         'leaves': paginate(request, leaves, per_page=30),
         'status_filter': status_filter,
         'status_choices': LeaveRequest.Status.choices,
         'decision_form': LeaveDecisionForm(),
     })
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES)
+def leave_requests_export(request):
+    from reports.excel import render_workbook_xlsx
+
+    leaves, status_filter = _filtered_leaves(request)
+    subtitle = f'Status: {dict(LeaveRequest.Status.choices).get(status_filter, "All")}' if status_filter else 'All statuses'
+    rows = [
+        [
+            leave.staff.user.username,
+            leave.get_leave_type_display(),
+            leave.start_date.strftime('%Y-%m-%d'),
+            leave.end_date.strftime('%Y-%m-%d'),
+            leave.days,
+            leave.reason,
+            leave.get_status_display(),
+            leave.decided_by.get_username() if leave.decided_by else '',
+            timezone.localtime(leave.decided_at).strftime('%Y-%m-%d %H:%M') if leave.decided_at else '',
+            leave.decision_note,
+        ]
+        for leave in leaves.order_by('-start_date')[:5000]
+    ]
+    return render_workbook_xlsx(
+        'leave-requests.xlsx',
+        [{
+            'name': 'Leave Requests',
+            'subtitle': subtitle,
+            'headers': ['Staff', 'Type', 'Start', 'End', 'Days', 'Reason', 'Status', 'Decided By', 'Decided At', 'Note'],
+            'rows': rows,
+        }],
+        workbook_title='Leave Requests',
+    )
 
 
 @role_required(*ATTENDANCE_MANAGE_ROLES)
@@ -219,6 +314,76 @@ def leave_decide(request, pk, decision):
         return redirect('attendance:leave_requests')
     log_action(request, f'attendance.leave_{decision}d', obj=leave, property=leave.staff.property, metadata={'note': note})
     return redirect('attendance:leave_requests')
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES)
+def payouts(request):
+    payouts_qs = scope_queryset(request, StaffPayout.objects.select_related('staff__user', 'property'))
+    return render(request, 'attendance/payout_list.html', {
+        'payouts': paginate(request, payouts_qs, per_page=30),
+        'form': StaffPayoutForm(staff_queryset=_staff_queryset(request)),
+    })
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES)
+def add_payout(request):
+    form = StaffPayoutForm(request.POST or None, staff_queryset=_staff_queryset(request))
+    if request.method == 'POST' and form.is_valid():
+        payout = form.save(commit=False)
+        payout.property = payout.staff.property
+        payout.created_by = request.user
+        payout.save()
+        log_action(request, 'attendance.payout_recorded', obj=payout, property=payout.property,
+                   metadata={'amount': str(payout.amount)})
+        messages.success(request, f'Payout of {payout.amount} recorded for {payout.staff.user.username}.')
+        return redirect('attendance:payouts')
+    payouts_qs = scope_queryset(request, StaffPayout.objects.select_related('staff__user', 'property'))
+    return render(request, 'attendance/payout_list.html', {
+        'payouts': paginate(request, payouts_qs, per_page=30),
+        'form': form,
+    })
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES)
+@require_POST
+def delete_payout(request, pk):
+    payout = get_object_or_404(scope_queryset(request, StaffPayout.objects.select_related('staff__user')), pk=pk)
+    log_action(request, 'attendance.payout_deleted', obj=payout, property=payout.property,
+               metadata={'amount': str(payout.amount)})
+    payout.delete()
+    messages.success(request, 'Payout entry deleted.')
+    return redirect('attendance:payouts')
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES)
+def payouts_export(request):
+    from reports.excel import render_workbook_xlsx
+
+    payouts_qs = scope_queryset(request, StaffPayout.objects.select_related('staff__user', 'property'))
+    rows = [
+        [
+            p.staff.user.username,
+            p.property.name,
+            p.period_start.strftime('%Y-%m-%d'),
+            p.period_end.strftime('%Y-%m-%d'),
+            float(p.amount),
+            p.paid_on.strftime('%Y-%m-%d'),
+            p.note,
+            p.created_by.get_username() if p.created_by else '',
+        ]
+        for p in payouts_qs.order_by('-paid_on')[:5000]
+    ]
+    total = sum((p.amount for p in payouts_qs), start=0)
+    return render_workbook_xlsx(
+        'staff-payouts.xlsx',
+        [{
+            'name': 'Payouts',
+            'headers': ['Staff', 'Property', 'Period Start', 'Period End', 'Amount', 'Paid On', 'Note', 'Recorded By'],
+            'rows': rows,
+            'totals_row': ['', '', '', 'Total', float(total), '', '', ''],
+        }],
+        workbook_title='Staff Payouts',
+    )
 
 
 def _resolve_assignment(request, property_pk):

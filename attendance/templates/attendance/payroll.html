@@ -14,11 +14,17 @@
     <article class="sd-payroll">
       <span class="sd-payroll-mark" aria-hidden="true"><i data-lucide="wallet"></i></span>
       <div class="sd-payroll-body">
-        <small>{{ month_label }} &middot; completed hours</small>
-        <strong>{{ month_hours }}h</strong>
-        <em>{{ days_present }} day{{ days_present|pluralize }} present &middot; {{ week_hours }}h this week</em>
+        {% if recent_payouts %}
+          <small>Last Paid</small>
+          <strong>&#8377;{{ recent_payouts.0.amount|floatformat:0 }}</strong>
+          <em>on {{ recent_payouts.0.paid_on|date:"d M Y" }} &middot; {{ month_hours }}h this month</em>
+        {% else %}
+          <small>{{ month_label }} &middot; completed hours</small>
+          <strong>{{ month_hours }}h</strong>
+          <em>{{ days_present }} day{{ days_present|pluralize }} present &middot; {{ week_hours }}h this week</em>
+        {% endif %}
       </div>
-      <p class="sd-payroll-note">Payout tracking isn't configured yet — this shows your verified hours.</p>
+      {% if not recent_payouts %}<p class="sd-payroll-note">Payout tracking isn't configured yet — this shows your verified hours.</p>{% endif %}
     </article>
   </section>
 
@@ -74,6 +80,32 @@
       </div>
     {% endif %}
   </section>
+
+  <section class="sd-section">
+    <h2 class="sd-h2">Payout History</h2>
+    {% if recent_payouts %}
+      <div class="sd-list">
+        {% for payout in recent_payouts %}
+          <div class="sd-leave-row">
+            <span class="sd-ico tone-success"><i data-lucide="wallet"></i></span>
+            <span class="sd-row-body">
+              <strong>&#8377;{{ payout.amount|floatformat:0 }}</strong>
+              <small>{{ payout.period_start|date:"d M" }} – {{ payout.period_end|date:"d M Y" }}</small>
+            </span>
+            <span class="sd-leave-trailing">
+              <time>{{ payout.paid_on|date:"d M Y" }}</time>
+            </span>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="sd-empty">
+        <span class="sd-ico tone-success"><i data-lucide="wallet"></i></span>
+        <strong>No payouts recorded yet</strong>
+        <p>Your manager or admin logs payouts here once one is paid.</p>
+      </div>
+    {% endif %}
+  </section>
 </div>
 
 {% else %}
@@ -112,6 +144,26 @@
       {% endfor %}
     </div>
   </article>
+
+  <aside class="ops-right">
+    <article class="panel">
+      <div class="panel-head"><div><h2>Payout History</h2></div></div>
+      <div class="activity-feed">
+        {% for payout in recent_payouts %}
+          <article>
+            <span class="feed-dot"></span>
+            <div>
+              <strong>&#8377;{{ payout.amount|floatformat:0 }}</strong>
+              <p>{{ payout.period_start|date:"d M" }} – {{ payout.period_end|date:"d M Y" }}</p>
+            </div>
+            <time>{{ payout.paid_on|date:"d M" }}</time>
+          </article>
+        {% empty %}
+          <p class="empty">No payouts recorded yet.</p>
+        {% endfor %}
+      </div>
+    </article>
+  </aside>
 </section>
 {% endif %}
 {% endblock %}

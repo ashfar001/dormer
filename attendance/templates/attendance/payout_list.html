@@ -1,0 +1,57 @@
+{% extends "core/base.html" %}
+{% block title %}Staff Payouts - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Management</p>
+    <h1>Staff Payouts</h1>
+    <p>Record salary/wage disbursements. There's no rate model, so this is a paid-amount ledger, not an auto-calculated payroll.</p>
+  </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'attendance:records' %}"><i data-lucide="clock"></i> Attendance records</a>
+    <a class="button primary compact" href="{% url 'attendance:payouts_export' %}"><i data-lucide="file-down"></i> Export Excel</a>
+  </div>
+</section>
+
+<section class="ops-grid">
+  <article class="panel">
+    <div class="panel-head"><div><h2>Payouts</h2></div></div>
+    <div class="pms-table-wrap">
+      <table class="pms-table settings-ledger">
+        <thead><tr><th>Staff</th><th>Period</th><th>Amount</th><th>Paid On</th><th>Note</th><th>Action</th></tr></thead>
+        <tbody>
+        {% for payout in payouts %}
+          <tr>
+            <td><strong>{{ payout.staff.user.username }}</strong><p class="muted">{{ payout.property.name }}</p></td>
+            <td>{{ payout.period_start|date:"d M" }} – {{ payout.period_end|date:"d M Y" }}</td>
+            <td>&#8377;{{ payout.amount|floatformat:0 }}</td>
+            <td>{{ payout.paid_on|date:"d M Y" }}</td>
+            <td class="truncate-cell">{{ payout.note|default:"-" }}</td>
+            <td class="table-actions">
+              <form method="post" action="{% url 'attendance:delete_payout' payout.pk %}" style="display:contents" data-confirm="Delete this payout of ₹{{ payout.amount }} for {{ payout.staff.user.username }}?">
+                {% csrf_token %}
+                <button class="button ghost compact" type="submit">Delete</button>
+              </form>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6"><p class="empty">No payouts recorded yet.</p></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "core/partials/pagination.html" with page_obj=payouts %}
+  </article>
+
+  <aside class="ops-right">
+    <article class="panel">
+      <div class="panel-head"><div><h2>Record a Payout</h2></div></div>
+      <form method="post" action="{% url 'attendance:add_payout' %}" class="ds-form" style="padding:0 20px 20px;">
+        {% csrf_token %}
+        {% include "core/partials/form_fields.html" %}
+        <button class="button primary" type="submit"><i data-lucide="wallet"></i> Record payout</button>
+      </form>
+    </article>
+  </aside>
+</section>
+{% endblock %}

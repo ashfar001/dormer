@@ -8,8 +8,10 @@
     <p>Clock-in/out history for assigned staff.</p>
   </div>
   <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'attendance:payouts' %}"><i data-lucide="wallet"></i> Payouts</a>
     <a class="button ghost compact" href="{% url 'attendance:leave_requests' %}"><i data-lucide="calendar-check"></i> Leave requests</a>
     <a class="button ghost compact" href="{% url 'attendance:assignments' %}"><i data-lucide="user-cog"></i> Manage assignments</a>
+    <a class="button primary compact" href="{% url 'attendance:records_export' %}?date={{ date_filter }}"><i data-lucide="file-down"></i> Export Excel</a>
   </div>
 </section>
 
@@ -24,7 +26,7 @@
     </form>
     <div class="pms-table-wrap">
       <table class="pms-table settings-ledger">
-        <thead><tr><th>Date</th><th>Staff</th><th>Property</th><th>Clock In</th><th>Clock Out</th><th>Hours</th></tr></thead>
+        <thead><tr><th>Date</th><th>Staff</th><th>Property</th><th>Clock In</th><th>Clock Out</th><th>Hours</th><th>Action</th></tr></thead>
         <tbody>
         {% for record in records %}
           <tr>
@@ -34,9 +36,10 @@
             <td>{{ record.clock_in_at|time:"H:i"|default:"-" }}</td>
             <td>{{ record.clock_out_at|time:"H:i"|default:"-" }}</td>
             <td>{% if record.hours_worked %}{{ record.hours_worked|floatformat:1 }}{% else %}-{% endif %}</td>
+            <td class="table-actions"><a class="review-button" href="{% url 'attendance:edit_record' record.pk %}">Edit</a></td>
           </tr>
         {% empty %}
-          <tr><td colspan="6"><p class="empty">No attendance records found.</p></td></tr>
+          <tr><td colspan="7"><p class="empty">No attendance records found.</p></td></tr>
         {% endfor %}
         </tbody>
       </table>

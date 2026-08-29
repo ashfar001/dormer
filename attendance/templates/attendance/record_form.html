@@ -1,0 +1,18 @@
+{% extends "core/base.html" %}
+{% block title %}Edit Attendance Record - Dormer PMS{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Management</p>
+    <h1>Edit Attendance Record</h1>
+    <p>{{ record.staff.user.username }} &middot; {{ record.property.name }} &middot; {{ record.date|date:"d M Y" }}</p>
+  </div>
+</section>
+<section class="premium-card form-card-narrow">
+  <form method="post" class="ds-form">
+    {% csrf_token %}
+    {% include "core/partials/form_fields.html" %}
+    <button class="button primary" type="submit"><i data-lucide="clock"></i> Save</button>
+  </form>
+</section>
+{% endblock %}
