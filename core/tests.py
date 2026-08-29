@@ -191,12 +191,26 @@ class StaffLandingPageTests(TestCase):
         self.assertEqual(response.context['hero']['state'], 'disabled')
         self.assertNotContains(response, 'No property assigned for attendance')
 
-    def test_staff_with_attendance_enabled_but_unassigned_still_gets_the_nag(self):
-        self._make_staff('unassigned_attend', StaffProfile.Role.STAFF, attendance_enabled=True)
+    def test_staff_with_deactivated_assignment_still_gets_the_nag(self):
+        # StaffProfile.property auto-syncs into a StaffPropertyAssignment (see
+        # attendance/signals.py), so "unassigned" now only happens when a
+        # manager deactivates the assignment directly (Attendance ->
+        # Assignments) without touching the staff's property.
+        from attendance.models import StaffPropertyAssignment
+
+        user = self._make_staff('unassigned_attend', StaffProfile.Role.STAFF, attendance_enabled=True)
+        StaffPropertyAssignment.objects.filter(staff=user.staff_profile).update(is_active=False)
         self.client.login(username='unassigned_attend', password='pass12345')
         response = self.client.get(reverse('core:home'))
         self.assertEqual(response.context['hero']['state'], 'unassigned')
         self.assertContains(response, 'No property assigned for attendance')
+
+    def test_assigning_property_clears_the_unassigned_nag(self):
+        self._make_staff('now_assigned', StaffProfile.Role.STAFF, attendance_enabled=True)
+        self.client.login(username='now_assigned', password='pass12345')
+        response = self.client.get(reverse('core:home'))
+        self.assertEqual(response.context['hero']['state'], 'out')
+        self.assertNotContains(response, 'No property assigned for attendance')
 
 
 class MaintenancePageTests(TestCase):

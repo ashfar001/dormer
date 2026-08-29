@@ -54,6 +54,10 @@ class AttendanceAssignmentTests(TestCase):
         self.assertEqual(self.client.get(reverse('attendance:add_assignment')).status_code, 403)
 
     def test_manager_can_create_assignment_scoped_to_own_property(self):
+        # setUp already gave the receptionist a StaffProfile.property, which the
+        # StaffProfile post_save signal auto-syncs into a StaffPropertyAssignment —
+        # delete it first so this test can prove the manager's own explicit create works.
+        StaffPropertyAssignment.objects.filter(staff=self.receptionist.staff_profile).delete()
         self.client.login(username='attnmanager', password='pass12345')
         response = self.client.post(reverse('attendance:add_assignment'), {
             'staff': self.receptionist.staff_profile.pk,
@@ -83,9 +87,13 @@ class ClockInOutTests(TestCase):
         self.staff_user.staff_profile.save()
 
     def _assign(self, mode):
-        return StaffPropertyAssignment.objects.create(
-            staff=self.staff_user.staff_profile, property=self.property, attendance_mode=mode,
+        # StaffProfile.property auto-syncs into a StaffPropertyAssignment on save
+        # (see attendance/signals.py), so one may already exist from setUp.
+        assignment, _created = StaffPropertyAssignment.objects.update_or_create(
+            staff=self.staff_user.staff_profile, property=self.property,
+            defaults={'attendance_mode': mode, 'is_active': True},
         )
+        return assignment
 
     def test_clock_in_within_radius_succeeds(self):
         self._assign(StaffPropertyAssignment.AttendanceMode.CLOCK_IN_OUT)
@@ -144,6 +152,11 @@ class ClockInOutTests(TestCase):
         self.assertIsNotNone(record.hours_worked())
 
     def test_clock_in_without_assignment_rejected(self):
+        # StaffProfile.property is auto-synced into a StaffPropertyAssignment (see
+        # attendance/signals.py) — disabling attendance tracking is what leaves
+        # someone with no assignment despite having a property on their profile.
+        self.staff_user.staff_profile.attendance_enabled = False
+        self.staff_user.staff_profile.save()
         self.client.login(username='clockstaff', password='pass12345')
         response = self.client.post(
             reverse('attendance:clock_in', args=[self.property.pk]),
@@ -151,3 +164,17 @@ class ClockInOutTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertFalse(response.json()['ok'])
+
+    def test_disabling_attendance_deactivates_assignment(self):
+        self._assign(StaffPropertyAssignment.AttendanceMode.CLOCK_IN_OUT)
+        self.staff_user.staff_profile.attendance_enabled = False
+        self.staff_user.staff_profile.save()
+        assignment = StaffPropertyAssignment.objects.get(staff=self.staff_user.staff_profile, property=self.property)
+        self.assertFalse(assignment.is_active)
+
+    def test_assigning_property_auto_creates_assignment(self):
+        other_property = Property.objects.create(name='Auto Sync Property', code='auto-sync-property')
+        self.staff_user.staff_profile.property = other_property
+        self.staff_user.staff_profile.save()
+        assignment = StaffPropertyAssignment.objects.get(staff=self.staff_user.staff_profile, property=other_property)
+        self.assertTrue(assignment.is_active)
