@@ -56,13 +56,15 @@
         {% if hero.can_clock_in %}
           <button class="sd-attend-cta attendance-btn" type="button" data-action="clock-in"
                   data-url="{% url 'attendance:clock_in' hero.assignment.property_id %}"
-                  data-csrf="{{ csrf_token }}" data-status-target="status-{{ hero.assignment.property_id }}">
+                  data-csrf="{{ csrf_token }}" data-status-target="status-{{ hero.assignment.property_id }}"
+                  data-confirm="Check in at {{ hero.property.name }}?">
             <i data-lucide="log-in"></i> Check In
           </button>
         {% else %}
           <button class="sd-attend-cta ghost attendance-btn" type="button" data-action="clock-out"
                   data-url="{% url 'attendance:clock_out' hero.assignment.property_id %}"
-                  data-csrf="{{ csrf_token }}" data-status-target="status-{{ hero.assignment.property_id }}">
+                  data-csrf="{{ csrf_token }}" data-status-target="status-{{ hero.assignment.property_id }}"
+                  data-confirm="Check out of {{ hero.property.name }}?">
             <i data-lucide="log-out"></i> Check Out
           </button>
         {% endif %}
@@ -144,7 +146,7 @@
   <section class="sd-section" id="payroll">
     <div class="sd-section-head">
       <h2 class="sd-h2">Payroll &amp; Payout</h2>
-      <a class="sd-link" href="{% url 'attendance:my_attendance' %}">View details <i data-lucide="chevron-right"></i></a>
+      <a class="sd-link" href="{% url 'attendance:payroll' %}">View details <i data-lucide="chevron-right"></i></a>
     </div>
 
     <article class="sd-payroll">
@@ -167,7 +169,7 @@
           </em>
         {% endif %}
       </div>
-      <a class="sd-payroll-cta" href="{% url 'attendance:my_attendance' %}">
+      <a class="sd-payroll-cta" href="{% url 'attendance:payroll' %}">
         {% if payroll.payout %}Payout History{% else %}Timesheet{% endif %} <i data-lucide="chevron-right"></i>
       </a>
       {% if not payroll.payout %}

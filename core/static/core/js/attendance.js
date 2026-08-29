@@ -4,6 +4,15 @@
 
   buttons.forEach(function (button) {
     button.addEventListener('click', function () {
+      if (button.dataset.confirm && window.showConfirmDialog) {
+        window.showConfirmDialog(button.dataset.confirm, function () { doAttendanceAction(button); });
+      } else {
+        doAttendanceAction(button);
+      }
+    });
+  });
+
+  function doAttendanceAction(button) {
       const status = document.getElementById(button.dataset.statusTarget);
       if (!navigator.geolocation) {
         if (status) status.textContent = 'Geolocation is not supported on this device.';
@@ -42,6 +51,5 @@
         },
         { enableHighAccuracy: true, timeout: 10000 }
       );
-    });
-  });
+  }
 }());

@@ -6,6 +6,7 @@ app_name = 'attendance'
 
 urlpatterns = [
     path('me/', views.my_attendance, name='my_attendance'),
+    path('me/payroll/', views.payroll, name='payroll'),
     path('me/<int:property_pk>/clock-in/', views.clock_in, name='clock_in'),
     path('me/<int:property_pk>/clock-out/', views.clock_out, name='clock_out'),
     path('assignments/', views.assignments, name='assignments'),

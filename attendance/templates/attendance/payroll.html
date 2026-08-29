@@ -1,0 +1,117 @@
+{% extends "core/base.html" %}
+{% block title %}Payroll - Dormer PMS{% endblock %}
+{% block content %}
+{% if staff_shell %}
+<div class="sd">
+  <section class="sd-section">
+    <div class="sd-greeting">
+      <h1>Payroll</h1>
+      <p class="sd-greeting-sub">Your verified hours and attendance history.</p>
+    </div>
+  </section>
+
+  <section class="sd-section">
+    <article class="sd-payroll">
+      <span class="sd-payroll-mark" aria-hidden="true"><i data-lucide="wallet"></i></span>
+      <div class="sd-payroll-body">
+        <small>{{ month_label }} &middot; completed hours</small>
+        <strong>{{ month_hours }}h</strong>
+        <em>{{ days_present }} day{{ days_present|pluralize }} present &middot; {{ week_hours }}h this week</em>
+      </div>
+      <p class="sd-payroll-note">Payout tracking isn't configured yet — this shows your verified hours.</p>
+    </article>
+  </section>
+
+  <section class="sd-section">
+    <h2 class="sd-h2">This period</h2>
+    <div class="sd-glance">
+      <article class="sd-stat">
+        <span class="sd-ico tone-primary"><i data-lucide="clock"></i></span>
+        <small>This Week</small>
+        <strong>{{ week_hours }}h</strong>
+      </article>
+      <article class="sd-stat">
+        <span class="sd-ico tone-info"><i data-lucide="calendar-clock"></i></span>
+        <small>This Month</small>
+        <strong>{{ month_hours }}h</strong>
+      </article>
+      <article class="sd-stat">
+        <span class="sd-ico tone-warning"><i data-lucide="calendar-x"></i></span>
+        <small>Leave Taken</small>
+        <strong>{{ leave_taken_this_year }}</strong>
+        <em>days this year</em>
+      </article>
+    </div>
+  </section>
+
+  <section class="sd-section">
+    <h2 class="sd-h2">{{ month_label }} Timesheet</h2>
+    {% if month_records %}
+      <div class="sd-list">
+        {% for record in month_records %}
+          <div class="sd-leave-row">
+            <span class="sd-ico tone-primary"><i data-lucide="calendar-days"></i></span>
+            <span class="sd-row-body">
+              <strong>{{ record.date|date:"D, d M" }}</strong>
+              <small>{{ record.property.name }}</small>
+            </span>
+            <span class="sd-leave-trailing">
+              {% if record.clock_out_at %}
+                <b>{{ record.hours_worked|floatformat:1 }}h</b>
+              {% else %}
+                <b class="status-badge warn">In progress</b>
+              {% endif %}
+              <time>{{ record.clock_in_at|time:"h:i A" }}{% if record.clock_out_at %} – {{ record.clock_out_at|time:"h:i A" }}{% endif %}</time>
+            </span>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="sd-empty">
+        <span class="sd-ico tone-primary"><i data-lucide="calendar-x"></i></span>
+        <strong>No attendance yet this month</strong>
+        <p>Clock in from the Attendance tab to start building your timesheet.</p>
+      </div>
+    {% endif %}
+  </section>
+</div>
+
+{% else %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">My Work</p>
+    <h1>Payroll</h1>
+    <p>Your verified hours and attendance history. Payout tracking isn't configured yet.</p>
+  </div>
+</section>
+
+<section class="kpi-grid">
+  <article class="kpi-card good"><small>This Week</small><strong>{{ week_hours }}h</strong><span>hours worked</span></article>
+  <article class="kpi-card"><small>This Month</small><strong>{{ month_hours }}h</strong><span>hours worked</span></article>
+  <article class="kpi-card"><small>Days Present</small><strong>{{ days_present }}</strong><span>{{ month_label }}</span></article>
+  <article class="kpi-card"><small>Leave Taken</small><strong>{{ leave_taken_this_year }}</strong><span>days this year</span></article>
+</section>
+
+<section class="ops-grid">
+  <article class="panel">
+    <div class="panel-head"><div><h2>{{ month_label }} Timesheet</h2></div></div>
+    <div class="activity-feed">
+      {% for record in month_records %}
+        <article>
+          <span class="feed-dot"></span>
+          <div>
+            <strong>{{ record.date|date:"D, d M Y" }} · {{ record.property.name }}</strong>
+            <p>
+              {{ record.clock_in_at|time:"H:i" }}{% if record.clock_out_at %} – {{ record.clock_out_at|time:"H:i" }}{% endif %}
+              {% if record.clock_out_at %}<b class="status-badge good-status">{{ record.hours_worked|floatformat:1 }}h</b>{% else %}<b class="status-badge warn">In progress</b>{% endif %}
+            </p>
+          </div>
+        </article>
+      {% empty %}
+        <p class="empty">No attendance yet this month.</p>
+      {% endfor %}
+    </div>
+  </article>
+</section>
+{% endif %}
+{% endblock %}

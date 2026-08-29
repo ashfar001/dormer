@@ -141,6 +141,34 @@ def my_attendance(request):
 
 
 @login_required
+def payroll(request):
+    """Verified work summary + this month's daily timesheet for the logged-in
+    staff member. There's no salary/payout model yet (see
+    core/staff_dashboard.py), so this shows hours and attendance, not money."""
+    profile = getattr(request.user, 'staff_profile', None)
+    today = timezone.localdate()
+    month_start = today.replace(day=1)
+    summary = attendance_summary(request, leave_limit=1)
+    if profile is None:
+        month_records = AttendanceRecord.objects.none()
+        days_present = 0
+    else:
+        month_records = AttendanceRecord.objects.filter(
+            staff=profile, date__gte=month_start
+        ).select_related('property').order_by('-date')
+        days_present = month_records.filter(clock_in_at__isnull=False).count()
+    return render(request, 'attendance/payroll.html', {
+        'today': today,
+        'month_label': today.strftime('%B %Y'),
+        'week_hours': summary['week_hours'],
+        'month_hours': summary['month_hours'],
+        'leave_taken_this_year': summary['leave_taken_this_year'],
+        'days_present': days_present,
+        'month_records': month_records,
+    })
+
+
+@login_required
 def request_leave(request):
     profile = getattr(request.user, 'staff_profile', None)
     form = LeaveRequestForm(request.POST or None)

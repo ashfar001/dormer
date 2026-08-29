@@ -14,6 +14,7 @@ class StaffProfile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='staff_profile')
     role = models.CharField(max_length=32, choices=Role.choices, default=Role.RECEPTIONIST)
     property = models.ForeignKey('properties.Property', on_delete=models.SET_NULL, null=True, blank=True)
+    phone_number = models.CharField(max_length=20, blank=True)
     # Off by default for roles that aren't on-site every shift (e.g. an
     # accountant working remotely/part-time) — an admin can flip this per
     # staff member instead of attendance being mandatory for everyone.

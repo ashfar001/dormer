@@ -21,7 +21,9 @@ member would otherwise have to hunt for in the desktop sidebar.
   </dl>
 
   <div class="account-links">
+    <a href="{% url 'accounts:my_profile' %}"><i data-lucide="user-round"></i><span>My profile</span><i data-lucide="chevron-right"></i></a>
     <a href="{% url 'attendance:my_attendance' %}"><i data-lucide="clock"></i><span>My attendance &amp; leave</span><i data-lucide="chevron-right"></i></a>
+    <a href="{% url 'attendance:payroll' %}"><i data-lucide="wallet"></i><span>Payroll</span><i data-lucide="chevron-right"></i></a>
     <a href="{% url 'attendance:request_leave' %}"><i data-lucide="calendar-plus"></i><span>Request leave</span><i data-lucide="chevron-right"></i></a>
     <button type="button" data-mobile-sidebar><i data-lucide="menu"></i><span>All sections</span><i data-lucide="chevron-right"></i></button>
   </div>

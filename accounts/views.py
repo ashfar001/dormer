@@ -1,5 +1,7 @@
 from django.contrib import messages
-from django.contrib.auth import get_user_model
+from django.contrib.auth import get_user_model, update_session_auth_hash
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.forms import PasswordChangeForm
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
@@ -7,7 +9,7 @@ from django.views.decorators.http import require_POST
 from audit.utils import log_action
 from properties.models import Property
 
-from .forms import StaffCreateForm, StaffPresetForm, StaffUpdateForm
+from .forms import ProfileContactForm, StaffCreateForm, StaffPresetForm, StaffUpdateForm
 from .models import StaffPreset, StaffProfile
 from .permissions import is_global_admin, role_required, scope_queryset
 
@@ -120,3 +122,32 @@ def deactivate_staff_preset(request, pk):
     log_action(request, 'staff_preset.deactivated', obj=preset, property=preset.property)
     messages.success(request, f'Preset "{preset.name}" deactivated.')
     return redirect('accounts:staff_presets')
+
+
+@login_required
+def my_profile(request):
+    profile = getattr(request.user, 'staff_profile', None)
+    contact_form = ProfileContactForm(initial={'email': request.user.email, 'phone_number': profile.phone_number if profile else ''})
+    password_form = PasswordChangeForm(request.user)
+
+    if request.method == 'POST' and request.POST.get('form') == 'contact':
+        contact_form = ProfileContactForm(request.POST)
+        if contact_form.is_valid():
+            contact_form.save(request.user, profile)
+            log_action(request, 'staff.contact_updated', obj=profile, property=getattr(profile, 'property', None))
+            messages.success(request, 'Contact details updated.')
+            return redirect('accounts:my_profile')
+    elif request.method == 'POST' and request.POST.get('form') == 'password':
+        password_form = PasswordChangeForm(request.user, request.POST)
+        if password_form.is_valid():
+            user = password_form.save()
+            update_session_auth_hash(request, user)
+            log_action(request, 'staff.password_changed', obj=profile, property=getattr(profile, 'property', None))
+            messages.success(request, 'Password changed.')
+            return redirect('accounts:my_profile')
+
+    return render(request, 'accounts/my_profile.html', {
+        'profile': profile,
+        'contact_form': contact_form,
+        'password_form': password_form,
+    })

@@ -63,6 +63,19 @@ class StaffUpdateForm(forms.Form):
             self.fields['property'].queryset = property_queryset
 
 
+class ProfileContactForm(forms.Form):
+    """Self-service contact details — the only fields a staff member may
+    change about their own account without an admin's `edit_staff` access."""
+    email = forms.EmailField(required=False)
+    phone_number = forms.CharField(required=False, max_length=20)
+
+    def save(self, user, profile):
+        user.email = self.cleaned_data['email']
+        user.save(update_fields=['email'])
+        profile.phone_number = self.cleaned_data['phone_number']
+        profile.save(update_fields=['phone_number'])
+
+
 class StaffPresetForm(forms.ModelForm):
     class Meta:
         model = StaffPreset
