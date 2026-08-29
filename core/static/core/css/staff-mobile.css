@@ -365,6 +365,11 @@
   transition: width .4s ease;
 }
 
+/* Generic vertical stack for cards that don't share the bordered .sd-list
+   frame (each card carries its own border/shadow), e.g. per-property
+   attendance cards on the Attendance page. */
+.sd-stack { display: grid; gap: 12px; }
+
 /* ------------------------------------------------------- lists and rows */
 
 .sd-list {
@@ -408,6 +413,30 @@
 }
 
 .sd-chev { width: 18px; height: 18px; color: #b9bece; flex: none; }
+
+/* Leave-history rows: same icon/body layout as .sd-row, but the trailing
+   slot stacks a status pill above the request date instead of a chevron. */
+.sd-leave-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 68px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--sd-line);
+}
+
+.sd-leave-trailing {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  flex: none;
+}
+
+.sd-leave-trailing time {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sd-muted);
+}
 
 .sd-pri {
   padding: 5px 10px;
