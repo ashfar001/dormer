@@ -1670,6 +1670,20 @@ textarea {
 .settings-ledger th:nth-child(4), .settings-ledger td:nth-child(4) { width: 14%; }
 .settings-ledger th:nth-child(5), .settings-ledger td:nth-child(5) { width: 14%; }
 
+/* Date, Staff, Property, Clock In, Clock Out, Hours, Action — its own
+   ledger class because .settings-ledger's nth-child widths only cover 5
+   columns and left Hours/Action with none under table-layout:fixed,
+   squeezing Hours down to nothing and spilling its text over Action.
+   Action (column 7) isn't listed here — it's the table's last column, so
+   it already gets its width from the generic `.pms-table th:last-child`
+   rule in design-system.css. */
+.attendance-records-ledger th:nth-child(1), .attendance-records-ledger td:nth-child(1) { width: 14%; }
+.attendance-records-ledger th:nth-child(2), .attendance-records-ledger td:nth-child(2) { width: 13%; }
+.attendance-records-ledger th:nth-child(3), .attendance-records-ledger td:nth-child(3) { width: 20%; }
+.attendance-records-ledger th:nth-child(4), .attendance-records-ledger td:nth-child(4) { width: 12%; }
+.attendance-records-ledger th:nth-child(5), .attendance-records-ledger td:nth-child(5) { width: 12%; }
+.attendance-records-ledger th:nth-child(6), .attendance-records-ledger td:nth-child(6) { width: 10%; }
+
 .mono-cell {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
