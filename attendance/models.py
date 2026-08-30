@@ -38,8 +38,12 @@ class AttendanceRecord(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        unique_together = ('staff', 'property', 'date')
-        ordering = ['-date']
+        # No longer unique per (staff, property, date) — a staff member can
+        # clock in/out more than once in the same day (e.g. leaves mid-shift
+        # and returns later). Overlapping open sessions for the same
+        # staff+property are prevented in the clock_in view instead.
+        indexes = [models.Index(fields=['staff', 'property', 'date'])]
+        ordering = ['-date', 'clock_in_at']
 
     def __str__(self):
         return f'{self.staff} @ {self.property} on {self.date}'

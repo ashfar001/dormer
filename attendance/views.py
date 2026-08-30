@@ -238,23 +238,27 @@ def attendance_summary(request, leave_limit=10):
     month_start = today.replace(day=1)
     if profile is None:
         assignments_qs = StaffPropertyAssignment.objects.none()
-        today_records = {}
+        today_sessions = {}
+        open_records = {}
         week_hours = month_hours = 0
         recent_leaves = LeaveRequest.objects.none()
         leave_taken_this_year = 0
     else:
         assignments_qs = StaffPropertyAssignment.objects.select_related('property').filter(staff=profile, is_active=True)
+        # A staff member can clock in/out more than once a day, so each
+        # property can have several sessions for today, not just one record.
+        today_sessions = {}
+        for record in AttendanceRecord.objects.filter(staff=profile, date=today).order_by('clock_in_at'):
+            today_sessions.setdefault(record.property_id, []).append(record)
         # A night shift's record still has clock_out_at unset after the
         # date rolls over — keyed only by date=today, that shift would
         # vanish from "current status" the moment midnight passes even
         # though the staff member never clocked out. An open record (any
-        # date) always takes priority over a plain "today" one.
-        today_records = {r.property_id: r for r in AttendanceRecord.objects.filter(staff=profile, date=today)}
+        # date) always takes priority as "the current session".
         open_records = {
             r.property_id: r
             for r in AttendanceRecord.objects.filter(staff=profile, clock_in_at__isnull=False, clock_out_at__isnull=True)
         }
-        today_records = {**today_records, **open_records}
 
         def _total_hours(since):
             total = 0
@@ -270,7 +274,20 @@ def attendance_summary(request, leave_limit=10):
                 staff=profile, status=LeaveRequest.Status.APPROVED, start_date__year=today.year,
             )
         )
-    rows = [{'assignment': a, 'record': today_records.get(a.property_id)} for a in assignments_qs]
+    rows = []
+    for a in assignments_qs:
+        sessions = today_sessions.get(a.property_id, [])
+        # "Current" record for can-clock-in/out purposes: the open session
+        # if one exists (even from a night shift still on yesterday's
+        # date), else today's most recent (closed) session, else none.
+        current_record = open_records.get(a.property_id) or (sessions[-1] if sessions else None)
+        today_hours = round(sum(s.hours_worked() or 0 for s in sessions), 1)
+        rows.append({
+            'assignment': a,
+            'record': current_record,
+            'sessions': sessions,
+            'today_hours': today_hours,
+        })
     return {
         'rows': rows,
         'today': today,
@@ -305,7 +322,9 @@ def payroll(request):
         month_records = AttendanceRecord.objects.filter(
             staff=profile, date__gte=month_start
         ).select_related('property').order_by('-date')
-        days_present = month_records.filter(clock_in_at__isnull=False).count()
+        # Multiple sessions can share a date now, so count distinct days
+        # worked rather than rows.
+        days_present = month_records.filter(clock_in_at__isnull=False).values('date').distinct().count()
         recent_payouts = StaffPayout.objects.filter(staff=profile).order_by('-paid_on')[:12]
     return render(request, 'attendance/payroll.html', {
         'today': today,
@@ -529,15 +548,16 @@ def clock_in(request, property_pk):
             'error': f'Already clocked in since {timezone.localtime(open_record.clock_in_at):%d %b, %H:%M} — clock out first.',
         }, status=400)
 
+    # No daily uniqueness constraint anymore — a staff member may clock in
+    # more than once per day (e.g. leaves and comes back for a second
+    # shift). The open_record check above is what actually prevents a
+    # second concurrent clock-in; this always starts a fresh session.
     today = timezone.localdate()
-    record, _created = AttendanceRecord.objects.get_or_create(staff=assignment.staff, property=property_obj, date=today)
-    if record.clock_in_at:
-        return JsonResponse({'ok': False, 'error': 'Already clocked in today.'}, status=400)
-    record.clock_in_at = timezone.now()
-    record.clock_in_latitude = latitude
-    record.clock_in_longitude = longitude
-    record.clock_in_distance_m = distance
-    record.save(update_fields=['clock_in_at', 'clock_in_latitude', 'clock_in_longitude', 'clock_in_distance_m'])
+    record = AttendanceRecord.objects.create(
+        staff=assignment.staff, property=property_obj, date=today,
+        clock_in_at=timezone.now(), clock_in_latitude=latitude,
+        clock_in_longitude=longitude, clock_in_distance_m=distance,
+    )
     log_action(
         request, 'attendance.clocked_in', obj=record, property=property_obj,
         metadata={'latitude': latitude, 'longitude': longitude, 'distance_m': distance},
@@ -571,14 +591,10 @@ def clock_out(request, property_pk):
     # night shift clocked in before midnight has date = yesterday, and a
     # lookup pinned to today's date would never find it, silently
     # abandoning that punch instead of letting it be closed.
-    today = timezone.localdate()
     record = AttendanceRecord.objects.filter(
         staff=assignment.staff, property=property_obj, clock_in_at__isnull=False, clock_out_at__isnull=True,
     ).order_by('-date').first()
     if record is None:
-        today_record = AttendanceRecord.objects.filter(staff=assignment.staff, property=property_obj, date=today).first()
-        if today_record and today_record.clock_out_at:
-            return JsonResponse({'ok': False, 'error': 'Already clocked out today.'}, status=400)
         return JsonResponse({'ok': False, 'error': 'Clock in before clocking out.'}, status=400)
     record.clock_out_at = timezone.now()
     record.clock_out_latitude = latitude

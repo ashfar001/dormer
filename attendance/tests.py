@@ -151,6 +151,35 @@ class ClockInOutTests(TestCase):
         self.assertIsNotNone(record.clock_out_at)
         self.assertIsNotNone(record.hours_worked())
 
+    def test_second_clock_in_same_day_starts_new_session(self):
+        self._assign(StaffPropertyAssignment.AttendanceMode.CLOCK_IN_OUT)
+        self.client.login(username='clockstaff', password='pass12345')
+        coords = {'latitude': str(NEARBY[0]), 'longitude': str(NEARBY[1])}
+        # First session: clock in, clock out.
+        self.client.post(reverse('attendance:clock_in', args=[self.property.pk]), coords)
+        self.client.post(reverse('attendance:clock_out', args=[self.property.pk]), coords)
+        # Second session, same day — should succeed and create a new record
+        # rather than reusing/blocking on the first one.
+        response = self.client.post(reverse('attendance:clock_in', args=[self.property.pk]), coords)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['ok'])
+        records = AttendanceRecord.objects.filter(staff=self.staff_user.staff_profile, property=self.property)
+        self.assertEqual(records.count(), 2)
+        open_records = records.filter(clock_out_at__isnull=True)
+        self.assertEqual(open_records.count(), 1)
+
+    def test_clock_in_blocked_while_a_session_is_open(self):
+        self._assign(StaffPropertyAssignment.AttendanceMode.CLOCK_IN_OUT)
+        self.client.login(username='clockstaff', password='pass12345')
+        coords = {'latitude': str(NEARBY[0]), 'longitude': str(NEARBY[1])}
+        self.client.post(reverse('attendance:clock_in', args=[self.property.pk]), coords)
+        response = self.client.post(reverse('attendance:clock_in', args=[self.property.pk]), coords)
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(response.json()['ok'])
+        self.assertEqual(
+            AttendanceRecord.objects.filter(staff=self.staff_user.staff_profile, property=self.property).count(), 1,
+        )
+
     def test_clock_in_without_assignment_rejected(self):
         # StaffProfile.property is auto-synced into a StaffPropertyAssignment (see
         # attendance/signals.py) — disabling attendance tracking is what leaves

@@ -95,14 +95,21 @@ def _attendance_hero(request, rows, now, profile):
 
     assignment = chosen['assignment']
     record = chosen['record']
+    sessions = chosen.get('sessions', [])
+    # A staff member can clock in/out more than once a day, so "worked
+    # today" sums every closed session, not just the current/last one.
+    closed_minutes = sum(_minutes_between(s.clock_in_at, s.clock_out_at) for s in sessions if s.clock_out_at)
     hero = {
         'assignment': assignment,
         'record': record,
+        'sessions': sessions,
         'property': assignment.property,
         'mode': assignment.get_attendance_mode_display(),
         'geofenced': assignment.property.latitude is not None and assignment.property.longitude is not None,
         'radius_m': assignment.property.checkin_radius_meters,
-        'can_clock_in': record is None or record.clock_in_at is None,
+        # A completed earlier session today shouldn't block clocking in
+        # again — only an open (unclosed) session should.
+        'can_clock_in': record is None or record.clock_out_at is not None,
         'can_clock_out': bool(
             record
             and record.clock_in_at
@@ -112,14 +119,14 @@ def _attendance_hero(request, rows, now, profile):
     }
     if record is None or record.clock_in_at is None:
         hero['state'] = 'out'
-        hero['worked_minutes'] = 0
+        hero['worked_minutes'] = closed_minutes
         return hero
     if record.clock_out_at:
         hero['state'] = 'done'
-        hero['worked_minutes'] = _minutes_between(record.clock_in_at, record.clock_out_at)
+        hero['worked_minutes'] = closed_minutes
     else:
         hero['state'] = 'in'
-        hero['worked_minutes'] = _minutes_between(record.clock_in_at, now)
+        hero['worked_minutes'] = closed_minutes + _minutes_between(record.clock_in_at, now)
         # The template ticks this forward client-side without re-querying.
         hero['clock_in_epoch'] = int(record.clock_in_at.timestamp())
     return hero

@@ -1,18 +1,21 @@
 {% for row in rows %}
-  {% with assignment=row.assignment record=row.record %}
+  {% with assignment=row.assignment record=row.record sessions=row.sessions %}
   <div class="premium-card" style="margin-bottom:1rem">
     <h3>{{ assignment.property.name }}</h3>
     <p class="muted">{{ assignment.get_attendance_mode_display }}</p>
     <p id="status-{{ assignment.property_id }}">
-      {% if record.clock_in_at %}
-        Clocked in at {{ record.clock_in_at|time:"H:i" }}
-        {% if record.clock_out_at %} — clocked out at {{ record.clock_out_at|time:"H:i" }}{% endif %}
+      {% if sessions %}
+        {% for s in sessions %}
+          Session {{ forloop.counter }}: {{ s.clock_in_at|time:"H:i" }}
+          {% if s.clock_out_at %} — {{ s.clock_out_at|time:"H:i" }}{% else %} — still clocked in{% endif %}<br>
+        {% endfor %}
+        {% if row.today_hours %}<span class="muted">{{ row.today_hours }}h today</span>{% endif %}
       {% else %}
         Not clocked in yet today.
       {% endif %}
     </p>
     <div class="table-actions">
-      {% if not record.clock_in_at %}
+      {% if not record or record.clock_out_at %}
         <button class="button primary compact attendance-btn" data-action="clock-in"
           data-url="{% url 'attendance:clock_in' assignment.property_id %}"
           data-csrf="{{ csrf_token }}" data-status-target="status-{{ assignment.property_id }}"

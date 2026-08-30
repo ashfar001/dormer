@@ -42,7 +42,7 @@
     <h2 class="sd-h2">Today — {{ today|date:"d M Y" }}</h2>
     <div class="sd-stack">
       {% for row in rows %}
-        {% with assignment=row.assignment record=row.record %}
+        {% with assignment=row.assignment record=row.record sessions=row.sessions %}
         <article class="sd-attend {% if record.clock_in_at and not record.clock_out_at %}sd-attend--in{% elif record.clock_out_at %}sd-attend--done{% else %}sd-attend--out{% endif %}">
           <header>
             <span class="sd-attend-mark" aria-hidden="true"><i data-lucide="map-pin"></i></span>
@@ -52,15 +52,17 @@
             </div>
           </header>
           <p class="sd-attend-note">
-            {% if record.clock_in_at %}
-              Clocked in at {{ record.clock_in_at|time:"h:i A" }}
-              {% if record.clock_out_at %} — clocked out at {{ record.clock_out_at|time:"h:i A" }}{% endif %}
+            {% if sessions %}
+              {% for s in sessions %}
+                Session {{ forloop.counter }}: {{ s.clock_in_at|time:"h:i A" }}{% if s.clock_out_at %} — {{ s.clock_out_at|time:"h:i A" }}{% else %} — still clocked in{% endif %}{% if not forloop.last %}<br>{% endif %}
+              {% endfor %}
+              {% if row.today_hours %} · <strong>{{ row.today_hours }}h today</strong>{% endif %}
             {% else %}
               Not clocked in yet today.
             {% endif %}
           </p>
           <p class="sd-attend-error" id="status-{{ assignment.property_id }}" role="status"></p>
-          {% if not record.clock_in_at %}
+          {% if not record or record.clock_out_at %}
             <button class="sd-attend-cta attendance-btn" type="button" data-action="clock-in"
               data-url="{% url 'attendance:clock_in' assignment.property_id %}"
               data-csrf="{{ csrf_token }}" data-status-target="status-{{ assignment.property_id }}"
