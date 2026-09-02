@@ -117,6 +117,7 @@ def _attendance_hero(request, rows, now, profile):
             and assignment.attendance_mode == assignment.AttendanceMode.CLOCK_IN_OUT
         ),
         'is_stale': bool(record and record.is_stale_open()),
+        'is_flagged': bool(record and record.is_flagged_open()),
     }
     if record is None or record.clock_in_at is None:
         hero['state'] = 'out'

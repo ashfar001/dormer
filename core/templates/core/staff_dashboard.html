@@ -51,7 +51,11 @@
         </p>
       {% endif %}
 
-      {% if hero.is_stale %}
+      {% if hero.is_flagged %}
+        <p class="sd-attend-alert sd-attend-alert--flagged">
+          <i data-lucide="flag"></i> Are you still there? Clocked in since {{ hero.record.clock_in_at|time:"h:i A" }} — this shift has been flagged for your manager to review.
+        </p>
+      {% elif hero.is_stale %}
         <p class="sd-attend-alert" data-attendance-stale
            data-stale-property="{{ hero.property.name }}" data-stale-since="{{ hero.record.clock_in_at|time:'h:i A' }}">
           <i data-lucide="alarm-clock"></i> Are you still there? You've been clocked in since {{ hero.record.clock_in_at|time:"h:i A" }} — clock out if your shift has ended.
@@ -75,6 +79,15 @@
             <i data-lucide="log-out"></i> Check Out
           </button>
         {% endif %}
+      {% endif %}
+
+      {% if hero.state != 'disabled' and hero.state != 'unassigned' %}
+        <button class="sd-attend-cta ghost" type="button" data-enable-push
+                data-save-url="{% url 'attendance:save_push_subscription' %}"
+                data-csrf="{{ csrf_token }}" data-vapid-key="{{ vapid_public_key }}">
+          <i data-lucide="bell"></i> Enable clock-out reminders
+        </button>
+        <p class="sd-attend-note" id="push-status" role="status"></p>
       {% endif %}
     </article>
   </section>
@@ -222,4 +235,5 @@
 
 {% block extra_scripts %}
 <script src="{% static 'core/js/attendance.js' %}"></script>
+<script src="{% static 'core/js/push-notifications.js' %}"></script>
 {% endblock %}

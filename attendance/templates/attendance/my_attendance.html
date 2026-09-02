@@ -15,6 +15,15 @@
   </section>
 
   <section class="sd-section">
+    <button class="sd-attend-cta ghost" type="button" data-enable-push
+            data-save-url="{% url 'attendance:save_push_subscription' %}"
+            data-csrf="{{ csrf_token }}" data-vapid-key="{{ vapid_public_key }}">
+      <i data-lucide="bell"></i> Enable clock-out reminders
+    </button>
+    <p class="sd-attend-note" id="push-status" role="status"></p>
+  </section>
+
+  <section class="sd-section">
     <h2 class="sd-h2">This period</h2>
     <div class="sd-glance">
       <article class="sd-stat">
@@ -61,7 +70,11 @@
               Not clocked in yet today.
             {% endif %}
           </p>
-          {% if row.is_stale %}
+          {% if row.is_flagged %}
+            <p class="sd-attend-alert sd-attend-alert--flagged">
+              <i data-lucide="flag"></i> Are you still there? Clocked in since {{ record.clock_in_at|time:"h:i A" }} — this shift has been flagged for your manager to review.
+            </p>
+          {% elif row.is_stale %}
             <p class="sd-attend-alert" data-attendance-stale
                data-stale-property="{{ assignment.property.name }}" data-stale-since="{{ record.clock_in_at|time:'h:i A' }}">
               <i data-lucide="alarm-clock"></i> Are you still there? You've been clocked in since {{ record.clock_in_at|time:"h:i A" }} — clock out if your shift has ended.
@@ -137,6 +150,15 @@
 
 {% include "attendance/_tabs.html" with active_tab="my_attendance" %}
 
+<section class="ds-field-row" style="align-items:center;gap:1rem;margin-bottom:1rem">
+  <button class="button ghost compact" type="button" data-enable-push
+          data-save-url="{% url 'attendance:save_push_subscription' %}"
+          data-csrf="{{ csrf_token }}" data-vapid-key="{{ vapid_public_key }}">
+    <i data-lucide="bell"></i> Enable clock-out reminders
+  </button>
+  <span id="push-status" role="status" class="muted"></span>
+</section>
+
 <section class="kpi-grid">
   <article class="kpi-card good"><small>This Week</small><strong>{{ week_hours }}h</strong><span>hours worked</span></article>
   <article class="kpi-card"><small>This Month</small><strong>{{ month_hours }}h</strong><span>hours worked</span></article>
@@ -173,4 +195,5 @@
 </section>
 {% endif %}
 <script src="{% static 'core/js/attendance.js' %}"></script>
+<script src="{% static 'core/js/push-notifications.js' %}"></script>
 {% endblock %}

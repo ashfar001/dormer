@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.utils import timezone
 
 from guests.models import GuestCheckinSession
@@ -121,4 +122,5 @@ def shell_context(request):
         'fab_icon': fab_icon,
         'staff_shell': staff_shell,
         'staff_tabs': staff_tabs,
+        'vapid_public_key': settings.VAPID_PUBLIC_KEY,
     }

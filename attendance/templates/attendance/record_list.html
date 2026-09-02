@@ -51,7 +51,7 @@
         <tbody>
         {% for record in records %}
           <tr>
-            <td>{{ record.date|date:"d M Y" }}</td>
+            <td>{{ record.date|date:"d M Y" }}{% if record.flagged_at %} <b class="status-badge danger-status" title="Open more than {{ record.FLAG_AFTER_HOURS }}h without a clock-out"><i data-lucide="flag"></i> Flagged</b>{% endif %}</td>
             <td>{{ record.staff.user.username }}</td>
             <td>{{ record.property.name }}</td>
             <td>{{ record.clock_in_at|time:"h:i A"|default:"-" }}</td>

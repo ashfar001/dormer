@@ -1,3 +1,5 @@
+import json
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
@@ -19,7 +21,7 @@ from .forms import (
     StaffPropertyAssignmentForm,
 )
 from .geo import haversine_distance_meters
-from .models import AttendanceRecord, LeaveRequest, StaffPayout, StaffPropertyAssignment
+from .models import AttendanceRecord, LeaveRequest, PushSubscription, StaffPayout, StaffPropertyAssignment
 
 ATTENDANCE_MANAGE_ROLES = (Role.MANAGER,)
 
@@ -287,10 +289,12 @@ def attendance_summary(request, leave_limit=10):
             'record': current_record,
             'sessions': sessions,
             'today_hours': today_hours,
-            # A session left open past STALE_OPEN_HOURS is almost always a
-            # forgotten clock-out — flagged so the page can nudge "are you
-            # still there?" instead of letting it run forever unnoticed.
+            # A session left open past REMINDER_INTERVAL_HOURS is almost
+            # always a forgotten clock-out — flagged so the page can nudge
+            # "are you still there?" instead of letting it run forever
+            # unnoticed. is_flagged is the stronger FLAG_AFTER_HOURS state.
             'is_stale': bool(current_record and current_record.is_stale_open()),
+            'is_flagged': bool(current_record and current_record.is_flagged_open()),
         })
     return {
         'rows': rows,
@@ -610,3 +614,33 @@ def clock_out(request, property_pk):
         metadata={'latitude': latitude, 'longitude': longitude, 'distance_m': distance},
     )
     return JsonResponse({'ok': True, 'clock_out_at': record.clock_out_at.isoformat(), 'distance_m': distance})
+
+
+@login_required
+@require_POST
+def save_push_subscription(request):
+    """Save a browser's Web Push subscription so send_attendance_reminders
+    can push "are you still there?" nudges to it. Called by
+    core/static/core/js/push-notifications.js after the staff member grants
+    notification permission."""
+    profile = getattr(request.user, 'staff_profile', None)
+    if profile is None:
+        return JsonResponse({'ok': False, 'error': 'No staff profile linked to your account.'}, status=400)
+    try:
+        payload = json.loads(request.body)
+        endpoint = payload['endpoint']
+        keys = payload['keys']
+        p256dh = keys['p256dh']
+        auth = keys['auth']
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+        return JsonResponse({'ok': False, 'error': 'Invalid subscription payload.'}, status=400)
+    PushSubscription.objects.update_or_create(
+        endpoint=endpoint,
+        defaults={
+            'staff': profile,
+            'p256dh': p256dh,
+            'auth': auth,
+            'user_agent': request.META.get('HTTP_USER_AGENT', '')[:255],
+        },
+    )
+    return JsonResponse({'ok': True})

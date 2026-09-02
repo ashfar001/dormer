@@ -8,3 +8,4 @@ qrcode==8.2
 reportlab==4.4.4
 whitenoise==6.11.0
 anthropic==0.75.0
+pywebpush==2.5.0

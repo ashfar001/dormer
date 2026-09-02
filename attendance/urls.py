@@ -9,6 +9,7 @@ urlpatterns = [
     path('me/payroll/', views.payroll, name='payroll'),
     path('me/<int:property_pk>/clock-in/', views.clock_in, name='clock_in'),
     path('me/<int:property_pk>/clock-out/', views.clock_out, name='clock_out'),
+    path('me/push-subscribe/', views.save_push_subscription, name='save_push_subscription'),
     path('assignments/', views.assignments, name='assignments'),
     path('assignments/add/', views.add_assignment, name='add_assignment'),
     path('assignments/<int:pk>/edit/', views.edit_assignment, name='edit_assignment'),

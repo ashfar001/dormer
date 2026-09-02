@@ -24,10 +24,12 @@ class StaffPropertyAssignment(models.Model):
 
 
 class AttendanceRecord(models.Model):
-    # A session open longer than this without a clock-out is almost always
-    # a forgotten clock-out, not a real shift — used to prompt "are you
-    # still there?" reminders rather than silently letting it run forever.
-    STALE_OPEN_HOURS = 12
+    # A session left open this long gets a push/in-page "are you still
+    # there?" nudge, repeated at the same interval until it's closed.
+    REMINDER_INTERVAL_HOURS = 4
+    # Past this long open, it's flagged for manager review — almost always
+    # a forgotten clock-out at this point, not a real shift.
+    FLAG_AFTER_HOURS = 8
 
     staff = models.ForeignKey('accounts.StaffProfile', on_delete=models.CASCADE, related_name='attendance_records')
     property = models.ForeignKey('properties.Property', on_delete=models.CASCADE, related_name='attendance_records')
@@ -41,6 +43,13 @@ class AttendanceRecord(models.Model):
     clock_out_longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     clock_out_distance_m = models.PositiveIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Set by send_attendance_reminders each time a reminder push goes out,
+    # so the next run knows whether another REMINDER_INTERVAL_HOURS has
+    # passed since the last one.
+    last_reminder_at = models.DateTimeField(null=True, blank=True)
+    # Set once, the first time the open session crosses FLAG_AFTER_HOURS —
+    # surfaced to managers on the Records page.
+    flagged_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         # No longer unique per (staff, property, date) — a staff member can
@@ -53,15 +62,54 @@ class AttendanceRecord(models.Model):
     def __str__(self):
         return f'{self.staff} @ {self.property} on {self.date}'
 
-    def is_stale_open(self):
+    def hours_open(self):
+        """Hours since clock-in for a still-open session, else None."""
         if not self.clock_in_at or self.clock_out_at:
+            return None
+        return (timezone.now() - self.clock_in_at).total_seconds() / 3600
+
+    def is_stale_open(self):
+        hours = self.hours_open()
+        return hours is not None and hours >= self.REMINDER_INTERVAL_HOURS
+
+    def is_flagged_open(self):
+        hours = self.hours_open()
+        return hours is not None and hours >= self.FLAG_AFTER_HOURS
+
+    def due_for_reminder(self):
+        """True once REMINDER_INTERVAL_HOURS have passed since clock-in,
+        and again every REMINDER_INTERVAL_HOURS after the last reminder."""
+        hours = self.hours_open()
+        if hours is None or hours < self.REMINDER_INTERVAL_HOURS:
             return False
-        return (timezone.now() - self.clock_in_at).total_seconds() / 3600 >= self.STALE_OPEN_HOURS
+        if self.last_reminder_at is None:
+            return True
+        hours_since_last = (timezone.now() - self.last_reminder_at).total_seconds() / 3600
+        return hours_since_last >= self.REMINDER_INTERVAL_HOURS
 
     def hours_worked(self):
         if self.clock_in_at and self.clock_out_at:
             return (self.clock_out_at - self.clock_in_at).total_seconds() / 3600
         return None
+
+
+class PushSubscription(models.Model):
+    """A device's Web Push subscription (browser/OS notification endpoint),
+    saved when a staff member grants notification permission on the
+    dashboard or My Attendance page. Consumed by send_attendance_reminders
+    to push "are you still there?" nudges for long-open sessions."""
+    staff = models.ForeignKey('accounts.StaffProfile', on_delete=models.CASCADE, related_name='push_subscriptions')
+    endpoint = models.URLField(max_length=500, unique=True)
+    p256dh = models.CharField(max_length=255)
+    auth = models.CharField(max_length=255)
+    user_agent = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.staff} push subscription ({self.created_at:%Y-%m-%d})'
 
 
 class LeaveRequest(models.Model):

@@ -63,6 +63,158 @@ class StaleOpenSessionTests(TestCase):
         )
         self.assertFalse(record.is_stale_open())
 
+    def test_session_flagged_only_past_flag_threshold(self):
+        just_under = AttendanceRecord.objects.create(
+            staff=self.staff_user.staff_profile, property=self.property, date=timezone.localdate(),
+            clock_in_at=timezone.now() - timezone.timedelta(hours=7),
+        )
+        past = AttendanceRecord.objects.create(
+            staff=self.staff_user.staff_profile, property=self.property, date=timezone.localdate(),
+            clock_in_at=timezone.now() - timezone.timedelta(hours=9),
+        )
+        self.assertFalse(just_under.is_flagged_open())
+        self.assertTrue(past.is_flagged_open())
+
+    def test_due_for_reminder_first_time_at_interval(self):
+        record = AttendanceRecord.objects.create(
+            staff=self.staff_user.staff_profile, property=self.property, date=timezone.localdate(),
+            clock_in_at=timezone.now() - timezone.timedelta(hours=5),
+        )
+        self.assertTrue(record.due_for_reminder())
+
+    def test_due_for_reminder_not_yet_again_soon_after_last_one(self):
+        record = AttendanceRecord.objects.create(
+            staff=self.staff_user.staff_profile, property=self.property, date=timezone.localdate(),
+            clock_in_at=timezone.now() - timezone.timedelta(hours=5),
+            last_reminder_at=timezone.now() - timezone.timedelta(hours=1),
+        )
+        self.assertFalse(record.due_for_reminder())
+
+    def test_due_for_reminder_again_after_another_full_interval(self):
+        record = AttendanceRecord.objects.create(
+            staff=self.staff_user.staff_profile, property=self.property, date=timezone.localdate(),
+            clock_in_at=timezone.now() - timezone.timedelta(hours=9),
+            last_reminder_at=timezone.now() - timezone.timedelta(hours=4, minutes=5),
+        )
+        self.assertTrue(record.due_for_reminder())
+
+
+class PushSubscriptionTests(TestCase):
+    def setUp(self):
+        self.property = Property.objects.create(
+            name='Dormer Test', code='push-property',
+            latitude=LONDON[0], longitude=LONDON[1], checkin_radius_meters=50,
+        )
+        self.staff_user = User.objects.create_user(username='pushstaff', password='pass12345')
+        self.staff_user.staff_profile.property = self.property
+        self.staff_user.staff_profile.save()
+
+    def test_save_subscription_creates_record(self):
+        import json
+
+        self.client.login(username='pushstaff', password='pass12345')
+        response = self.client.post(
+            reverse('attendance:save_push_subscription'),
+            data=json.dumps({
+                'endpoint': 'https://push.example.com/abc123',
+                'keys': {'p256dh': 'p256dh-value', 'auth': 'auth-value'},
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['ok'])
+        from .models import PushSubscription
+        subscription = PushSubscription.objects.get(staff=self.staff_user.staff_profile)
+        self.assertEqual(subscription.endpoint, 'https://push.example.com/abc123')
+
+    def test_save_subscription_rejects_malformed_payload(self):
+        self.client.login(username='pushstaff', password='pass12345')
+        response = self.client.post(
+            reverse('attendance:save_push_subscription'),
+            data='not json',
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(response.json()['ok'])
+
+
+class SendReminderPushesTests(TestCase):
+    def setUp(self):
+        self.property = Property.objects.create(
+            name='Dormer Test', code='reminder-property',
+            latitude=LONDON[0], longitude=LONDON[1], checkin_radius_meters=50,
+        )
+        self.staff_user = User.objects.create_user(username='reminderstaff', password='pass12345')
+        self.staff_user.staff_profile.property = self.property
+        self.staff_user.staff_profile.save()
+
+    def test_reminds_and_flags_without_a_working_webpush_call(self):
+        from unittest.mock import patch
+
+        from .models import PushSubscription
+        from .notifications import send_reminder_pushes
+
+        PushSubscription.objects.create(
+            staff=self.staff_user.staff_profile, endpoint='https://push.example.com/x',
+            p256dh='p', auth='a',
+        )
+        due_record = AttendanceRecord.objects.create(
+            staff=self.staff_user.staff_profile, property=self.property, date=timezone.localdate(),
+            clock_in_at=timezone.now() - timezone.timedelta(hours=9),
+        )
+        with patch('attendance.notifications.webpush') as mock_webpush:
+            reminded, flagged = send_reminder_pushes()
+        mock_webpush.assert_called_once()
+        self.assertEqual(reminded, 1)
+        self.assertEqual(flagged, 1)
+        due_record.refresh_from_db()
+        self.assertIsNotNone(due_record.last_reminder_at)
+        self.assertIsNotNone(due_record.flagged_at)
+
+    def test_not_due_session_is_skipped(self):
+        from unittest.mock import patch
+
+        from .models import PushSubscription
+        from .notifications import send_reminder_pushes
+
+        PushSubscription.objects.create(
+            staff=self.staff_user.staff_profile, endpoint='https://push.example.com/y',
+            p256dh='p', auth='a',
+        )
+        AttendanceRecord.objects.create(
+            staff=self.staff_user.staff_profile, property=self.property, date=timezone.localdate(),
+            clock_in_at=timezone.now() - timezone.timedelta(hours=1),
+        )
+        with patch('attendance.notifications.webpush') as mock_webpush:
+            reminded, flagged = send_reminder_pushes()
+        mock_webpush.assert_not_called()
+        self.assertEqual(reminded, 0)
+        self.assertEqual(flagged, 0)
+
+    def test_expired_subscription_is_deleted_on_410(self):
+        from unittest.mock import patch
+
+        from pywebpush import WebPushException
+
+        from .models import PushSubscription
+        from .notifications import send_reminder_pushes
+
+        subscription = PushSubscription.objects.create(
+            staff=self.staff_user.staff_profile, endpoint='https://push.example.com/z',
+            p256dh='p', auth='a',
+        )
+        AttendanceRecord.objects.create(
+            staff=self.staff_user.staff_profile, property=self.property, date=timezone.localdate(),
+            clock_in_at=timezone.now() - timezone.timedelta(hours=9),
+        )
+
+        class FakeResponse:
+            status_code = 410
+
+        with patch('attendance.notifications.webpush', side_effect=WebPushException('gone', response=FakeResponse())):
+            send_reminder_pushes()
+        self.assertFalse(PushSubscription.objects.filter(pk=subscription.pk).exists())
+
 
 class AttendanceAssignmentTests(TestCase):
     def setUp(self):

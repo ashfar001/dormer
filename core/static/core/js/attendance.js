@@ -52,28 +52,8 @@
         { enableHighAccuracy: true, timeout: 10000 }
       );
   }
-
-  // A session left open past AttendanceRecord.STALE_OPEN_HOURS is flagged
-  // server-side as `data-attendance-stale` — nudge the staff member in
-  // case they left the tab open (or come back to it) without clocking out.
-  const staleEls = document.querySelectorAll('[data-attendance-stale]');
-  if (staleEls.length && 'Notification' in window) {
-    const notify = function () {
-      staleEls.forEach(function (el) {
-        const property = el.dataset.staleProperty || 'your property';
-        const since = el.dataset.staleSince || '';
-        new Notification('Are you still there?', {
-          body: `Still clocked in at ${property}${since ? ' since ' + since : ''} — clock out if your shift has ended.`,
-          tag: 'attendance-stale-' + property,
-        });
-      });
-    };
-    if (Notification.permission === 'granted') {
-      notify();
-    } else if (Notification.permission !== 'denied') {
-      Notification.requestPermission().then(function (permission) {
-        if (permission === 'granted') notify();
-      });
-    }
-  }
+  // Real "are you still there?" reminders (repeating every 4h, even with
+  // the app closed) are handled by push-notifications.js + the service
+  // worker; [data-attendance-stale] elements here are just the in-page
+  // banner rendered by the templates.
 }());

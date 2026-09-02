@@ -14,7 +14,11 @@
         Not clocked in yet today.
       {% endif %}
     </p>
-    {% if row.is_stale %}
+    {% if row.is_flagged %}
+      <p class="sd-attend-alert sd-attend-alert--flagged">
+        Are you still there? Clocked in since {{ record.clock_in_at|time:"h:i A" }} — this shift has been flagged for your manager to review.
+      </p>
+    {% elif row.is_stale %}
       <p class="sd-attend-alert" data-attendance-stale
          data-stale-property="{{ assignment.property.name }}" data-stale-since="{{ record.clock_in_at|time:'h:i A' }}">
         Are you still there? Clocked in since {{ record.clock_in_at|time:"h:i A" }} — clock out if your shift has ended.

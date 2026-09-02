@@ -177,6 +177,10 @@ USE_TZ = True
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [BASE_DIR / 'static']
+# sw.js and manifest.json must be served from the site root (not /static/)
+# for the service worker's push scope to cover every page — WhiteNoise
+# serves anything in this directory straight off the root URL.
+WHITENOISE_ROOT = BASE_DIR / 'pwa_root'
 STORAGES = {
     'default': {
         'BACKEND': 'django.core.files.storage.FileSystemStorage',
@@ -231,6 +235,25 @@ GUEST_FILE_RETENTION_DAYS = 180
 GUEST_FILES_REAUTH_MINUTES = 15
 GUEST_FILES_REAUTH_MAX_ATTEMPTS = 5
 GUEST_FILES_REAUTH_LOCKOUT_MINUTES = 15
+
+# Web Push (attendance "are you still there?" reminders — see
+# attendance/management/commands/send_attendance_reminders.py). The
+# dev-only keypair below is committed to this repo and is fine for local
+# development, but it's public knowledge the moment this code is — so, like
+# SECRET_KEY above, a real VAPID_PRIVATE_KEY env var is required whenever
+# DEBUG is off, instead of silently falling back to a key anyone can read.
+VAPID_PUBLIC_KEY = os.environ.get(
+    'VAPID_PUBLIC_KEY', 'BJB0LWF2aUaDAsXGrmUL-QIRUb8j738e0RlqYFaUZy0QHMW-bZ6EAGIvlxV1i0NApN-iWuSnwKxJjoAWt9Yzz58',
+)
+VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY', '')
+if not VAPID_PRIVATE_KEY:
+    if DEBUG or TESTING:
+        VAPID_PRIVATE_KEY = '8hKQWck308qBDMQ6GORSsw6mco0rEiCOW8VZ2WoDbHE'
+    else:
+        from django.core.exceptions import ImproperlyConfigured
+
+        raise ImproperlyConfigured('VAPID_PRIVATE_KEY environment variable is required when DEBUG is off.')
+VAPID_ADMIN_EMAIL = os.environ.get('VAPID_ADMIN_EMAIL', 'admin@dormerpms.local')
 
 LOGIN_URL = '/accounts/login/'
 LOGIN_REDIRECT_URL = '/'

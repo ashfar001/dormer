@@ -275,6 +275,11 @@
 
 .sd-attend-alert .lucide { width: 15px; height: 15px; flex: none; }
 
+.sd-attend-alert--flagged {
+  background: var(--sd-danger-soft);
+  color: var(--sd-danger);
+}
+
 .sd-attend-cta {
   margin-top: 4px;
   min-height: 48px;
