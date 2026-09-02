@@ -12,8 +12,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="{% static 'favicon/favicon-32x32.png' %}">
   <link rel="icon" type="image/png" sizes="48x48" href="{% static 'favicon/favicon-48x48.png' %}">
   <link rel="apple-touch-icon" sizes="180x180" href="{% static 'favicon/apple-touch-icon.png' %}">
-  {# manifest.json/sw.js live at the site root (WHITENOISE_ROOT) so the
-     service worker's push scope covers every page, not just /static/. #}
+  {# manifest.json/sw.js live at the site root so the service worker's push scope covers every page, not just /static/. #}
   <link rel="manifest" href="/manifest.json">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
