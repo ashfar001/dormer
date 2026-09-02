@@ -266,7 +266,7 @@ CELERY_TIMEZONE = TIME_ZONE
 CELERY_BEAT_SCHEDULE = {
     'send-attendance-reminders': {
         'task': 'attendance.tasks.send_attendance_reminders_task',
-        'schedule': 15 * 60,  # every 15 minutes
+        'schedule': 2 * 60 * 60,  # every 2 hours
     },
 }
 
