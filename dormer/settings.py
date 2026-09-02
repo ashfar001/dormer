@@ -255,6 +255,21 @@ if not VAPID_PRIVATE_KEY:
         raise ImproperlyConfigured('VAPID_PRIVATE_KEY environment variable is required when DEBUG is off.')
 VAPID_ADMIN_EMAIL = os.environ.get('VAPID_ADMIN_EMAIL', 'admin@dormerpms.local')
 
+# Celery — runs send_attendance_reminders on a schedule (see
+# attendance/tasks.py) from a separate worker process/deploy, not the web
+# app. No broker URL locally: CELERY_TASK_ALWAYS_EAGER makes `.delay()`
+# calls run inline instead of erroring when nothing's listening.
+CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', '')
+CELERY_TASK_ALWAYS_EAGER = not CELERY_BROKER_URL or TESTING
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_BEAT_SCHEDULE = {
+    'send-attendance-reminders': {
+        'task': 'attendance.tasks.send_attendance_reminders_task',
+        'schedule': 15 * 60,  # every 15 minutes
+    },
+}
+
 LOGIN_URL = '/accounts/login/'
 LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = '/'
