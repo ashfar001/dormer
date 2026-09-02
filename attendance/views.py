@@ -198,8 +198,8 @@ def records_export(request):
             record.date.strftime('%Y-%m-%d'),
             record.staff.user.username,
             record.property.name,
-            timezone.localtime(record.clock_in_at).strftime('%H:%M') if record.clock_in_at else '',
-            timezone.localtime(record.clock_out_at).strftime('%H:%M') if record.clock_out_at else '',
+            timezone.localtime(record.clock_in_at).strftime('%I:%M %p') if record.clock_in_at else '',
+            timezone.localtime(record.clock_out_at).strftime('%I:%M %p') if record.clock_out_at else '',
             round(hours, 2) if hours else '',
         ])
 
@@ -549,7 +549,7 @@ def clock_in(request, property_pk):
     if open_record:
         return JsonResponse({
             'ok': False,
-            'error': f'Already clocked in since {timezone.localtime(open_record.clock_in_at):%d %b, %H:%M} — clock out first.',
+            'error': f'Already clocked in since {timezone.localtime(open_record.clock_in_at):%d %b, %I:%M %p} — clock out first.',
         }, status=400)
 
     # No daily uniqueness constraint anymore — a staff member may clock in

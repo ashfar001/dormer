@@ -139,7 +139,7 @@
           <div>
             <strong>{{ record.date|date:"D, d M Y" }} · {{ record.property.name }}</strong>
             <p>
-              {{ record.clock_in_at|time:"H:i" }}{% if record.clock_out_at %} – {{ record.clock_out_at|time:"H:i" }}{% endif %}
+              {{ record.clock_in_at|time:"h:i A" }}{% if record.clock_out_at %} – {{ record.clock_out_at|time:"h:i A" }}{% endif %}
               {% if record.clock_out_at %}<b class="status-badge good-status">{{ record.hours_worked|floatformat:1 }}h</b>{% else %}<b class="status-badge warn">In progress</b>{% endif %}
             </p>
           </div>

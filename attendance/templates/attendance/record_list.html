@@ -54,8 +54,8 @@
             <td>{{ record.date|date:"d M Y" }}</td>
             <td>{{ record.staff.user.username }}</td>
             <td>{{ record.property.name }}</td>
-            <td>{{ record.clock_in_at|time:"H:i"|default:"-" }}</td>
-            <td>{{ record.clock_out_at|time:"H:i"|default:"-" }}</td>
+            <td>{{ record.clock_in_at|time:"h:i A"|default:"-" }}</td>
+            <td>{{ record.clock_out_at|time:"h:i A"|default:"-" }}</td>
             <td>{% if record.hours_worked %}{{ record.hours_worked|floatformat:1 }}{% else %}-{% endif %}</td>
             <td class="table-actions"><a class="review-button" href="{% url 'attendance:edit_record' record.pk %}">Edit</a></td>
           </tr>

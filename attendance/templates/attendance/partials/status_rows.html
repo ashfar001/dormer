@@ -6,8 +6,8 @@
     <p id="status-{{ assignment.property_id }}">
       {% if sessions %}
         {% for s in sessions %}
-          Session {{ forloop.counter }}: {{ s.clock_in_at|time:"H:i" }}
-          {% if s.clock_out_at %} — {{ s.clock_out_at|time:"H:i" }}{% else %} — still clocked in{% endif %}<br>
+          Session {{ forloop.counter }}: {{ s.clock_in_at|time:"h:i A" }}
+          {% if s.clock_out_at %} — {{ s.clock_out_at|time:"h:i A" }}{% else %} — still clocked in{% endif %}<br>
         {% endfor %}
         {% if row.today_hours %}<span class="muted">{{ row.today_hours }}h today</span>{% endif %}
       {% else %}
@@ -16,8 +16,8 @@
     </p>
     {% if row.is_stale %}
       <p class="sd-attend-alert" data-attendance-stale
-         data-stale-property="{{ assignment.property.name }}" data-stale-since="{{ record.clock_in_at|time:'H:i' }}">
-        Are you still there? Clocked in since {{ record.clock_in_at|time:"H:i" }} — clock out if your shift has ended.
+         data-stale-property="{{ assignment.property.name }}" data-stale-since="{{ record.clock_in_at|time:'h:i A' }}">
+        Are you still there? Clocked in since {{ record.clock_in_at|time:"h:i A" }} — clock out if your shift has ended.
       </p>
     {% endif %}
     <div class="table-actions">
