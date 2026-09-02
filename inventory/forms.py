@@ -97,7 +97,7 @@ class InventoryItemForm(forms.ModelForm):
         if not image:
             if self.instance and self.instance.pk and self.instance.image:
                 return image
-            raise ValidationError('Product photo is required.')
+            return image
         if image.size > 5 * 1024 * 1024:
             raise ValidationError('Product photo must be under 5 MB.')
         if hasattr(image, 'content_type') and image.content_type not in ['image/jpeg', 'image/png', 'image/webp']:
