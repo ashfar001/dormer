@@ -51,6 +51,13 @@
         </p>
       {% endif %}
 
+      {% if hero.is_stale %}
+        <p class="sd-attend-alert" data-attendance-stale
+           data-stale-property="{{ hero.property.name }}" data-stale-since="{{ hero.record.clock_in_at|time:'h:i A' }}">
+          <i data-lucide="alarm-clock"></i> Are you still there? You've been clocked in since {{ hero.record.clock_in_at|time:"h:i A" }} — clock out if your shift has ended.
+        </p>
+      {% endif %}
+
       {% if hero.can_clock_in or hero.can_clock_out %}
         <p class="sd-attend-error" id="status-{{ hero.assignment.property_id }}" role="status"></p>
         {% if hero.can_clock_in %}

@@ -24,6 +24,11 @@ class StaffPropertyAssignment(models.Model):
 
 
 class AttendanceRecord(models.Model):
+    # A session open longer than this without a clock-out is almost always
+    # a forgotten clock-out, not a real shift — used to prompt "are you
+    # still there?" reminders rather than silently letting it run forever.
+    STALE_OPEN_HOURS = 12
+
     staff = models.ForeignKey('accounts.StaffProfile', on_delete=models.CASCADE, related_name='attendance_records')
     property = models.ForeignKey('properties.Property', on_delete=models.CASCADE, related_name='attendance_records')
     date = models.DateField()
@@ -47,6 +52,11 @@ class AttendanceRecord(models.Model):
 
     def __str__(self):
         return f'{self.staff} @ {self.property} on {self.date}'
+
+    def is_stale_open(self):
+        if not self.clock_in_at or self.clock_out_at:
+            return False
+        return (timezone.now() - self.clock_in_at).total_seconds() / 3600 >= self.STALE_OPEN_HOURS
 
     def hours_worked(self):
         if self.clock_in_at and self.clock_out_at:

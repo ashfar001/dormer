@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import StaffProfile
 from properties.models import Property
@@ -28,6 +29,39 @@ class HaversineTests(TestCase):
     def test_small_offset_is_within_expected_range(self):
         distance = haversine_distance_meters(*LONDON, *NEARBY)
         self.assertTrue(15 <= distance <= 30, distance)
+
+
+class StaleOpenSessionTests(TestCase):
+    def setUp(self):
+        self.property = Property.objects.create(
+            name='Dormer Test', code='stale-property',
+            latitude=LONDON[0], longitude=LONDON[1], checkin_radius_meters=50,
+        )
+        self.staff_user = User.objects.create_user(username='stalestaff', password='pass12345')
+        self.staff_user.staff_profile.property = self.property
+        self.staff_user.staff_profile.save()
+
+    def test_recent_open_session_is_not_stale(self):
+        record = AttendanceRecord.objects.create(
+            staff=self.staff_user.staff_profile, property=self.property, date=timezone.localdate(),
+            clock_in_at=timezone.now() - timezone.timedelta(hours=2),
+        )
+        self.assertFalse(record.is_stale_open())
+
+    def test_long_open_session_is_stale(self):
+        record = AttendanceRecord.objects.create(
+            staff=self.staff_user.staff_profile, property=self.property, date=timezone.localdate(),
+            clock_in_at=timezone.now() - timezone.timedelta(hours=13),
+        )
+        self.assertTrue(record.is_stale_open())
+
+    def test_closed_session_is_never_stale_regardless_of_duration(self):
+        record = AttendanceRecord.objects.create(
+            staff=self.staff_user.staff_profile, property=self.property, date=timezone.localdate(),
+            clock_in_at=timezone.now() - timezone.timedelta(hours=20),
+            clock_out_at=timezone.now() - timezone.timedelta(hours=1),
+        )
+        self.assertFalse(record.is_stale_open())
 
 
 class AttendanceAssignmentTests(TestCase):

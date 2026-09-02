@@ -287,6 +287,10 @@ def attendance_summary(request, leave_limit=10):
             'record': current_record,
             'sessions': sessions,
             'today_hours': today_hours,
+            # A session left open past STALE_OPEN_HOURS is almost always a
+            # forgotten clock-out — flagged so the page can nudge "are you
+            # still there?" instead of letting it run forever unnoticed.
+            'is_stale': bool(current_record and current_record.is_stale_open()),
         })
     return {
         'rows': rows,

@@ -14,6 +14,12 @@
         Not clocked in yet today.
       {% endif %}
     </p>
+    {% if row.is_stale %}
+      <p class="sd-attend-alert" data-attendance-stale
+         data-stale-property="{{ assignment.property.name }}" data-stale-since="{{ record.clock_in_at|time:'H:i' }}">
+        Are you still there? Clocked in since {{ record.clock_in_at|time:"H:i" }} — clock out if your shift has ended.
+      </p>
+    {% endif %}
     <div class="table-actions">
       {% if not record or record.clock_out_at %}
         <button class="button primary compact attendance-btn" data-action="clock-in"
