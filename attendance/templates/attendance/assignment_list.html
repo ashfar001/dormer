@@ -30,12 +30,18 @@
             <td><b class="status-badge {% if assignment.is_active %}good-status{% else %}danger-status{% endif %}">{% if assignment.is_active %}Active{% else %}Deactivated{% endif %}</b></td>
             <td class="table-actions">
               <a class="review-button" href="{% url 'attendance:edit_assignment' assignment.pk %}">Edit</a>
+              <button class="button ghost compact test-push-btn" type="button"
+                data-url="{% url 'attendance:test_push_notification' assignment.staff_id %}"
+                data-csrf="{{ csrf_token }}" data-status-target="push-status-{{ assignment.staff_id }}">
+                Test notification
+              </button>
               {% if assignment.is_active %}
                 <form method="post" action="{% url 'attendance:deactivate_assignment' assignment.pk %}" style="display:contents" data-confirm="Deactivate {{ assignment.staff.user.username }}'s assignment to {{ assignment.property.name }}?">
                   {% csrf_token %}
                   <button class="button ghost compact" type="submit">Deactivate</button>
                 </form>
               {% endif %}
+              <p class="muted" id="push-status-{{ assignment.staff_id }}" style="margin:4px 0 0"></p>
             </td>
           </tr>
         {% empty %}
@@ -46,4 +52,32 @@
     </div>
   </article>
 </section>
+<script>
+document.querySelectorAll('.test-push-btn').forEach(function (button) {
+  button.addEventListener('click', function () {
+    const status = document.getElementById(button.dataset.statusTarget);
+    button.disabled = true;
+    if (status) status.textContent = 'Sending…';
+    fetch(button.dataset.url, {
+      method: 'POST',
+      headers: { 'X-CSRFToken': button.dataset.csrf },
+    }).then((response) => response.json())
+      .then((data) => {
+        button.disabled = false;
+        if (!status) return;
+        if (data.ok) {
+          status.textContent = `Sent to ${data.sent}/${data.total} device(s).`;
+        } else if (data.error) {
+          status.textContent = data.error;
+        } else {
+          status.textContent = `Failed for all ${data.total} device(s): ${(data.errors || []).join('; ')}`;
+        }
+      })
+      .catch(() => {
+        button.disabled = false;
+        if (status) status.textContent = 'Request failed.';
+      });
+  });
+});
+</script>
 {% endblock %}

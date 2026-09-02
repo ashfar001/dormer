@@ -393,3 +393,59 @@ class ClockInOutTests(TestCase):
         self.staff_user.staff_profile.save()
         assignment = StaffPropertyAssignment.objects.get(staff=self.staff_user.staff_profile, property=other_property)
         self.assertTrue(assignment.is_active)
+
+
+class TestPushNotificationViewTests(TestCase):
+    def setUp(self):
+        self.property = Property.objects.create(
+            name='Dormer Test', code='test-push-property',
+            latitude=LONDON[0], longitude=LONDON[1], checkin_radius_meters=50,
+        )
+        self.manager = User.objects.create_user(username='pushviewmanager', password='pass12345')
+        self.manager.staff_profile.role = StaffProfile.Role.MANAGER
+        self.manager.staff_profile.property = self.property
+        self.manager.staff_profile.save()
+
+        self.staff_user = User.objects.create_user(username='pushviewstaff', password='pass12345')
+        self.staff_user.staff_profile.property = self.property
+        self.staff_user.staff_profile.save()
+
+    def test_manager_gets_error_when_staff_has_no_subscription(self):
+        self.client.login(username='pushviewmanager', password='pass12345')
+        response = self.client.post(
+            reverse('attendance:test_push_notification', args=[self.staff_user.staff_profile.pk]),
+        )
+        self.assertEqual(response.status_code, 400)
+        data = response.json()
+        self.assertFalse(data['ok'])
+        self.assertIn('Enable clock-out reminders', data['error'])
+
+    def test_manager_gets_sent_count_when_subscribed(self):
+        from unittest.mock import patch
+
+        from .models import PushSubscription
+
+        PushSubscription.objects.create(
+            staff=self.staff_user.staff_profile, endpoint='https://push.example.com/testview',
+            p256dh='p', auth='a',
+        )
+        self.client.login(username='pushviewmanager', password='pass12345')
+        with patch('attendance.notifications.webpush') as mock_webpush:
+            response = self.client.post(
+                reverse('attendance:test_push_notification', args=[self.staff_user.staff_profile.pk]),
+            )
+        mock_webpush.assert_called_once()
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['sent'], 1)
+        self.assertEqual(data['total'], 1)
+
+    def test_receptionist_cannot_send_test_push(self):
+        self.staff_user.staff_profile.role = StaffProfile.Role.RECEPTIONIST
+        self.staff_user.staff_profile.save()
+        self.client.login(username='pushviewstaff', password='pass12345')
+        response = self.client.post(
+            reverse('attendance:test_push_notification', args=[self.staff_user.staff_profile.pk]),
+        )
+        self.assertEqual(response.status_code, 403)

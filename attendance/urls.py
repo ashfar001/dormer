@@ -14,6 +14,7 @@ urlpatterns = [
     path('assignments/add/', views.add_assignment, name='add_assignment'),
     path('assignments/<int:pk>/edit/', views.edit_assignment, name='edit_assignment'),
     path('assignments/<int:pk>/deactivate/', views.deactivate_assignment, name='deactivate_assignment'),
+    path('assignments/staff/<int:staff_pk>/test-push/', views.test_push_notification, name='test_push_notification'),
     path('records/', views.records, name='records'),
     path('records/export/', views.records_export, name='records_export'),
     path('records/<int:pk>/edit/', views.edit_record, name='edit_record'),

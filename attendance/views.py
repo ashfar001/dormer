@@ -22,6 +22,7 @@ from .forms import (
 )
 from .geo import haversine_distance_meters
 from .models import AttendanceRecord, LeaveRequest, PushSubscription, StaffPayout, StaffPropertyAssignment
+from .notifications import send_test_push
 
 ATTENDANCE_MANAGE_ROLES = (Role.MANAGER,)
 
@@ -89,6 +90,18 @@ def deactivate_assignment(request, pk):
     log_action(request, 'attendance.assignment_deactivated', obj=assignment, property=assignment.property)
     messages.success(request, f'Assignment for {assignment.staff.user.username} deactivated.')
     return redirect('attendance:assignments')
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES)
+@require_POST
+def test_push_notification(request, staff_pk):
+    """Manager-facing "Test notification" button on the Assignments page —
+    sends a one-off push to a staff member's saved devices, bypassing the
+    attendance-session logic, so a subscription/VAPID setup can be checked
+    without waiting for a real session to go stale."""
+    staff = get_object_or_404(_staff_queryset(request), pk=staff_pk)
+    result = send_test_push(staff)
+    return JsonResponse(result, status=200 if result['ok'] else 400)
 
 
 def _filtered_records(request):
