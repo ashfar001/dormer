@@ -253,7 +253,11 @@ if not VAPID_PRIVATE_KEY:
         from django.core.exceptions import ImproperlyConfigured
 
         raise ImproperlyConfigured('VAPID_PRIVATE_KEY environment variable is required when DEBUG is off.')
-VAPID_ADMIN_EMAIL = os.environ.get('VAPID_ADMIN_EMAIL', 'admin@dormerpms.local')
+# Apple's Web Push service validates this claim's domain more strictly than
+# Google FCM does — a fake/unreachable domain (e.g. a .local TLD) is silently
+# rejected with a misleading "BadJwtToken" error, so the default must be a
+# real, deliverable mailbox.
+VAPID_ADMIN_EMAIL = os.environ.get('VAPID_ADMIN_EMAIL', 'thedormercommunity@gmail.com')
 
 # Celery — runs send_attendance_reminders on a schedule (see
 # attendance/tasks.py) from a separate worker process/deploy, not the web
