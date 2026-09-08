@@ -1,3 +1,4 @@
+import itertools
 import random
 
 from django.core.cache import cache
@@ -65,6 +66,7 @@ def approve_checkin(
     booking_source=None,
     booking_source_other='',
     room_price=None,
+    extra_bed_ids=None,
 ):
     session = GuestCheckinSession.objects.select_for_update().select_related('guest', 'property').get(pk=session.pk)
     if session.status not in [GuestCheckinSession.Status.ID_UPLOADED, GuestCheckinSession.Status.PENDING_RECEPTION]:
@@ -94,6 +96,26 @@ def approve_checkin(
     stay = getattr(session, 'stay', None)
     if not stay:
         raise ValidationError('Stay details are missing. Ask the guest to complete the QR details form before approval.')
+
+    extra_bed_ids = list(dict.fromkeys(extra_bed_ids or []))
+    if bed_id in extra_bed_ids:
+        raise ValidationError('The primary bed cannot also be selected as an additional bed.')
+    extra_beds = list(Bed.objects.select_for_update().select_related('room').filter(pk__in=extra_bed_ids))
+    if len(extra_beds) != len(extra_bed_ids):
+        raise ValidationError('One of the selected additional beds no longer exists.')
+    for extra_bed in extra_beds:
+        if extra_bed.room.property_id != session.property_id:
+            raise ValidationError('One of the selected additional beds does not belong to this property.')
+        if extra_bed.status != Bed.Status.AVAILABLE:
+            raise ValidationError(f'Bed {extra_bed.room.name} / {extra_bed.label} is no longer available.')
+        if not extra_bed.room.allows_guest_gender(session.guest.gender):
+            raise ValidationError(f'Guest gender is not allowed in {extra_bed.room.name} / {extra_bed.label}.')
+    total_beds = 1 + len(extra_beds)
+    if stay.guest_count and total_beds != stay.guest_count:
+        raise ValidationError(
+            f'This stay is for {stay.guest_count} guest(s) but {total_beds} bed(s) were selected.'
+        )
+
     stay.bed = bed
     selected_source = booking_source or session.booking_source
     selected_other = booking_source_other if booking_source_other is not None else session.booking_source_other
@@ -120,6 +142,12 @@ def approve_checkin(
     bed.locked_until = None
     bed.save(update_fields=['status', 'reserved_by_session', 'locked_until'])
 
+    if extra_beds:
+        Bed.objects.filter(pk__in=[extra_bed.pk for extra_bed in extra_beds]).update(
+            status=Bed.Status.OCCUPIED, reserved_by_session=None, locked_until=None,
+        )
+    stay.extra_beds.set(extra_beds)
+
     session.status = GuestCheckinSession.Status.APPROVED
     session.verification_status = 'Approved and checked in'
     session.save(update_fields=[
@@ -131,7 +159,10 @@ def approve_checkin(
         'updated_at',
     ])
 
-    log_action(request, 'checkin.approved', obj=stay, property=session.property, metadata={'bed_id': bed.id})
+    log_action(request, 'checkin.approved', obj=stay, property=session.property, metadata={
+        'bed_id': bed.id,
+        'extra_bed_ids': [extra_bed.pk for extra_bed in extra_beds],
+    })
     return stay
 
 
@@ -268,11 +299,16 @@ def checkout_stay(stay, receptionist, cleaned_data, request=None):
     else:
         stay.payment_status = GuestStay.PaymentStatus.UNPAID
 
+    bed_status = cleaned_data.get('bed_status', Bed.Status.CLEANING)
     bed = None
     if stay.bed_id:
         bed = Bed.objects.select_for_update().get(pk=stay.bed_id)
-        bed.status = cleaned_data.get('bed_status', Bed.Status.CLEANING)
+        bed.status = bed_status
         bed.save(update_fields=['status'])
+
+    extra_bed_ids = list(stay.extra_beds.values_list('pk', flat=True))
+    if extra_bed_ids:
+        Bed.objects.select_for_update().filter(pk__in=extra_bed_ids).update(status=bed_status)
 
     stay.status = GuestStay.Status.CHECKED_OUT
     stay.checked_out_at = now
@@ -290,6 +326,7 @@ def checkout_stay(stay, receptionist, cleaned_data, request=None):
     log_action(request, 'stay.checked_out', obj=stay, property=stay.property, metadata={
         'bed_status': bed.status if bed else None,
         'bed_id': bed.pk if bed else None,
+        'extra_bed_ids': extra_bed_ids,
         'amount_paid': str(amount_paid),
         'payment_status': stay.payment_status,
         'balance_due': str(max(balance, 0)),
@@ -317,29 +354,65 @@ def extend_stay(stay, new_checkout_date, changed_by, request=None):
 
 
 @transaction.atomic
-def change_room(stay, to_bed_id, changed_by, reason='', request=None):
+def change_room(stay, to_bed_id, changed_by, reason='', request=None, extra_to_bed_ids=None):
+    """Move a stay to a new bed — or, for a multi-guest party, to a whole new
+    set of beds in one go. ``to_bed_id`` is the new primary bed;
+    ``extra_to_bed_ids`` (if given) are the rest of the party's new beds.
+    The number of new beds must match how many beds the stay currently
+    holds (1 + however many extra_beds it has), so a party is always moved
+    together rather than left split across old and new beds.
+    """
     stay = GuestStay.objects.select_for_update().select_related('bed', 'property', 'guest').get(pk=stay.pk)
     if stay.status != GuestStay.Status.APPROVED:
         raise ValidationError('Only active stays can be moved.')
 
+    extra_to_bed_ids = list(dict.fromkeys(extra_to_bed_ids or []))
+    if to_bed_id in extra_to_bed_ids:
+        raise ValidationError('The same bed was selected twice.')
+
     to_bed = Bed.objects.select_for_update().select_related('room').get(pk=to_bed_id)
-    if to_bed.status != Bed.Status.AVAILABLE:
-        raise ValidationError('Target bed is not available.')
-    if to_bed.room.property_id != stay.property_id:
-        raise ValidationError('Target bed belongs to another property.')
-    if not to_bed.room.allows_guest_gender(stay.guest.gender):
-        raise ValidationError('Guest gender is not allowed in the target dorm.')
+    extra_to_beds = list(Bed.objects.select_for_update().select_related('room').filter(pk__in=extra_to_bed_ids))
+    if len(extra_to_beds) != len(extra_to_bed_ids):
+        raise ValidationError('One of the selected beds no longer exists.')
 
-    from_bed = stay.bed
-    if from_bed:
-        from_bed = Bed.objects.select_for_update().get(pk=from_bed.pk)
-        from_bed.status = Bed.Status.CLEANING
-        from_bed.save(update_fields=['status'])
+    new_beds = [to_bed] + extra_to_beds
+    for bed in new_beds:
+        if bed.room.property_id != stay.property_id:
+            raise ValidationError('Target bed belongs to another property.')
+        if bed.status != Bed.Status.AVAILABLE:
+            raise ValidationError(f'Bed {bed.room.name} / {bed.label} is not available.')
+        if not bed.room.allows_guest_gender(stay.guest.gender):
+            raise ValidationError('Guest gender is not allowed in the target dorm.')
 
-    to_bed.status = Bed.Status.OCCUPIED
-    to_bed.save(update_fields=['status'])
+    old_extra_beds = list(stay.extra_beds.select_for_update())
+    old_primary = None
+    if stay.bed_id:
+        old_primary = Bed.objects.select_for_update().get(pk=stay.bed_id)
+    old_beds = ([old_primary] if old_primary else []) + old_extra_beds
+
+    required = len(old_beds) or 1
+    if len(new_beds) != required:
+        raise ValidationError(
+            f'This stay currently has {required} bed{"s" if required != 1 else ""} — select '
+            f'{required} new bed{"s" if required != 1 else ""} to move to (selected {len(new_beds)}).'
+        )
+
+    for bed in old_beds:
+        bed.status = Bed.Status.CLEANING
+        bed.save(update_fields=['status'])
+
+    Bed.objects.filter(pk__in=[bed.pk for bed in new_beds]).update(status=Bed.Status.OCCUPIED)
+
     stay.bed = to_bed
     stay.save(update_fields=['bed'])
-    change = RoomChange.objects.create(stay=stay, from_bed=from_bed, to_bed=to_bed, reason=reason, changed_by=changed_by)
-    log_action(request, 'stay.room_changed', obj=stay, property=stay.property, metadata={'from_bed_id': from_bed.pk if from_bed else None, 'to_bed_id': to_bed.pk})
-    return change
+    stay.extra_beds.set(extra_to_beds)
+
+    changes = [
+        RoomChange.objects.create(stay=stay, from_bed=old_bed, to_bed=new_bed, reason=reason, changed_by=changed_by)
+        for old_bed, new_bed in itertools.zip_longest(old_beds, new_beds)
+    ]
+    log_action(request, 'stay.room_changed', obj=stay, property=stay.property, metadata={
+        'from_bed_ids': [bed.pk for bed in old_beds],
+        'to_bed_ids': [bed.pk for bed in new_beds],
+    })
+    return changes

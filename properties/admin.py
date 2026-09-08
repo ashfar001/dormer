@@ -3,7 +3,7 @@ from django.db.models import Count
 
 from accounts.models import StaffProfile
 
-from .models import Bed, Floor, MaintenanceTicket, Property, Room
+from .models import Bed, Floor, MaintenanceTicket, Property, Room, RoomType
 
 
 class StaffProfileInline(admin.TabularInline):
@@ -35,7 +35,7 @@ class RoomInline(admin.TabularInline):
     """
     model = Room
     extra = 0
-    fields = ('name', 'floor', 'dorm_gender', 'is_active', 'bed_count')
+    fields = ('name', 'room_type', 'floor', 'dorm_gender', 'is_active', 'bed_count')
     readonly_fields = ('bed_count',)
     show_change_link = True
 
@@ -123,6 +123,14 @@ class FloorAdmin(admin.ModelAdmin):
     ordering = ('property__name', 'sort_order', 'name')
 
 
+@admin.register(RoomType)
+class RoomTypeAdmin(admin.ModelAdmin):
+    list_display = ('name', 'property')
+    list_filter = ('property',)
+    search_fields = ('name', 'property__name')
+    ordering = ('property__name', 'name')
+
+
 class BedInline(admin.TabularInline):
     model = Bed
     extra = 2
@@ -131,8 +139,8 @@ class BedInline(admin.TabularInline):
 
 @admin.register(Room)
 class RoomAdmin(admin.ModelAdmin):
-    list_display = ('name', 'property', 'floor', 'dorm_gender', 'is_active', 'bed_count')
-    list_filter = ('property', 'dorm_gender', 'is_active')
+    list_display = ('name', 'property', 'room_type', 'floor', 'dorm_gender', 'is_active', 'bed_count')
+    list_filter = ('property', 'room_type', 'dorm_gender', 'is_active')
     search_fields = ('name', 'property__name', 'floor__name')
     ordering = ('property__name', 'name')
     inlines = [BedInline]

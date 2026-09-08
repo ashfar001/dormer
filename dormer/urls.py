@@ -25,6 +25,7 @@ urlpatterns = [
     path('qr/<slug:property_code>/', include('guests.qr_urls')),
     path('guest/', include('guests.urls')),
     path('reception/', include('guests.reception_urls')),
+    path('desk-upload/', include('guests.desk_upload_urls')),
     path('staff/manage/', include('accounts.urls')),
     path('rooms-beds/', include('properties.urls')),
     path('bookings/', include('bookings.urls')),

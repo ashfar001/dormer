@@ -202,6 +202,11 @@ class GuestStay(models.Model):
     session = models.OneToOneField(GuestCheckinSession, on_delete=models.SET_NULL, null=True, blank=True, related_name='stay')
     booking = models.ForeignKey('bookings.Booking', on_delete=models.SET_NULL, null=True, blank=True, related_name='guest_stays')
     bed = models.ForeignKey('properties.Bed', on_delete=models.SET_NULL, null=True, blank=True, related_name='guest_stays')
+    # Beds for the rest of the party beyond `bed` (the primary bed) — a
+    # guest_count > 1 check-in needs one bed per person, not just one bed
+    # for the whole party. Populated at approval time by approve_checkin();
+    # see ApprovalForm.extra_beds.
+    extra_beds = models.ManyToManyField('properties.Bed', blank=True, related_name='guest_stays_extra')
     check_in_date = models.DateField()
     checkout_date = models.DateField()
     guest_count = models.PositiveIntegerField(default=1)
@@ -241,6 +246,22 @@ class GuestStay(models.Model):
         if self.room_price is None:
             return 'Pending Price' if self.booking_source != GuestCheckinSession.BookingSource.WALK_IN else 'Required'
         return f'₹{self.room_price}'
+
+    @property_decorator
+    def all_beds(self):
+        """Every bed occupied by this stay's party — the primary bed first,
+        then any extra_beds, in a stable order."""
+        beds = list(self.extra_beds.select_related('room').order_by('room__name', 'label'))
+        if self.bed_id:
+            beds.insert(0, self.bed)
+        return beds
+
+    @property_decorator
+    def bed_label(self):
+        beds = self.all_beds
+        if not beds:
+            return ''
+        return ', '.join(f'{bed.room.name} / {bed.label}' for bed in beds)
 
     @property_decorator
     def stay_nights(self):
@@ -376,6 +397,36 @@ class GuestDocument(models.Model):
         super().save(*args, **kwargs)
         if self.guest_id:
             Guest.objects.filter(pk=self.guest_id).update(last_id_uploaded_at=self.created_at or timezone.now())
+
+
+class DeskUploadLink(models.Model):
+    """Single-use, short-lived link behind the "Upload using Phone" QR on
+    the reception check-in screen — lets a receptionist's own phone open
+    the ID-capture form for one specific guest without logging in, so a
+    scan can never land on, or be reused for, a different guest. Not the
+    guest's own self-check-in session/cookie (guests/views._session_from_request)
+    — this authenticates purely by the unguessable token plus expiry plus
+    single use, since it's a different device than the one the reception
+    staff member is signed into."""
+    EXPIRY_MINUTES = 5
+
+    token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
+    session = models.ForeignKey(GuestCheckinSession, on_delete=models.CASCADE, related_name='desk_upload_links')
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    document = models.ForeignKey(GuestDocument, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+
+    class Meta:
+        ordering = ['-created_at']
+
+    @classmethod
+    def new_expiry(cls):
+        return timezone.now() + timedelta(minutes=cls.EXPIRY_MINUTES)
+
+    @property
+    def is_usable(self):
+        return self.consumed_at is None and self.expires_at > timezone.now()
 
 
 class GuestLivePhoto(models.Model):

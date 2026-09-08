@@ -8,5 +8,11 @@
     {% include "core/partials/form_fields.html" %}
     <button class="button primary" type="submit"><i data-lucide="door-open"></i> Save room</button>
   </form>
+  {% if form.instance.pk %}
+    <form method="post" action="{% url 'properties:delete_room' form.instance.pk %}" data-confirm="Delete {{ form.instance.name }}? This also deletes all {{ form.instance.beds.count }} of its bed{{ form.instance.beds.count|pluralize }}. This can't be undone." style="margin-top:20px; padding-top:20px; border-top:1px solid var(--ds-border, #e2e8f0);">
+      {% csrf_token %}
+      <button class="button danger-button" type="submit"><i data-lucide="trash-2"></i> Delete this room</button>
+    </form>
+  {% endif %}
 </section>
 {% endblock %}

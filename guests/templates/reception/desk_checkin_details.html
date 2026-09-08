@@ -1,111 +1,118 @@
 {% extends "core/base.html" %}
 {% block title %}Check in Guest - Dormer PMS{% endblock %}
+{% block extra_head %}
+<style>
+  .form-section-card h2 { display: flex; align-items: center; gap: 8px; }
+  .form-section-card h2 .lucide { width: 16px; height: 16px; color: var(--ops-blue, #1f5eff); }
+  .desk-checkin-form.ds-form { max-width: none; }
+  .desk-checkin-form .desk-grid-3col { align-items: start; }
+</style>
+{% endblock %}
 {% block content %}
 <section class="screen-header">
   <div>
     <p class="section-kicker">Reception · Check in Guest</p>
     <h1>{% if existing_guest %}Confirm Guest Details{% else %}New Guest Details{% endif %}</h1>
-    <p>{% if existing_guest %}Reusing this guest's profile — update anything that's changed.{% else %}Enter the same details the QR self check-in would collect.{% endif %}</p>
+    <p>{% if existing_guest %}Reusing this guest's profile — update anything that's changed.{% else %}Only name, mobile and ID are required to move on — the rest is pre-filled.{% endif %}</p>
   </div>
   <a class="button ghost compact" href="{% url 'reception:start_desk_checkin' %}"><i data-lucide="arrow-left"></i> Back to search</a>
 </section>
 
-<section class="form-card-narrow">
-  {% if booking %}
-    <div class="notice" style="margin-bottom:16px;"><i data-lucide="calendar-check"></i> Linked to reserved booking #{{ booking.pk }} ({{ booking.check_in_date }} – {{ booking.checkout_date }}).</div>
-  {% elif existing_guest %}
-    <div class="notice" style="margin-bottom:16px;"><i data-lucide="user-check"></i> Returning guest — {{ existing_guest.stays.count }} previous stay{{ existing_guest.stays.count|pluralize }} on file.</div>
-  {% endif %}
+{% if booking %}
+  <div class="notice" style="margin-bottom:16px;"><i data-lucide="calendar-check"></i> Linked to reserved booking #{{ booking.pk }} ({{ booking.check_in_date }} – {{ booking.checkout_date }}).</div>
+{% elif existing_guest %}
+  <div class="notice" style="margin-bottom:16px;"><i data-lucide="user-check"></i> Returning guest — {{ existing_guest.stays.count }} previous stay{{ existing_guest.stays.count|pluralize }} on file.</div>
+{% endif %}
 
-  <div class="premium-card">
-    <div class="card-head"><h2>Guest details</h2></div>
-    <form method="post" class="ds-form">
-      {% csrf_token %}
-      {% if booking %}<input type="hidden" name="booking_id" value="{{ booking.pk }}">{% endif %}
+<section class="premium-card">
+  <form method="post" class="ds-form desk-checkin-form">
+    {% csrf_token %}
+    {% if booking %}<input type="hidden" name="booking_id" value="{{ booking.pk }}">{% endif %}
 
-      <div class="ds-field">
-        {{ form.name.label_tag }}
-        {{ form.name }}
-        {% if form.name.errors %}<p class="ds-field-error">{{ form.name.errors|join:", " }}</p>{% endif %}
-      </div>
-
-      <div class="ds-field">
-        {{ form.mobile_number.label_tag }}
-        {{ form.mobile_number }}
-        {% if form.mobile_number.errors %}<p class="ds-field-error">{{ form.mobile_number.errors|join:", " }}</p>{% endif %}
-      </div>
-
-      <div class="ds-field">
-        {{ form.address.label_tag }}
-        {{ form.address }}
-        {% if form.address.errors %}<p class="ds-field-error">{{ form.address.errors|join:", " }}</p>{% endif %}
-      </div>
-
-      <div class="ds-field-row">
-        <div class="ds-field">
-          {{ form.nationality.label_tag }}
-          {{ form.nationality }}
-          {% if form.nationality.errors %}<p class="ds-field-error">{{ form.nationality.errors|join:", " }}</p>{% endif %}
+    <div class="form-section-grid desk-grid-3col">
+      <section class="form-section-card">
+        <h2><i data-lucide="user-round"></i> Guest</h2>
+        <p>
+          {{ form.name.label_tag }}
+          {{ form.name }}
+          {% if form.name.errors %}<span class="ds-field-error">{{ form.name.errors|join:", " }}</span>{% endif %}
+        </p>
+        <p>
+          {{ form.mobile_number.label_tag }}
+          {{ form.mobile_number }}
+          {% if form.mobile_number.errors %}<span class="ds-field-error">{{ form.mobile_number.errors|join:", " }}</span>{% endif %}
+        </p>
+        <div class="ds-field-row">
+          <p>
+            {{ form.gender.label_tag }}
+            {{ form.gender }}
+            {% if form.gender.errors %}<span class="ds-field-error">{{ form.gender.errors|join:", " }}</span>{% endif %}
+          </p>
+          <p>
+            {{ form.nationality.label_tag }}
+            {{ form.nationality }}
+            {% if form.nationality.errors %}<span class="ds-field-error">{{ form.nationality.errors|join:", " }}</span>{% endif %}
+          </p>
         </div>
-        <div class="ds-field">
-          {{ form.gender.label_tag }}
-          {{ form.gender }}
-          {% if form.gender.errors %}<p class="ds-field-error">{{ form.gender.errors|join:", " }}</p>{% endif %}
-        </div>
-      </div>
+      </section>
 
-      <div class="ds-field-row">
-        <div class="ds-field">
+      <section class="form-section-card">
+        <h2><i data-lucide="id-card"></i> ID verification</h2>
+        <p>
           {{ form.id_type.label_tag }}
           {{ form.id_type }}
-          {% if form.id_type.errors %}<p class="ds-field-error">{{ form.id_type.errors|join:", " }}</p>{% endif %}
-        </div>
-        <div class="ds-field">
-          {{ form.id_number.label_tag }}
+          {% if form.id_type.errors %}<span class="ds-field-error">{{ form.id_type.errors|join:", " }}</span>{% endif %}
+        </p>
+        <p>
+          {{ form.id_number.label_tag }} <span class="ds-field-help" style="font-weight:600;">(optional — add once the ID is scanned)</span>
           {{ form.id_number }}
-          {% if form.id_number.errors %}<p class="ds-field-error">{{ form.id_number.errors|join:", " }}</p>{% endif %}
-        </div>
-      </div>
+          {% if form.id_number.errors %}<span class="ds-field-error">{{ form.id_number.errors|join:", " }}</span>{% endif %}
+        </p>
+        <p>
+          {{ form.address.label_tag }}
+          {{ form.address }}
+          {% if form.address.errors %}<span class="ds-field-error">{{ form.address.errors|join:", " }}</span>{% endif %}
+        </p>
+      </section>
 
-      <div class="ds-field-row">
-        <div class="ds-field">
-          {{ form.check_in_date.label_tag }}
-          {{ form.check_in_date }}
-          {% if form.check_in_date.errors %}<p class="ds-field-error">{{ form.check_in_date.errors|join:", " }}</p>{% endif %}
+      <section class="form-section-card form-section-wide">
+        <h2><i data-lucide="calendar-range"></i> Stay details <span class="ds-field-help" style="font-weight:600;">— defaults to today, adjust if different</span></h2>
+        <div class="form-section-grid compact-form-grid">
+          <p>
+            {{ form.check_in_date.label_tag }}
+            {{ form.check_in_date }}
+            {% if form.check_in_date.errors %}<span class="ds-field-error">{{ form.check_in_date.errors|join:", " }}</span>{% endif %}
+          </p>
+          <p>
+            {{ form.checkout_date.label_tag }}
+            {{ form.checkout_date }}
+            {% if form.checkout_date.errors %}<span class="ds-field-error">{{ form.checkout_date.errors|join:", " }}</span>{% endif %}
+          </p>
+          <p>
+            {{ form.guest_count.label_tag }}
+            {{ form.guest_count }}
+            {% if form.guest_count.errors %}<span class="ds-field-error">{{ form.guest_count.errors|join:", " }}</span>{% endif %}
+          </p>
+          <p>
+            {{ form.purpose_of_visit.label_tag }}
+            {{ form.purpose_of_visit }}
+            {% if form.purpose_of_visit.errors %}<span class="ds-field-error">{{ form.purpose_of_visit.errors|join:", " }}</span>{% endif %}
+          </p>
         </div>
-        <div class="ds-field">
-          {{ form.checkout_date.label_tag }}
-          {{ form.checkout_date }}
-          {% if form.checkout_date.errors %}<p class="ds-field-error">{{ form.checkout_date.errors|join:", " }}</p>{% endif %}
-        </div>
-      </div>
+        <p>
+          {{ form.room_preference.label_tag }}
+          {{ form.room_preference }}
+          {% if form.room_preference.errors %}<span class="ds-field-error">{{ form.room_preference.errors|join:", " }}</span>{% endif %}
+        </p>
+      </section>
+    </div>
 
-      <div class="ds-field-row">
-        <div class="ds-field">
-          {{ form.guest_count.label_tag }}
-          {{ form.guest_count }}
-          {% if form.guest_count.errors %}<p class="ds-field-error">{{ form.guest_count.errors|join:", " }}</p>{% endif %}
-        </div>
-        <div class="ds-field">
-          {{ form.purpose_of_visit.label_tag }}
-          {{ form.purpose_of_visit }}
-          {% if form.purpose_of_visit.errors %}<p class="ds-field-error">{{ form.purpose_of_visit.errors|join:", " }}</p>{% endif %}
-        </div>
-      </div>
+    {% if form.non_field_errors %}<p class="ds-field-error">{{ form.non_field_errors|join:", " }}</p>{% endif %}
 
-      <div class="ds-field">
-        {{ form.room_preference.label_tag }}
-        {{ form.room_preference }}
-        {% if form.room_preference.errors %}<p class="ds-field-error">{{ form.room_preference.errors|join:", " }}</p>{% endif %}
-      </div>
-
-      {% if form.non_field_errors %}<p class="ds-field-error">{{ form.non_field_errors|join:", " }}</p>{% endif %}
-
-      <div class="ds-form-actions">
-        <a class="button ghost" href="{% url 'reception:start_desk_checkin' %}">Cancel</a>
-        <button class="button primary" type="submit"><i data-lucide="arrow-right"></i> Continue</button>
-      </div>
-    </form>
-  </div>
+    <div class="form-footer-actions">
+      <a class="button ghost" href="{% url 'reception:start_desk_checkin' %}">Cancel</a>
+      <button class="button primary" type="submit"><i data-lucide="arrow-right"></i> Continue</button>
+    </div>
+  </form>
 </section>
 {% endblock %}

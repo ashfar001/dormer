@@ -1,0 +1,58 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Capture ID Proof - Dormer{% endblock %}
+{% block content %}
+<section class="ci-screen">
+  <div class="ci-card">
+    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer">
+
+    <div class="ci-body">
+      <p class="ci-kicker">Capture ID Proof</p>
+      <h1 class="ci-heading">{{ guest.name }}</h1>
+      <p class="ci-sub">Position the ID inside the frame and make sure all details are clearly visible.</p>
+
+      <form method="post" enctype="multipart/form-data" class="ci-form ci-upload-form">
+        {% csrf_token %}
+        <div class="ci-upload-zone" id="uploadZone">
+          <label class="ci-upload-label" for="{{ form.file.id_for_label }}">
+            <strong>Capture ID proof</strong>
+          </label>
+          <div class="ci-upload-actions">
+            <label class="ci-upload-btn" for="{{ form.file.id_for_label }}">
+              <i data-lucide="camera"></i>
+              <span>Take Photo</span>
+            </label>
+            <label class="ci-upload-btn ci-upload-btn--gallery" for="{{ form.file.id_for_label }}">
+              <i data-lucide="image-up"></i>
+              <span>Choose from Gallery</span>
+            </label>
+          </div>
+          {{ form.file }}
+          <p class="ci-upload-preview" id="uploadPreview" style="display:none;"></p>
+        </div>
+
+        {% if form.file.errors %}<p class="ci-field-error">{{ form.file.errors|join:", " }}</p>{% endif %}
+
+        <p class="ci-security-micro ci-security-micro--green"><i data-lucide="lock"></i> Uploads straight to this guest's record — nothing is saved on this phone.</p>
+
+        <button class="ci-btn-primary" type="submit">Use Photo</button>
+      </form>
+    </div>
+  </div>
+</section>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var input = document.querySelector('#uploadZone input[type="file"]');
+  var preview = document.getElementById('uploadPreview');
+  if (input && preview) {
+    input.addEventListener('change', function () {
+      if (input.files && input.files[0]) {
+        preview.textContent = '✓ ' + input.files[0].name;
+        preview.style.display = 'block';
+      }
+    });
+  }
+});
+</script>
+{% endblock %}

@@ -41,7 +41,7 @@
         <div class="profile-card-head"><h2>Current Stay</h2>{% if current_stay %}<a href="{% url 'reception:stay_detail' current_stay.pk %}">Open stay</a>{% endif %}</div>
         {% if current_stay %}
           <div class="current-stay-grid">
-            <div><span>Room Number</span><b>{% if current_stay.bed %}{{ current_stay.bed.room.name }} / {{ current_stay.bed.label }}{% else %}Unassigned{% endif %}</b></div>
+            <div><span>Room Number</span><b>{{ current_stay.bed_label|default:"Unassigned" }}</b></div>
             <div><span>Check In</span><b>{{ current_stay.check_in_date|date:"d M Y" }}</b></div>
             <div><span>Check Out</span><b>{{ current_stay.checkout_date|date:"d M Y" }}</b></div>
             <div><span>Occupancy</span><b>{{ current_stay.get_status_display }}</b></div>
@@ -99,7 +99,7 @@
               <tbody>
                 {% for stay in stays %}
                 <tr>
-                  <td>{% if stay.bed %}{{ stay.bed.room.name }} / {{ stay.bed.label }}{% else %}Unassigned{% endif %}</td>
+                  <td>{{ stay.bed_label|default:"Unassigned" }}</td>
                   <td>{{ stay.check_in_date|date:"d M Y" }}</td>
                   <td>{{ stay.checkout_date|date:"d M Y" }}</td>
                   <td class="number-cell">₹{% for payment in stay.payments.all %}{{ payment.amount }}{% empty %}0{% endfor %}</td>

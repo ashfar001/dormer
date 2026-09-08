@@ -22,7 +22,7 @@
         <p class="ci-sub">Welcome! Your bed is assigned and ready.</p>
 
         <section class="ci-review-grid">
-          <div><span>Room / Bed</span><strong>{% if session.stay.bed %}{{ session.stay.bed.room.name }} / {{ session.stay.bed.label }}{% else %}Assigned at desk{% endif %}</strong></div>
+          <div><span>Room / Bed</span><strong>{{ session.stay.bed_label|default:"Assigned at desk" }}</strong></div>
           <div><span>Check-in</span><strong>{{ session.stay.check_in_date|date:"d M Y"|default:"-" }}</strong></div>
           <div><span>Checkout</span><strong>{{ session.stay.checkout_date|date:"d M Y"|default:"-" }}</strong></div>
         </section>

@@ -1,0 +1,516 @@
+<section class="stat-grid">
+  <div class="stat-tile green no-icon">
+    <span class="stat-label">Available</span>
+    <span class="stat-value">{{ available_beds }}</span>
+  </div>
+  <div class="stat-tile blue no-icon">
+    <span class="stat-label">Occupied</span>
+    <span class="stat-value">{{ occupied_beds }}</span>
+  </div>
+  <div class="stat-tile amber no-icon">
+    <span class="stat-label">Cleaning</span>
+    <span class="stat-value">{{ cleaning_beds }}</span>
+  </div>
+  <div class="stat-tile red no-icon">
+    <span class="stat-label">Maintenance</span>
+    <span class="stat-value">{{ maintenance_beds }}</span>
+  </div>
+  <div class="stat-tile purple no-icon">
+    <span class="stat-label">Reserved</span>
+    <span class="stat-value">{{ reserved_beds }}</span>
+  </div>
+  <div class="stat-tile no-icon">
+    <span class="stat-label">Blocked</span>
+    <span class="stat-value">{{ blocked_beds }}</span>
+  </div>
+</section>
+
+<section class="room-map-board">
+  <div class="panel-head">
+    <div>
+      <h2>Bed Map</h2>
+      <p>Click a bed's status to update it, or select beds to change several at once.</p>
+    </div>
+    <div class="room-map-board-head-actions">
+      <button type="button" class="link-button" data-select-all-beds>Select all {{ total_beds }} beds</button>
+      <span>{{ total_beds }} beds</span>
+    </div>
+  </div>
+  <div class="room-map-grid">
+    {% for room in bed_mgmt_rooms %}
+      <article class="room-map-card">
+        <header>
+          <div>
+            <strong>{{ room.name }}</strong> <b class="status-badge">{{ room.capacity }} bed{{ room.capacity|pluralize }}</b>
+            <span>{{ room.room_type.name|default:"No room type" }} / {{ room.floor.name|default:"No floor" }} / {{ room.get_dorm_gender_display }}</span>
+          </div>
+          <div class="room-map-card-actions">
+            <label class="select-all-room">
+              <input type="checkbox" data-select-room="{{ room.pk }}" aria-label="Select all beds in {{ room.name }}">
+              <span class="select-all-room-box"><i data-lucide="check"></i></span>
+              Select all
+            </label>
+            <b>{{ room.available_count }} free</b>
+            <div class="action-dropdown" data-dropdown>
+              <button class="action-btn" type="button" title="More actions" data-dropdown-trigger><i data-lucide="ellipsis"></i></button>
+              <div class="action-dropdown-menu is-fixed">
+                <a href="{% url 'properties:edit_room' room.pk %}"><i data-lucide="pencil"></i> Edit room</a>
+                <a href="{% url 'properties:add_bed' room.pk %}"><i data-lucide="plus"></i> Add bed</a>
+                <form method="post" action="{% url 'properties:delete_room' room.pk %}" style="display:contents" data-confirm="Delete {{ room.name }}? This also deletes all {{ room.capacity }} of its bed{{ room.capacity|pluralize }}. This can't be undone.">
+                  {% csrf_token %}
+                  <button type="submit" class="danger-option"><i data-lucide="trash-2"></i> Delete room</button>
+                </form>
+              </div>
+            </div>
+          </div>
+        </header>
+        <div class="room-bed-grid compact-bed-grid">
+          {% for bed in room.beds.all %}
+            <div class="bed-tile-wrap">
+              <label class="bed-tile-check{% if bed.status == 'occupied' %} is-disabled{% endif %}" title="{% if bed.status == 'occupied' %}Occupied beds can't be bulk-changed — check the guest out first{% endif %}">
+                <input type="checkbox" class="bed-select-checkbox" name="bed_ids" value="{{ bed.pk }}" form="bulk-status-form" data-room="{{ room.pk }}" aria-label="Select {{ room.name }} {{ bed.label }}" {% if bed.status == 'occupied' %}disabled{% endif %}>
+                <span class="bed-tile-check-box"><i data-lucide="check"></i></span>
+              </label>
+              <a href="{% url 'properties:edit_bed' bed.pk %}" class="bed-tile-edit" title="Edit {{ bed.label }}"><i data-lucide="pencil"></i></a>
+              <form method="post" action="{% url 'properties:set_bed_status' bed.pk %}" class="room-bed {{ bed.status }}" title="{{ bed.label }} - {{ bed.get_status_display }}">
+                {% csrf_token %}
+                <i data-lucide="bed"></i>
+                <strong>{{ bed.label }}</strong>
+                <select name="status" onchange="this.form.requestSubmit()" aria-label="Status for {{ room.name }} {{ bed.label }}">
+                  {% for value, label in bed_status_choices %}
+                    <option value="{{ value }}" {% if value == bed.status %}selected{% endif %}>{{ label }}</option>
+                  {% endfor %}
+                </select>
+              </form>
+            </div>
+          {% empty %}
+            <p class="empty">No beds configured.</p>
+          {% endfor %}
+        </div>
+      </article>
+    {% empty %}
+      <p class="empty">No rooms configured.</p>
+    {% endfor %}
+  </div>
+</section>
+
+<form id="bulk-status-form" method="post" action="{% url 'properties:bulk_set_bed_status' %}" class="bulk-status-bar">
+  {% csrf_token %}
+  <div class="bulk-status-summary">
+    <span class="bulk-status-badge" data-bulk-count>0</span>
+    <span class="bulk-status-label">bed<span data-bulk-plural>s</span> selected</span>
+    <button type="button" class="bulk-status-clear" data-bulk-clear><i data-lucide="x"></i> Clear</button>
+  </div>
+  <div class="bulk-status-actions">
+    <span class="bulk-status-actions-label">Set to</span>
+    <div class="bulk-status-chips">
+      {% for value, label in bed_status_choices %}
+        <button type="submit" name="status" value="{{ value }}" class="bulk-status-chip status-{{ value }}" data-confirm="Set the selected bed(s) to {{ label }}?">{{ label }}</button>
+      {% endfor %}
+    </div>
+  </div>
+</form>
+
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h2>Rooms</h2>
+      <p>Capacity and occupancy at a glance. Change bed status from the map above.</p>
+    </div>
+  </div>
+  <div class="pms-table-wrap">
+    <table class="pms-table rooms-ledger">
+      <thead>
+        <tr>
+          <th>Room</th>
+          <th>Room Type</th>
+          <th>Floor</th>
+          <th>Gender</th>
+          <th>Capacity</th>
+          <th>Occupied</th>
+          <th>Available</th>
+          <th>Cleaning</th>
+          <th>Maintenance</th>
+          <th>Blocked</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for room in bed_mgmt_rooms %}
+        <tr>
+          <td><strong>{{ room.name }}</strong> <b class="status-badge">{{ room.capacity }} bed{{ room.capacity|pluralize }}</b><small>{{ room.property.name }}</small></td>
+          <td>{{ room.room_type.name|default:"-" }}</td>
+          <td>{{ room.floor.name|default:"-" }}</td>
+          <td><b class="status-badge">{{ room.get_dorm_gender_display }}</b></td>
+          <td class="number-cell">{{ room.capacity }}</td>
+          <td class="number-cell">{{ room.occupied_count }}</td>
+          <td class="number-cell">{{ room.available_count }}</td>
+          <td class="number-cell">{{ room.cleaning_count }}</td>
+          <td class="number-cell">{{ room.maintenance_count }}</td>
+          <td class="number-cell">{{ room.blocked_count }}</td>
+          <td class="table-actions">
+            <div class="action-dropdown" data-dropdown>
+              <button class="action-btn" type="button" title="More actions" data-dropdown-trigger><i data-lucide="ellipsis"></i></button>
+              <div class="action-dropdown-menu is-fixed">
+                <a href="{% url 'properties:edit_room' room.pk %}"><i data-lucide="pencil"></i> Edit</a>
+                <a href="{% url 'properties:add_bed' room.pk %}"><i data-lucide="plus"></i> Add bed</a>
+              </div>
+            </div>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="11"><p class="empty">No rooms configured.</p></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<script>
+// ── Dropdown toggle ── same pattern as bookings/templates/bookings/dashboard.html.
+document.querySelectorAll('[data-dropdown-trigger]').forEach(function(btn) {
+  btn.addEventListener('click', function(e) {
+    e.stopPropagation();
+    var menu = btn.closest('[data-dropdown]').querySelector('.action-dropdown-menu');
+    document.querySelectorAll('.action-dropdown-menu.open').forEach(function(m) {
+      if (m !== menu) m.classList.remove('open');
+    });
+    var opening = !menu.classList.contains('open');
+    menu.classList.toggle('open');
+    if (opening) {
+      var triggerRect = btn.getBoundingClientRect();
+      var menuRect = menu.getBoundingClientRect();
+      menu.style.top = (triggerRect.bottom + 6) + 'px';
+      menu.style.left = (triggerRect.right - menuRect.width) + 'px';
+    }
+  });
+});
+document.addEventListener('click', function() {
+  document.querySelectorAll('.action-dropdown-menu.open').forEach(function(m) { m.classList.remove('open'); });
+});
+
+// ── Bulk bed status ──
+// Bed checkboxes are declared with form="bulk-status-form" so the browser
+// includes them in that form's submission even though they live inside each
+// bed's own (unrelated) status-change form in the DOM — avoids nesting a
+// <form> inside a <form>, which HTML doesn't allow. Each status chip below
+// carries its own data-confirm (rather than one on the <form>) so the
+// confirm-and-resubmit in app.js resubmits with *that* button as the
+// form's submitter — otherwise, with several same-name submit buttons, the
+// browser wouldn't know which status value was actually chosen.
+(function () {
+  var bar = document.getElementById('bulk-status-form');
+  if (!bar) return;
+  var countBadge = bar.querySelector('[data-bulk-count]');
+  var pluralMark = bar.querySelector('[data-bulk-plural]');
+  // Occupied beds render their checkbox disabled (a guest is actually
+  // staying there — only checkout frees it, not a bulk status change), so
+  // every count/select-all here works off the *selectable* set.
+  var checkboxes = document.querySelectorAll('.bed-select-checkbox:not(:disabled)');
+  var roomSelectAll = document.querySelectorAll('[data-select-room]');
+  var selectAllBeds = document.querySelector('[data-select-all-beds]');
+
+  function refresh() {
+    var checked = document.querySelectorAll('.bed-select-checkbox:checked');
+    bar.classList.toggle('is-visible', checked.length > 0);
+    countBadge.textContent = checked.length;
+    pluralMark.style.display = checked.length === 1 ? 'none' : 'inline';
+
+    checkboxes.forEach(function (cb) {
+      var wrap = cb.closest('.bed-tile-wrap');
+      if (wrap) wrap.classList.toggle('is-selected', cb.checked);
+    });
+
+    roomSelectAll.forEach(function (roomCb) {
+      var roomBeds = document.querySelectorAll('.bed-select-checkbox[data-room="' + roomCb.dataset.selectRoom + '"]:not(:disabled)');
+      var roomChecked = document.querySelectorAll('.bed-select-checkbox[data-room="' + roomCb.dataset.selectRoom + '"]:checked');
+      roomCb.checked = roomBeds.length > 0 && roomBeds.length === roomChecked.length;
+      roomCb.disabled = roomBeds.length === 0;
+    });
+
+    if (selectAllBeds) {
+      var allSelected = checkboxes.length > 0 && checked.length === checkboxes.length;
+      selectAllBeds.textContent = allSelected ? 'Clear selection' : 'Select all ' + checkboxes.length + ' beds';
+      selectAllBeds.dataset.state = allSelected ? 'clear' : 'select';
+    }
+  }
+
+  checkboxes.forEach(function (cb) { cb.addEventListener('change', refresh); });
+  roomSelectAll.forEach(function (roomCb) {
+    roomCb.addEventListener('change', function () {
+      document.querySelectorAll('.bed-select-checkbox[data-room="' + roomCb.dataset.selectRoom + '"]:not(:disabled)').forEach(function (bedCb) {
+        bedCb.checked = roomCb.checked;
+      });
+      refresh();
+    });
+  });
+  bar.querySelector('[data-bulk-clear]').addEventListener('click', function () {
+    checkboxes.forEach(function (cb) { cb.checked = false; });
+    refresh();
+  });
+  if (selectAllBeds) {
+    selectAllBeds.addEventListener('click', function () {
+      var select = selectAllBeds.dataset.state !== 'clear';
+      checkboxes.forEach(function (cb) { cb.checked = select; });
+      refresh();
+    });
+  }
+
+  refresh();
+})();
+</script>
+
+<style>
+  .action-dropdown-menu .danger-option,
+  .action-dropdown-menu .danger-option i { color: var(--red, #d92d20); }
+
+  /* ── Bed Map header ── */
+  .room-map-board-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .link-button {
+    border: 0;
+    background: none;
+    padding: 0;
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--ops-blue, #1f5eff);
+    cursor: pointer;
+  }
+  .link-button:hover { text-decoration: underline; }
+
+  /* ── Per-bed edit shortcut ── */
+  .bed-tile-wrap { position: relative; }
+  .bed-tile-edit {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .9);
+    color: inherit;
+    opacity: 0;
+    transition: opacity .12s;
+  }
+  .bed-tile-edit i, .bed-tile-edit svg { width: 12px; height: 12px; }
+  .bed-tile-wrap:hover .bed-tile-edit,
+  .bed-tile-wrap:focus-within .bed-tile-edit { opacity: 1; }
+
+  /* ── Custom checkboxes (bed tiles + per-room "select all") ──
+     The native <input> stays interactive (full hit target, real keyboard
+     focus, real form submission) but is visually hidden under a styled
+     sibling box, toggled via the :checked selector — cheaper and more
+     reliable across browsers than a JS-driven fake checkbox. */
+  .bed-tile-check {
+    position: absolute;
+    top: 5px;
+    left: 5px;
+    z-index: 2;
+    display: block;
+    width: 20px;
+    height: 20px;
+    cursor: pointer;
+  }
+  .bed-tile-check.is-disabled { cursor: not-allowed; }
+  .bed-tile-check.is-disabled .bed-tile-check-box { background: rgba(255, 255, 255, .5); border-style: dashed; }
+  .bed-tile-check input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .bed-tile-check-box {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    border: 1.5px solid rgba(15, 23, 42, .18);
+    background: rgba(255, 255, 255, .9);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .08);
+    transition: background .12s, border-color .12s, transform .1s;
+  }
+  .bed-tile-check-box i, .bed-tile-check-box svg {
+    display: block;
+    width: 13px;
+    height: 13px;
+    color: #fff;
+    stroke-width: 3;
+    opacity: 0;
+    transform: scale(.5);
+    transition: opacity .1s, transform .1s;
+  }
+  .bed-tile-check input:checked + .bed-tile-check-box {
+    background: var(--ops-blue, #1f5eff);
+    border-color: var(--ops-blue, #1f5eff);
+  }
+  .bed-tile-check input:checked + .bed-tile-check-box i,
+  .bed-tile-check input:checked + .bed-tile-check-box svg { opacity: 1; transform: scale(1); }
+  .bed-tile-check input:focus-visible + .bed-tile-check-box { outline: 2px solid var(--ops-blue, #1f5eff); outline-offset: 2px; }
+  .bed-tile-check:hover .bed-tile-check-box { border-color: var(--ops-blue, #1f5eff); transform: scale(1.05); }
+
+  /* Selected tiles get a visible ring so a multi-selection is obvious at a
+     glance across a grid of many same-colored beds, not just a tiny
+     checked checkbox in the corner. */
+  .bed-tile-wrap.is-selected .room-bed {
+    box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ops-blue, #1f5eff);
+  }
+  .bed-tile-wrap.is-selected .bed-tile-edit { opacity: 1; }
+
+  .select-all-room {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ops-subtle, #64748b);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .select-all-room input {
+    position: absolute;
+    width: 1px; height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .select-all-room-box {
+    display: grid;
+    place-items: center;
+    width: 15px;
+    height: 15px;
+    border-radius: 4px;
+    border: 1.5px solid rgba(15, 23, 42, .2);
+    background: #fff;
+    transition: background .12s, border-color .12s;
+  }
+  .select-all-room-box i, .select-all-room-box svg { display: block; width: 10px; height: 10px; color: #fff; stroke-width: 3; opacity: 0; transform: scale(.5); transition: opacity .1s, transform .1s; }
+  .select-all-room input:checked + .select-all-room-box { background: var(--ops-blue, #1f5eff); border-color: var(--ops-blue, #1f5eff); }
+  .select-all-room input:checked + .select-all-room-box i,
+  .select-all-room input:checked + .select-all-room-box svg { opacity: 1; transform: scale(1); }
+  .select-all-room input:focus-visible + .select-all-room-box { outline: 2px solid var(--ops-blue, #1f5eff); outline-offset: 2px; }
+  .select-all-room:has(input:disabled) { cursor: not-allowed; opacity: .5; }
+
+  /* ── Bulk action bar ──
+     position:fixed (anchored to the viewport) rather than position:sticky
+     — this panel's scroll container (.bed-management-body) has its own
+     max-height + overflow-y:auto for the collapsible section, and a sticky
+     child gets clipped to that box's bounds. Fixed positioning sidesteps
+     it entirely and reads as the familiar "N selected" bulk-action pattern
+     (Gmail, sheets, etc): always reachable at the bottom of the screen.
+     Colors/tokens throughout match the rest of this page's light "ops"
+     theme (var(--ops-*)) rather than inventing a separate dark skin. */
+  .bulk-status-bar {
+    position: fixed;
+    left: 50%;
+    bottom: 20px;
+    z-index: 60;
+    transform: translate(-50%, 16px);
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+    width: max-content;
+    max-width: min(92vw, 760px);
+    padding: 12px 18px;
+    border-radius: 16px;
+    border: 1px solid var(--ops-border, #dce5f2);
+    background: var(--ops-panel, #fff);
+    color: var(--ops-ink, #142033);
+    box-shadow: 0 16px 40px rgba(15, 23, 42, .16);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .15s ease, transform .15s ease;
+  }
+  .bulk-status-bar.is-visible {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translate(-50%, 0);
+  }
+  .bulk-status-summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-right: 16px;
+    border-right: 1px solid var(--ops-border, #dce5f2);
+  }
+  .bulk-status-badge {
+    display: grid;
+    place-items: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--ops-blue, #1f5eff);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 900;
+  }
+  .bulk-status-label { font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .bulk-status-clear {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 0;
+    background: none;
+    padding: 4px 6px;
+    margin-left: 2px;
+    border-radius: 8px;
+    color: var(--ops-subtle, #64748b);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .bulk-status-clear:hover { color: var(--ops-ink, #142033); background: var(--ops-canvas, #f1f5fb); }
+  .bulk-status-clear i, .bulk-status-clear svg { display: block; width: 12px; height: 12px; }
+  .bulk-status-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .bulk-status-actions-label { font-size: 12px; font-weight: 700; color: var(--ops-subtle, #64748b); white-space: nowrap; }
+  .bulk-status-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .bulk-status-chip {
+    border: 1.5px solid transparent;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: filter .12s, transform .1s;
+  }
+  .bulk-status-chip:hover { transform: translateY(-1px); filter: brightness(.96); }
+  /* Same colors as the bed tiles themselves (.room-bed.<status>) so the
+     chip that sets a status looks like the tile it produces. */
+  .bulk-status-chip.status-available { background: var(--green-soft, #e9f9f0); border-color: #b7ebc9; color: var(--green, #16a34a); }
+  .bulk-status-chip.status-occupied { background: var(--red-soft, #fff0f0); border-color: #ffd0d0; color: var(--red, #dc2626); }
+  .bulk-status-chip.status-cleaning { background: var(--gold-soft, #fff5df); border-color: #ffe0a3; color: #9a5a00; }
+  .bulk-status-chip.status-maintenance { background: #fee2e2; border-color: #fecaca; color: #991b1b; }
+  .bulk-status-chip.status-reserved { background: #eef1ff; border-color: #c7d2fe; color: var(--ops-blue, #1f5eff); }
+  .bulk-status-chip.status-blocked { background: #e5e7eb; border-color: #d1d5db; color: #374151; }
+
+  @media (max-width: 767px) {
+    .bulk-status-bar {
+      left: 12px;
+      right: 12px;
+      bottom: 86px;
+      transform: translateY(16px);
+      width: auto;
+      max-width: none;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+    }
+    .bulk-status-bar.is-visible { transform: translateY(0); }
+    .bulk-status-summary { border-right: 0; padding-right: 0; justify-content: space-between; }
+  }
+</style>
+

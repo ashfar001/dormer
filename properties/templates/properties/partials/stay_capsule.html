@@ -1,0 +1,43 @@
+{% comment %}
+Single reservation bar for one GuestStay on one bed's timeline. Positioned
+via CSS grid column-start/span (computed server-side in
+properties.views.stay_calendar) so it spans its full check-in→check-out
+range as one continuous bar, rather than one box per night. Context:
+`capsule` (col_start, span, partial_left, partial_right, overlap, stay).
+Links through to the real stay record in Reception — actions (change
+room, extend, checkout) live there, not in a fabricated popover here.
+{% endcomment %}
+{% with stay=capsule.stay %}
+<a href="{% url 'reception:stay_detail' stay.pk %}"
+   class="stay-capsule
+     {% if stay.status == 'pending' %}stay-capsule-pending
+     {% elif stay.status == 'checked_out' %}stay-capsule-departed
+     {% elif stay.check_in_date > today %}stay-capsule-upcoming
+     {% else %}stay-capsule-active{% endif %}
+     {% if stay.status != 'checked_out' and stay.checkout_date == today %}stay-capsule-checkout-today{% endif %}
+     {% if capsule.partial_left %}stay-capsule-open-start{% endif %}
+     {% if capsule.partial_right %}stay-capsule-open-end{% endif %}
+     {% if capsule.overlap %}stay-capsule-overlap{% endif %}
+     {% if capsule.span <= 2 %}stay-capsule-narrow{% endif %}"
+   style="grid-column: {{ capsule.col_start }} / span {{ capsule.span }};"
+   data-guest="{{ stay.guest.name|lower }}"
+   title="{{ stay.guest.name }} — {{ stay.bed.room.name }} / {{ stay.bed.label }} — {{ stay.check_in_date|date:'d M' }} to {{ stay.checkout_date|date:'d M' }} ({{ stay.stay_nights }} night{{ stay.stay_nights|pluralize }}) — {{ stay.booking_source_label }}{% if stay.status == 'pending' %} — pending approval{% endif %}{% if capsule.overlap %} — ⚠ overlapping stay on this bed{% endif %}">
+  <span class="stay-capsule-avatar">{{ stay.guest.name|slice:":1"|upper }}</span>
+  <span class="stay-capsule-body">
+    <span class="stay-capsule-name">{{ stay.guest.name }}</span>
+    <span class="stay-capsule-meta">{{ stay.check_in_date|date:"d M" }} → {{ stay.checkout_date|date:"d M" }} · {{ stay.stay_nights }}n</span>
+  </span>
+  <span class="stay-capsule-source" title="{{ stay.booking_source_label }}">
+    {% if stay.booking_source == 'walk_in' %}<i data-lucide="door-open"></i>{% else %}<i data-lucide="globe"></i>{% endif %}
+  </span>
+  {% if capsule.overlap %}<i class="stay-capsule-warn" data-lucide="triangle-alert" title="Overlapping stay on this bed"></i>{% endif %}
+
+  <span class="stay-capsule-tooltip" role="tooltip">
+    <strong>{{ stay.guest.name }}</strong>
+    <span>{{ stay.bed.room.name }} / {{ stay.bed.label }}</span>
+    <span>{{ stay.check_in_date|date:"d M Y" }} → {{ stay.checkout_date|date:"d M Y" }} · {{ stay.stay_nights }} night{{ stay.stay_nights|pluralize }}</span>
+    <span>{{ stay.booking_source_label }} · {{ stay.get_status_display }} · {{ stay.get_payment_status_display }}</span>
+    <em>Click for full details &amp; actions</em>
+  </span>
+</a>
+{% endwith %}

@@ -2159,14 +2159,19 @@ body {
 
 /* Guest and Status get the extra room: names need to fit before eliding,
    and Status carries a full sentence (e.g. "Started from booking — pending
-   ID verification"), not a short word like the other badge columns. */
+   ID verification"), not a short word like the other badge columns.
+   Photo/ID were 8% each — narrower than the "Pending"/"Missing" badge's own
+   natural width (~70px) at common table widths, so .status-badge's
+   max-width:100% clipped the pill's background to the column while its
+   nowrap text kept overflowing past it. 9% gives those badges headroom;
+   the 2% comes off Status, which has plenty to spare as a wrapping block. */
 .reception-ledger th:nth-child(1), .reception-ledger td:nth-child(1) { width: 19%; }
-.reception-ledger th:nth-child(2), .reception-ledger td:nth-child(2) { width: 8%; }
-.reception-ledger th:nth-child(3), .reception-ledger td:nth-child(3) { width: 8%; }
+.reception-ledger th:nth-child(2), .reception-ledger td:nth-child(2) { width: 9%; }
+.reception-ledger th:nth-child(3), .reception-ledger td:nth-child(3) { width: 9%; }
 .reception-ledger th:nth-child(4), .reception-ledger td:nth-child(4) { width: 11%; }
 .reception-ledger th:nth-child(5), .reception-ledger td:nth-child(5) { width: 9%; }
 .reception-ledger th:nth-child(6), .reception-ledger td:nth-child(6) { width: 10%; }
-.reception-ledger th:nth-child(7), .reception-ledger td:nth-child(7) { width: 22%; }
+.reception-ledger th:nth-child(7), .reception-ledger td:nth-child(7) { width: 20%; }
 .reception-ledger th:nth-child(8), .reception-ledger td:nth-child(8) { width: 13%; }
 
 /* The verification-status badge holds a full sentence, not a short word —

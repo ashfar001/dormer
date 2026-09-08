@@ -1,0 +1,284 @@
+{% extends "core/base.html" %}
+{% block title %}Stay Calendar - The Dormer Community{% endblock %}
+{% block content %}
+<section class="screen-header">
+  <div>
+    <p class="section-kicker">Rooms & Beds</p>
+    <h1>Stay Calendar</h1>
+    <p>Who is staying where, and until when — a reservation timeline across your beds.</p>
+  </div>
+  <div class="header-actions">
+    <a class="button ghost compact" href="{% url 'properties:add_room' %}"><i data-lucide="door-open"></i> Add room</a>
+    <a class="button primary compact" href="{% url 'reception:start_desk_checkin' %}"><i data-lucide="plus"></i> New booking</a>
+  </div>
+</section>
+
+<nav class="report-tabs" aria-label="Stay calendar sections">
+  <a href="?tab=calendar&days={{ window_days }}{% if room_type_id %}&room_type={{ room_type_id }}{% endif %}&start_date={{ start_date|date:'Y-m-d' }}" {% if active_tab == 'calendar' %}class="active"{% endif %}><i data-lucide="calendar-range"></i> Stay Calendar</a>
+  <a href="?tab=roomview&days={{ window_days }}{% if room_type_id %}&room_type={{ room_type_id }}{% endif %}&start_date={{ start_date|date:'Y-m-d' }}" {% if active_tab == 'roomview' %}class="active"{% endif %}><i data-lucide="layout-grid"></i> Room View</a>
+  <a href="?tab=legend&days={{ window_days }}{% if room_type_id %}&room_type={{ room_type_id }}{% endif %}&start_date={{ start_date|date:'Y-m-d' }}" {% if active_tab == 'legend' %}class="active"{% endif %}><i data-lucide="info"></i> Legend</a>
+</nav>
+
+{% if active_tab == 'legend' %}
+<section class="panel">
+  <div class="panel-head"><div><h2>Legend</h2><p>What each part of the timeline means and how to read it.</p></div></div>
+  <div class="legend-section">
+    <h3>Reservation bars</h3>
+    <ul class="legend-list">
+      <li><span class="stay-capsule-legend-swatch stay-capsule-legend-active"></span> Checked in now — the guest is currently in this bed</li>
+      <li><span class="stay-capsule-legend-swatch stay-capsule-legend-upcoming"></span> Confirmed, arriving later — check-in date is in the future</li>
+      <li><span class="stay-capsule-legend-swatch stay-capsule-legend-pending"></span> Pending approval — reception hasn't confirmed this check-in yet</li>
+      <li><span class="stay-capsule-legend-swatch stay-capsule-legend-departed"></span> Checked out — kept visible only if their booked range still overlaps this view</li>
+      <li><span class="stay-capsule-legend-swatch stay-capsule-legend-checkout"></span> Checking out today — the small flag on a bar means the last night is tonight</li>
+      <li><i class="stay-capsule-warn-inline" data-lucide="triangle-alert"></i> Overlap warning — two stays claim the same bed on the same night; resolve via Reception</li>
+    </ul>
+  </div>
+  <div class="legend-section">
+    <h3>Empty bed tracks</h3>
+    <ul class="legend-list">
+      <li><span class="stay-track-flag-legend stay-track-flag-available">Available</span> — free to book right now</li>
+      <li><span class="stay-track-flag-legend stay-track-flag-cleaning">Cleaning</span> — being turned over before its next guest</li>
+      <li><span class="stay-track-flag-legend stay-track-flag-maintenance">Maintenance</span> — out of service, see Maintenance for the ticket</li>
+      <li><span class="stay-track-flag-legend stay-track-flag-blocked">Blocked</span> — held out of inventory by a manager</li>
+      <li><span class="stay-track-flag-legend stay-track-flag-reserved">Reserved</span> — held for a guest mid check-in</li>
+    </ul>
+    <p class="legend-note">Bed status (available/cleaning/maintenance/blocked/reserved) is managed from <a href="#bed-management">Bed Management</a> below — the calendar only reflects it here.</p>
+  </div>
+  <div class="legend-section">
+    <h3>Tips</h3>
+    <ul class="legend-list">
+      <li>Click any bar to open the full stay record — guest details, payment status, change room, extend, or check out.</li>
+      <li>Hover a bar for a quick summary without leaving the calendar.</li>
+      <li>The current day is tinted down the whole grid; weekends get a faint tint too.</li>
+      <li>Use the search box to highlight a guest, or the status filter to fade out everything except one kind of stay.</li>
+      <li>Collapse a room's beds with the chevron next to its name to shorten a long list.</li>
+    </ul>
+  </div>
+</section>
+{% elif active_tab == 'roomview' %}
+<section class="panel">
+  <div class="panel-head"><div><h2>Room View</h2><p>Per-room occupancy right now, from Bed Management's own bed statuses.</p></div></div>
+  <div class="pms-table-wrap">
+    <table class="pms-table rooms-ledger">
+      <thead><tr><th>Room</th><th>Room Type</th><th>Beds</th><th>Occupied</th><th>Available</th><th>Occupancy</th></tr></thead>
+      <tbody>
+      {% for group in room_type_groups %}
+        {% for row in group.rooms %}
+          <tr>
+            <td><strong>{{ row.room.name }}</strong></td>
+            <td>{{ group.room_type.name|default:"Unassigned" }}</td>
+            <td class="number-cell">{{ row.bed_count }}</td>
+            <td class="number-cell">{{ row.room.occupied_count }}</td>
+            <td class="number-cell">{{ row.room.available_count }}</td>
+            <td>
+              <div class="room-occupancy-bar" title="{{ row.room.occupied_count }} of {{ row.bed_count }} beds occupied">
+                {% if row.bed_count %}<span style="width: {% widthratio row.room.occupied_count row.bed_count 100 %}%"></span>{% endif %}
+              </div>
+            </td>
+          </tr>
+        {% endfor %}
+      {% empty %}
+        <tr><td colspan="6"><p class="empty">No rooms configured.</p></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% else %}
+
+<div class="stat-grid stay-calendar-stats">
+  <div class="stat-tile gold">
+    <span class="stat-icon"><i data-lucide="bed-double"></i></span>
+    <span class="stat-label">Occupancy Today</span>
+    <span class="stat-value">{{ occupancy_percent }}%</span>
+    <span class="stat-sub">{{ occupied_beds }} of {{ total_beds }} beds</span>
+  </div>
+  <a class="stat-tile green" href="#bed-management">
+    <span class="stat-icon"><i data-lucide="circle-check"></i></span>
+    <span class="stat-label">Available Now</span>
+    <span class="stat-value">{{ available_beds }}</span>
+    <span class="stat-sub">beds free to assign</span>
+  </a>
+  <div class="stat-tile blue">
+    <span class="stat-icon"><i data-lucide="log-in"></i></span>
+    <span class="stat-label">Arrivals Today</span>
+    <span class="stat-value">{{ arrivals_today }}</span>
+    <span class="stat-sub">check-ins starting {{ today|date:"d M" }}</span>
+  </div>
+  <div class="stat-tile purple">
+    <span class="stat-icon"><i data-lucide="log-out"></i></span>
+    <span class="stat-label">Departures Today</span>
+    <span class="stat-value">{{ departures_today }}</span>
+    <span class="stat-sub">checkouts due {{ today|date:"d M" }}</span>
+  </div>
+</div>
+
+<section class="panel stay-calendar-controls">
+  <div class="panel-head">
+    <div>
+      <h2>{{ start_date|date:"d M Y" }} – {{ end_date|date:"d M Y" }}</h2>
+      <p>{{ window_days }}-day timeline</p>
+    </div>
+    <div class="stay-calendar-nav">
+      <a class="button ghost compact" href="?tab={{ active_tab }}&days={{ window_days }}&start_date={{ prev_start|date:'Y-m-d' }}{% if room_type_id %}&room_type={{ room_type_id }}{% endif %}" aria-label="Previous range"><i data-lucide="chevron-left"></i></a>
+      <a class="button ghost compact" href="?tab={{ active_tab }}&days={{ window_days }}&start_date={{ today|date:'Y-m-d' }}{% if room_type_id %}&room_type={{ room_type_id }}{% endif %}">Today</a>
+      <a class="button ghost compact" href="?tab={{ active_tab }}&days={{ window_days }}&start_date={{ next_start|date:'Y-m-d' }}{% if room_type_id %}&room_type={{ room_type_id }}{% endif %}" aria-label="Next range"><i data-lucide="chevron-right"></i></a>
+      <form method="get" class="stay-calendar-filter">
+        <input type="hidden" name="tab" value="{{ active_tab }}">
+        <input type="hidden" name="days" value="{{ window_days }}">
+        <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" onchange="this.form.requestSubmit()" aria-label="Jump to date">
+        <select name="room_type" onchange="this.form.requestSubmit()" aria-label="Filter by room type">
+          <option value="">ROOM TYPE: ALL</option>
+          {% for rt in room_types %}
+            <option value="{{ rt.pk }}" {% if room_type_id == rt.pk|stringformat:"s" %}selected{% endif %}>{{ rt.name|upper }}</option>
+          {% endfor %}
+        </select>
+      </form>
+    </div>
+  </div>
+
+  <div class="stay-calendar-toolbar-row">
+    <div class="stay-calendar-view-select" role="group" aria-label="Timeline range">
+      {% for days, label in window_choices %}
+        <a class="{% if days == window_days %}active{% endif %}" href="?tab={{ active_tab }}&days={{ days }}&start_date={{ start_date|date:'Y-m-d' }}{% if room_type_id %}&room_type={{ room_type_id }}{% endif %}">{{ label }}</a>
+      {% endfor %}
+    </div>
+    <div class="stay-calendar-search">
+      <i data-lucide="search"></i>
+      <input type="text" id="stayCalendarSearch" placeholder="Search guest name…" autocomplete="off">
+    </div>
+    <select id="stayCalendarStatusFilter" aria-label="Filter by stay status">
+      <option value="">ALL STAYS</option>
+      <option value="active">Checked in now</option>
+      <option value="upcoming">Arriving later</option>
+      <option value="pending">Pending approval</option>
+      <option value="departed">Checked out</option>
+    </select>
+  </div>
+
+  <div class="stay-calendar-wrap">
+    <div class="stay-calendar-grid" style="--sc-cols: {{ window_days }};">
+
+      <div class="stay-calendar-corner">Room / Bed</div>
+      {% for d in dates %}
+        <div class="stay-calendar-date-head {% if d == today %}is-today{% endif %}{% if d.weekday >= 5 %} is-weekend{% endif %}">
+          <span>{{ d|date:"D" }}</span>
+          <strong>{{ d|date:"d M" }}</strong>
+        </div>
+      {% endfor %}
+
+      {% for group in room_type_groups %}
+        <div class="stay-calendar-roomtype-row">
+          {{ group.room_type.name|default:"Unassigned room type" }}
+        </div>
+        {% for cell in group.availability %}
+          <div class="stay-calendar-type-avail-cell{% if cell.date.weekday >= 5 %} is-weekend{% endif %}{% if cell.date == today %} is-today{% endif %}">
+            <b class="avail-pill {% if cell.sold_out %}avail-pill-danger{% else %}avail-pill-good{% endif %}" title="{{ cell.free }} bed{{ cell.free|pluralize }} free on {{ cell.date|date:'d M' }}">{{ cell.free }}</b>
+          </div>
+        {% endfor %}
+
+        {% for row in group.rooms %}
+          <div class="stay-calendar-room-label">
+            <button type="button" class="room-collapse-toggle" data-target="{{ row.room.pk }}" aria-expanded="true" aria-label="Collapse {{ row.room.name }}">
+              <i data-lucide="chevron-down"></i>
+            </button>
+            <div class="stay-calendar-room-label-text">
+              <strong>{{ row.room.name }}</strong>
+              <span class="stay-calendar-room-summary">{{ row.bed_count }} bed{{ row.bed_count|pluralize }} · {{ row.room.occupied_count }} occupied · {{ row.room.available_count }} available</span>
+            </div>
+          </div>
+
+          {% for bed_row in row.bed_rows %}
+            <div class="stay-calendar-bed-label" data-room-group="{{ row.room.pk }}">{{ bed_row.bed.label }}</div>
+            <div class="stay-calendar-bed-track" data-room-group="{{ row.room.pk }}" style="grid-column: 2 / span {{ window_days }};">
+              {% for d in dates %}
+                <div class="stay-calendar-bed-cell-bg{% if d.weekday >= 5 %} is-weekend{% endif %}{% if d == today %} is-today{% endif %}"></div>
+              {% endfor %}
+
+              {% if not bed_row.capsules %}
+                {% if bed_row.bed.status == 'available' %}
+                  <span class="stay-track-flag stay-track-flag-available">Available</span>
+                  <a class="stay-track-book-hint" href="{% url 'reception:start_desk_checkin' %}"><i data-lucide="plus"></i> New booking</a>
+                {% elif bed_row.bed.status == 'cleaning' %}
+                  <span class="stay-track-flag stay-track-flag-cleaning"><i data-lucide="sparkles"></i> Cleaning</span>
+                {% elif bed_row.bed.status == 'maintenance' %}
+                  <span class="stay-track-flag stay-track-flag-maintenance"><i data-lucide="wrench"></i> Maintenance</span>
+                {% elif bed_row.bed.status == 'blocked' %}
+                  <span class="stay-track-flag stay-track-flag-blocked"><i data-lucide="ban"></i> Blocked</span>
+                {% elif bed_row.bed.status == 'reserved' %}
+                  <span class="stay-track-flag stay-track-flag-reserved"><i data-lucide="lock"></i> Reserved</span>
+                {% elif bed_row.bed.status == 'occupied' %}
+                  <span class="stay-track-flag stay-track-flag-active">Occupied</span>
+                {% endif %}
+              {% endif %}
+
+              {% for capsule in bed_row.capsules %}
+                {% include "properties/partials/stay_capsule.html" %}
+              {% endfor %}
+            </div>
+          {% endfor %}
+        {% endfor %}
+      {% empty %}
+        <p class="empty">No rooms configured for this range.</p>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="stay-calendar-legend-bar">
+    <span class="legend-chip legend-chip-upcoming">Confirmed</span>
+    <span class="legend-chip legend-chip-active">Checked In</span>
+    <span class="legend-chip legend-chip-pending">Pending</span>
+    <span class="legend-chip legend-chip-checkout">Due Out Today</span>
+    <span class="legend-chip legend-chip-departed">Checked Out</span>
+    <span class="legend-chip legend-chip-flag legend-chip-cleaning">Cleaning</span>
+    <span class="legend-chip legend-chip-flag legend-chip-maintenance">Maintenance</span>
+    <span class="legend-chip legend-chip-flag legend-chip-blocked">Blocked</span>
+  </div>
+</section>
+
+<script>
+(function () {
+  document.querySelectorAll('.room-collapse-toggle').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = btn.getAttribute('data-target');
+      var expanded = btn.getAttribute('aria-expanded') === 'true';
+      btn.setAttribute('aria-expanded', String(!expanded));
+      document.querySelectorAll('[data-room-group="' + target + '"]').forEach(function (el) {
+        el.hidden = expanded;
+      });
+    });
+  });
+
+  var searchInput = document.getElementById('stayCalendarSearch');
+  var statusSelect = document.getElementById('stayCalendarStatusFilter');
+  var capsules = document.querySelectorAll('.stay-capsule');
+
+  function applyFilters() {
+    var query = (searchInput && searchInput.value || '').trim().toLowerCase();
+    var status = statusSelect ? statusSelect.value : '';
+    capsules.forEach(function (el) {
+      var matchesGuest = !query || (el.getAttribute('data-guest') || '').indexOf(query) !== -1;
+      var matchesStatus = !status || el.classList.contains('stay-capsule-' + status);
+      el.classList.toggle('is-dimmed', !(matchesGuest && matchesStatus));
+    });
+  }
+
+  if (searchInput) searchInput.addEventListener('input', applyFilters);
+  if (statusSelect) statusSelect.addEventListener('change', applyFilters);
+})();
+</script>
+{% endif %}
+
+<details class="bed-management-section" id="bed-management">
+  <summary class="panel panel-head">
+    <div>
+      <h2>Bed Management</h2>
+      <p>Room capacity, occupancy, and the Bed Map — the one place bed status is managed.</p>
+    </div>
+    <span class="bed-management-toggle"><b>{{ total_beds }} beds</b><i data-lucide="chevron-down"></i></span>
+  </summary>
+  <div class="bed-management-body">
+    {% include "properties/partials/bed_management.html" %}
+  </div>
+</details>
+{% endblock %}

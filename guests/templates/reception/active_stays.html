@@ -18,7 +18,7 @@
     {% for stay in stays %}
         <tr>
           <td><span class="guest-cell"><span class="avatar">{{ stay.guest.name|first }}</span><strong>{{ stay.guest.name }}</strong></span></td>
-          <td>{% if stay.bed %}{{ stay.bed.room.name }} / {{ stay.bed.label }}{% else %}Unassigned{% endif %}</td>
+          <td>{{ stay.bed_label|default:"Unassigned" }}</td>
           <td>
             {{ stay.check_in_date|date:"d M" }} - {{ stay.checkout_date|date:"d M, Y" }}
             {% if stay.checkout_date < today %}<b class="status-badge warn">Overstay</b>{% endif %}

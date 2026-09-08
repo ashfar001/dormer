@@ -17,8 +17,8 @@
       <span class="guest-tag {% if stay.status == 'approved' %}good{% elif stay.status == 'checked_out' %}danger{% elif stay.status == 'pending' %}info{% else %}neutral{% endif %}">
         {{ stay.get_status_display }}
       </span>
-      {% if stay.bed %}
-        <span class="stay-room-badge"><i data-lucide="bed-double"></i> {{ stay.bed.room.name }} / {{ stay.bed.label }}</span>
+      {% if stay.bed_label %}
+        <span class="stay-room-badge"><i data-lucide="bed-double"></i> {{ stay.bed_label }}</span>
       {% endif %}
     </div>
   </header>
@@ -261,7 +261,7 @@
     </dialog>
 
     <!-- ── Change Room Modal ── -->
-    <dialog id="change-room-modal" class="pms-modal">
+    <dialog id="change-room-modal" class="pms-modal pms-modal-lg">
       <div class="pms-modal-header">
         <h2>Change Room / Bed</h2>
         <button class="pms-modal-close" type="button" data-close-modal="change-room-modal"><i data-lucide="x"></i></button>
@@ -269,15 +269,286 @@
       <form method="post" action="{% url 'reception:change_room' stay.pk %}" class="ds-form">
         <div class="pms-modal-body">
           {% csrf_token %}
-          {% include "core/partials/form_fields.html" with form=room_change_form %}
-          <p class="form-text">Current bed moves to cleaning status once the change is confirmed.</p>
+          <p class="form-text">Current: <strong>{{ stay.bed_label|default:"Unassigned" }}</strong> — these move to Cleaning status once the change is confirmed.</p>
+
+          <div class="bed-assign-progress">
+            <div class="bap-head">
+              <span>Bed selection</span>
+              <span id="changeRoomCount" class="bap-count">0 of {{ room_change_form.required_bed_count }} bed{{ room_change_form.required_bed_count|pluralize }} selected</span>
+            </div>
+            <div class="bap-track"><div class="bap-fill" id="changeRoomFill" style="width:0%"></div></div>
+          </div>
+
+          <div class="bed-room-select">
+            <label for="changeRoomPickerRoom">Select Room</label>
+            <select id="changeRoomPickerRoom"></select>
+          </div>
+          <div class="bed-room-summary" id="changeRoomSummary" hidden>
+            <div class="brs-name"><i data-lucide="door-open"></i><strong id="changeRoomSummaryName"></strong></div>
+            <span id="changeRoomSummaryStats"></span>
+          </div>
+
+          <div class="bed-grid-head">
+            <span>Select new bed{{ room_change_form.required_bed_count|pluralize }}</span>
+            <button type="button" class="button ghost compact" id="changeRoomAutoAssign">
+              <i data-lucide="zap"></i> <span id="changeRoomAutoAssignLabel">Auto Assign</span>
+            </button>
+          </div>
+          <div class="bed-visual-grid" id="changeRoomVisualGrid"></div>
+          <div class="bed-legend">
+            <span><i class="bed-legend-dot available"></i>Available</span>
+            <span><i class="bed-legend-dot selected"></i>Selected</span>
+            <span><i class="bed-legend-dot occupied"></i>Occupied</span>
+            <span><i class="bed-legend-dot reserved"></i>Reserved</span>
+            <span><i class="bed-legend-dot unavailable"></i>Unavailable</span>
+          </div>
+
+          <div class="bed-selected-summary">
+            <div class="bed-selected-head">
+              <span>Selected beds</span>
+              <span id="changeRoomSelectedCount" class="bed-picker-count">0 / {{ room_change_form.required_bed_count }} selected</span>
+            </div>
+            <div class="bed-slot-grid" id="changeRoomSelectedSlots"></div>
+            <p class="bed-assign-warning" id="changeRoomWarning" hidden><i data-lucide="alert-triangle"></i> <span id="changeRoomWarningText"></span></p>
+            <div class="bed-ready-summary" id="changeRoomReady" hidden>
+              <i data-lucide="check-circle-2"></i>
+              <div><strong>Ready to move</strong><span id="changeRoomReadyText"></span></div>
+            </div>
+          </div>
+
+          <p>{{ room_change_form.reason.label_tag }}{{ room_change_form.reason }}</p>
+          {% if room_change_form.reason.errors %}<p class="ds-field-error">{{ room_change_form.reason.errors|join:", " }}</p>{% endif %}
+
+          {# Real fields — driven by the visual picker above, kept for Django validation/submission. #}
+          <div class="visually-hidden" id="changeRoomNativeFields">
+            <p>{{ room_change_form.to_bed.label_tag }}{{ room_change_form.to_bed }}</p>
+            <div>
+              {{ room_change_form.to_extra_beds.label_tag }}
+              {% for checkbox in room_change_form.to_extra_beds %}{{ checkbox.tag }}{% endfor %}
+            </div>
+          </div>
+          {% if room_change_form.to_bed.errors %}<p class="ds-field-error">{{ room_change_form.to_bed.errors|join:", " }}</p>{% endif %}
+          {% if room_change_form.to_extra_beds.errors %}<p class="ds-field-error">{{ room_change_form.to_extra_beds.errors|join:", " }}</p>{% endif %}
+          {% if room_change_form.non_field_errors %}<p class="ds-field-error">{{ room_change_form.non_field_errors|join:", " }}</p>{% endif %}
         </div>
         <div class="pms-modal-footer">
           <button type="button" class="button ghost" data-close-modal="change-room-modal">Cancel</button>
-          <button class="button gold" type="submit"><i data-lucide="repeat-2"></i> Change room</button>
+          <button class="button primary" type="submit" id="changeRoomSubmit" disabled><i data-lucide="repeat-2"></i> Change room</button>
         </div>
       </form>
     </dialog>
+    {{ bed_picker_rooms|json_script:"changeRoomRoomsData" }}
+    {{ current_bed_ids|json_script:"changeRoomCurrentBedIds" }}
+    <script>
+      (function () {
+        const dataEl = document.getElementById('changeRoomRoomsData');
+        const gridEl = document.getElementById('changeRoomVisualGrid');
+        if (!dataEl || !gridEl) return;
+
+        const rooms = JSON.parse(dataEl.textContent || '[]');
+        const currentBedIds = JSON.parse(document.getElementById('changeRoomCurrentBedIds').textContent || '[]');
+        const required = Math.max(currentBedIds.length, 1);
+        const bedById = {};
+        rooms.forEach(function (room) {
+          room.beds.forEach(function (bed) { bedById[bed.id] = Object.assign({}, bed, { roomName: room.name, roomId: room.id }); });
+        });
+
+        const roomSelect = document.getElementById('changeRoomPickerRoom');
+        const roomSummary = document.getElementById('changeRoomSummary');
+        const roomSummaryName = document.getElementById('changeRoomSummaryName');
+        const roomSummaryStats = document.getElementById('changeRoomSummaryStats');
+        const autoAssignBtn = document.getElementById('changeRoomAutoAssign');
+        const autoAssignLabel = document.getElementById('changeRoomAutoAssignLabel');
+        const selectedCountEl = document.getElementById('changeRoomSelectedCount');
+        const slotsEl = document.getElementById('changeRoomSelectedSlots');
+        const warningEl = document.getElementById('changeRoomWarning');
+        const warningTextEl = document.getElementById('changeRoomWarningText');
+        const readyEl = document.getElementById('changeRoomReady');
+        const readyTextEl = document.getElementById('changeRoomReadyText');
+        const progressCountEl = document.getElementById('changeRoomCount');
+        const progressFillEl = document.getElementById('changeRoomFill');
+        const submitBtn = document.getElementById('changeRoomSubmit');
+        const nativeToBed = document.getElementById('id_to_bed');
+        const nativeExtraBeds = document.querySelectorAll('#changeRoomNativeFields input[type="checkbox"]');
+
+        let selected = []; // ordered array of new bed ids
+
+        function renderRoomOptions() {
+          roomSelect.innerHTML = rooms.map(function (room) {
+            return '<option value="' + room.id + '">' + room.name + ' — ' + room.total + ' Bed' + (room.total === 1 ? '' : 's') + ' — ' + room.available + ' Available</option>';
+          }).join('');
+        }
+
+        function statusClass(bedId) {
+          if (selected.indexOf(bedId) !== -1) return 'selected';
+          const bed = bedById[bedId];
+          if (currentBedIds.indexOf(bedId) !== -1) return 'unavailable';
+          if (bed.status === 'available') return 'available';
+          if (bed.status === 'occupied') return 'occupied';
+          if (bed.status === 'reserved') return 'reserved';
+          return 'unavailable';
+        }
+
+        function renderGrid(roomId) {
+          const room = rooms.find(function (r) { return String(r.id) === String(roomId); });
+          if (!room) {
+            gridEl.innerHTML = '<p class="empty">Select a room to see its beds.</p>';
+            roomSummary.hidden = true;
+            return;
+          }
+          roomSummary.hidden = false;
+          roomSummaryName.textContent = room.name;
+          roomSummaryStats.textContent = room.total + ' Beds • ' + room.available + ' Available';
+          gridEl.innerHTML = room.beds.map(function (bed) {
+            const cls = statusClass(bed.id);
+            const isCurrent = currentBedIds.indexOf(bed.id) !== -1;
+            const selectable = bed.status === 'available' && !isCurrent;
+            const icon = selectable ? 'bed' : isCurrent ? 'user' : cls === 'occupied' ? 'user' : cls === 'reserved' ? 'clock' : 'lock';
+            const badge = cls === 'selected' ? '<span class="bed-card-badge"><i data-lucide="check"></i></span>' : '';
+            const label = isCurrent ? 'Current bed' : (cls === 'selected' ? 'Selected' : bed.status_display);
+            return (
+              '<button type="button" class="bed-card ' + cls + '" data-bed-id="' + bed.id + '"' + (selectable ? '' : ' disabled') + '>' +
+                badge +
+                '<i data-lucide="' + icon + '"></i>' +
+                '<strong>' + room.name + '/' + bed.label + '</strong>' +
+                '<span>' + label + '</span>' +
+              '</button>'
+            );
+          }).join('');
+          if (window.lucide) window.lucide.createIcons();
+        }
+
+        function syncNativeFields() {
+          const primary = selected[0] || '';
+          if (nativeToBed) nativeToBed.value = primary;
+          const rest = selected.slice(1).map(String);
+          nativeExtraBeds.forEach(function (box) {
+            box.checked = rest.indexOf(box.value) !== -1;
+          });
+        }
+
+        function renderSelectedSlots() {
+          slotsEl.innerHTML = '';
+          for (let i = 0; i < required; i += 1) {
+            const bedId = selected[i];
+            if (bedId === undefined) {
+              const empty = document.createElement('div');
+              empty.className = 'bed-slot bed-slot-empty';
+              empty.innerHTML = '<i data-lucide="plus"></i>';
+              slotsEl.appendChild(empty);
+              continue;
+            }
+            const bed = bedById[bedId];
+            const slot = document.createElement('div');
+            slot.className = 'bed-slot bed-slot-filled';
+            slot.innerHTML = '<span>' + bed.roomName + '/' + bed.label + '</span>';
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.setAttribute('aria-label', 'Remove ' + bed.roomName + '/' + bed.label);
+            remove.innerHTML = '<i data-lucide="x"></i>';
+            remove.addEventListener('click', function () { toggleBed(bedId); });
+            slot.appendChild(remove);
+            slotsEl.appendChild(slot);
+          }
+          if (window.lucide) window.lucide.createIcons();
+        }
+
+        function renderProgress() {
+          const count = selected.length;
+          progressCountEl.textContent = count + ' of ' + required + ' bed' + (required === 1 ? '' : 's') + ' selected';
+          const pct = Math.min(100, Math.round((count / required) * 100));
+          progressFillEl.style.width = pct + '%';
+          progressFillEl.classList.toggle('is-complete', count === required);
+          selectedCountEl.textContent = count + ' / ' + required + ' selected';
+          selectedCountEl.classList.toggle('is-complete', count === required);
+
+          if (count < required) {
+            const remaining = required - count;
+            warningEl.hidden = false;
+            warningTextEl.textContent = remaining + ' more bed' + (remaining === 1 ? '' : 's') + ' need' + (remaining === 1 ? 's' : '') + ' to be selected.';
+          } else if (count > required) {
+            warningEl.hidden = false;
+            warningTextEl.textContent = 'Too many beds selected — remove ' + (count - required) + ' to continue.';
+          } else {
+            warningEl.hidden = true;
+          }
+
+          readyEl.hidden = count !== required;
+          if (count === required) {
+            const roomNames = Array.from(new Set(selected.map(function (id) { return bedById[id].roomName; })));
+            const bedLabels = selected.map(function (id) { const b = bedById[id]; return b.roomName + '/' + b.label; }).join(', ');
+            readyTextEl.textContent = 'Room' + (roomNames.length > 1 ? 's' : '') + ': ' + roomNames.join(', ') + ' • Beds: ' + bedLabels;
+          }
+
+          submitBtn.disabled = count !== required;
+          submitBtn.classList.toggle('is-disabled', count !== required);
+        }
+
+        function renderAutoAssignLabel() {
+          const remaining = Math.max(required - selected.length, 0);
+          autoAssignLabel.textContent = remaining > 0 ? ('Auto Assign ' + remaining + ' Available Bed' + (remaining === 1 ? '' : 's')) : 'Auto Assigned';
+          autoAssignBtn.disabled = remaining === 0;
+        }
+
+        function refresh() {
+          renderGrid(roomSelect.value);
+          syncNativeFields();
+          renderSelectedSlots();
+          renderProgress();
+          renderAutoAssignLabel();
+        }
+
+        function toggleBed(bedId) {
+          const bed = bedById[bedId];
+          if (!bed || bed.status !== 'available' || currentBedIds.indexOf(bedId) !== -1) return;
+          const idx = selected.indexOf(bedId);
+          if (idx !== -1) {
+            selected.splice(idx, 1);
+          } else {
+            if (selected.length >= required) return;
+            selected.push(bedId);
+          }
+          refresh();
+        }
+
+        gridEl.addEventListener('click', function (event) {
+          const card = event.target.closest('.bed-card');
+          if (!card || card.disabled) return;
+          toggleBed(parseInt(card.dataset.bedId, 10));
+        });
+
+        roomSelect.addEventListener('change', function () { renderGrid(roomSelect.value); });
+
+        autoAssignBtn.addEventListener('click', function () {
+          const remaining = required - selected.length;
+          if (remaining <= 0) return;
+          const currentRoomId = roomSelect.value;
+          const orderedRooms = rooms.slice().sort(function (a, b) {
+            if (String(a.id) === currentRoomId) return -1;
+            if (String(b.id) === currentRoomId) return 1;
+            return b.available - a.available;
+          });
+          let need = remaining;
+          orderedRooms.forEach(function (room) {
+            if (need <= 0) return;
+            room.beds.forEach(function (bed) {
+              if (need <= 0) return;
+              if (bed.status !== 'available' || currentBedIds.indexOf(bed.id) !== -1 || selected.indexOf(bed.id) !== -1) return;
+              selected.push(bed.id);
+              need -= 1;
+            });
+          });
+          refresh();
+        });
+
+        renderRoomOptions();
+        if (rooms.length) {
+          const currentRoom = rooms.find(function (room) { return room.beds.some(function (bed) { return currentBedIds.indexOf(bed.id) !== -1; }); });
+          roomSelect.value = currentRoom ? currentRoom.id : rooms[0].id;
+        }
+        refresh();
+      })();
+    </script>
 
     <!-- ── Extend Stay Modal ── -->
     <dialog id="extend-modal" class="pms-modal">

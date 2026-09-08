@@ -41,7 +41,7 @@
     <div class="invoice-meta">
       <div class="invoice-meta-group">
         <div class="invoice-meta-item"><span class="invoice-label">Received From</span><span class="invoice-value">{{ payment.guest.name|default:"Walk-in" }}</span></div>
-        {% if payment.stay %}<div class="invoice-meta-item"><span class="invoice-label">Stay</span><span class="invoice-value">{{ payment.stay.bed.room.name|default:"-" }} / {{ payment.stay.bed.label|default:"-" }}</span></div>{% endif %}
+        {% if payment.stay %}<div class="invoice-meta-item"><span class="invoice-label">Stay</span><span class="invoice-value">{{ payment.stay.bed_label|default:"-" }}</span></div>{% endif %}
       </div>
       <div class="invoice-meta-group">
         <div class="invoice-meta-item"><span class="invoice-label">Date</span><span class="invoice-value">{{ payment.paid_at|date:"d M Y H:i" }}</span></div>

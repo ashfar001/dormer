@@ -28,7 +28,7 @@ from .forms import (
     TravelVisaForm,
 )
 from .image_utils import compress_image_field
-from .models import Guest, GuestCheckinSession, GuestDocument, GuestStay, GuestTravelDetail, document_type_for_id_type
+from .models import DeskUploadLink, Guest, GuestCheckinSession, GuestDocument, GuestStay, GuestTravelDetail, document_type_for_id_type
 from .otp_service import check_rate_limit, deliver_otp, generate_otp, set_otp, verify_otp
 from .passport_scan import check_passport_scan_rate_limit, extract_passport_data
 from .services import throttled_expire_pending_sessions
@@ -461,6 +461,32 @@ def _save_guest_document(request, session, uploaded, document_type):
     compress_image_field(document)
     log_action(request, 'guest.id_uploaded', obj=document, property=session.property)
     return document
+
+
+def desk_upload_capture(request, token):
+    """The mobile page a receptionist's phone lands on after scanning the
+    "Upload using Phone" QR from the check-in detail screen. Deliberately
+    NOT session-cookie-scoped like the rest of this module (_session_from_request)
+    — the phone is a different device than the one reception is signed
+    into — so the DeskUploadLink token itself, checked for single use and
+    a 5-minute expiry, is the entire authorization."""
+    link = DeskUploadLink.objects.select_related('session__guest', 'session__property').filter(token=token).first()
+    if not link or not link.is_usable or not link.session.guest:
+        return render(request, 'guests/desk_upload_invalid.html', status=410)
+
+    session = link.session
+    form = GuestDocumentForm(request.POST or None, request.FILES or None)
+    if request.method == 'POST' and form.is_valid():
+        document = _save_guest_document(
+            request, session, form.cleaned_data['file'],
+            document_type_for_id_type(session.guest.id_type),
+        )
+        link.consumed_at = timezone.now()
+        link.document = document
+        link.save(update_fields=['consumed_at', 'document'])
+        return render(request, 'guests/desk_upload_success.html', {'guest': session.guest})
+
+    return render(request, 'guests/desk_upload_capture.html', {'form': form, 'guest': session.guest})
 
 
 def guest_review(request):

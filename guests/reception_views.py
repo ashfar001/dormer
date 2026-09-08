@@ -1,5 +1,6 @@
 import base64
 import uuid
+from datetime import timedelta
 from io import BytesIO
 
 from django.contrib import messages
@@ -9,6 +10,7 @@ from django.db.models import Count, DurationField, ExpressionWrapper, F, Sum
 from django.db.models import Q
 from django.http import FileResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 from PIL import Image, UnidentifiedImageError
@@ -19,7 +21,7 @@ from bookings.models import Booking
 from core.pagination import paginate
 from finance.models import Payment
 from inventory.models import GuestPurchase
-from properties.models import Bed, Property
+from properties.models import Bed, Property, Room
 
 from .billing import build_folio
 from .c_form import validate_c_form_completeness
@@ -39,7 +41,7 @@ from .forms import (
     TravelVisaForm,
 )
 from .image_utils import compress_image_field
-from .models import Guest, GuestCheckinSession, GuestDocument, GuestFlag, GuestLivePhoto, GuestStay, GuestTravelDetail, document_type_for_id_type
+from .models import DeskUploadLink, Guest, GuestCheckinSession, GuestDocument, GuestFlag, GuestLivePhoto, GuestStay, GuestTravelDetail, document_type_for_id_type
 from .services import approve_checkin, change_room, checkout_stay, extend_stay, reject_checkin, throttled_expire_pending_sessions
 # Reused as-is from the guest-facing (QR) upload step — see its docstring in
 # guests/views.py. Desk check-in documents (passport/visa page images) must
@@ -137,7 +139,10 @@ def desk_checkin_details(request):
     elif guest_id:
         existing_guest = get_object_or_404(_scoped_guests(request), pk=guest_id)
 
-    initial = {}
+    initial = {
+        'check_in_date': timezone.localdate(),
+        'checkout_date': timezone.localdate() + timedelta(days=1),
+    }
     if existing_guest:
         initial.update({
             'name': existing_guest.name,
@@ -155,7 +160,7 @@ def desk_checkin_details(request):
             'guest_count': booking.guest_count,
         })
 
-    form = GuestDetailsForm(request.POST or None, initial=initial)
+    form = GuestDetailsForm(request.POST or None, initial=initial, require_id_number=False)
     if request.method == 'POST' and form.is_valid():
         # Identical find-or-update-or-create logic to guests.views.guest_details
         # — a returning guest's profile is reused and refreshed, never
@@ -435,6 +440,41 @@ def queue_status(request):
     })
 
 
+def _bed_picker_rooms(property_obj, guest):
+    """Rooms + beds (every status, not just AVAILABLE) for the visual bed
+    picker on the approval modal — the picker needs to *show* occupied/
+    reserved/maintenance beds for context even though only AVAILABLE ones
+    are selectable, and it needs them grouped by room."""
+    if not guest:
+        return []
+    rooms = Room.objects.filter(
+        property=property_obj, is_active=True,
+        dorm_gender__in=[guest.gender, Room.DormGender.MIXED],
+    ).annotate(
+        available_count=Count('beds', filter=Q(beds__status=Bed.Status.AVAILABLE), distinct=True),
+        total_count=Count('beds', distinct=True),
+    ).prefetch_related('beds').order_by('-available_count', 'name')
+    return [
+        {
+            'id': room.id,
+            'name': room.name,
+            'dorm_gender': room.get_dorm_gender_display(),
+            'total': room.total_count,
+            'available': room.available_count,
+            'beds': [
+                {
+                    'id': bed.id,
+                    'label': bed.label,
+                    'status': bed.status,
+                    'status_display': bed.get_status_display(),
+                }
+                for bed in sorted(room.beds.all(), key=lambda bed: bed.label)
+            ],
+        }
+        for room in rooms if room.total_count
+    ]
+
+
 @role_required(*RECEPTION_ROLES)
 def checkin_detail(request, pk):
     session = get_object_or_404(_scoped_sessions(request), pk=pk)
@@ -444,9 +484,11 @@ def checkin_detail(request, pk):
     active_flags = session.guest.flags.filter(is_active=True) if session.guest else []
     risk_score = min(100, duplicate_guests.count() * 30 + active_flags.count() * 45 + (0 if session.live_photos.exists() else 15))
     risk_label = 'High' if risk_score >= 60 else 'Review' if risk_score >= 20 else 'Low'
+    stay = getattr(session, 'stay', None)
     approval_form = ApprovalForm(
         property=session.property,
         guest=session.guest,
+        guest_count=stay.guest_count if stay else 1,
         initial={
             'booking_source': session.booking_source,
             'booking_source_other': session.booking_source_other,
@@ -464,7 +506,7 @@ def checkin_detail(request, pk):
     c_form_complete, c_form_missing = (True, []) if not session.guest or not session.guest.requires_c_form else validate_c_form_completeness(session)
     return render(request, 'reception/checkin_detail.html', {
         'session': session,
-        'stay': getattr(session, 'stay', None),
+        'stay': stay,
         'documents': session.documents.all(),
         'live_photos': session.live_photos.all(),
         'duplicate_guests': duplicate_guests,
@@ -477,6 +519,7 @@ def checkin_detail(request, pk):
         'suggested_rate': suggested_rate,
         'c_form_complete': c_form_complete,
         'c_form_missing': c_form_missing,
+        'bed_picker_rooms': _bed_picker_rooms(session.property, session.guest),
     })
 
 
@@ -506,8 +549,46 @@ def upload_document(request, pk):
         log_action(request, 'guest.id_uploaded', obj=document, property=session.property, metadata={'source': 'reception'})
         messages.success(request, 'Document uploaded.')
     else:
-        messages.error(request, 'Upload a valid ID document (jpg, png, webp, or pdf).')
+        file_errors = form.errors.get('file')
+        detail = ' '.join(file_errors) if file_errors else 'Upload a jpg, png, webp, or pdf file.'
+        messages.error(request, f'Document not uploaded: {detail}')
     return redirect('reception:checkin_detail', pk=session.pk)
+
+
+@role_required(*RECEPTION_ROLES)
+@require_POST
+def start_phone_upload(request, pk):
+    """Issue a fresh single-use QR for the "Upload using Phone" flow —
+    called when the modal opens, not on page load, so an un-scanned code
+    never sits around longer than the modal is on screen."""
+    session = get_object_or_404(_scoped_sessions(request), pk=pk)
+    if not session.guest:
+        return JsonResponse({'ok': False, 'error': 'Add guest details before generating a QR code.'}, status=400)
+    # Only one live code per guest — force-expire any still-open link so an
+    # old, already-displayed QR can't be scanned in after a new one issues.
+    DeskUploadLink.objects.filter(session=session, consumed_at__isnull=True).update(expires_at=timezone.now())
+    link = DeskUploadLink.objects.create(session=session, expires_at=DeskUploadLink.new_expiry())
+    capture_url = request.build_absolute_uri(reverse('desk_upload:capture', args=[link.token]))
+    return JsonResponse({
+        'ok': True,
+        'qr_data_uri': _qr_data_uri(capture_url),
+        'token': str(link.token),
+        'expires_in': DeskUploadLink.EXPIRY_MINUTES * 60,
+        'guest_name': session.guest.name,
+    })
+
+
+@role_required(*RECEPTION_ROLES)
+def phone_upload_status(request, pk):
+    """Polled by the QR modal to detect the phone's upload without a
+    manual page refresh."""
+    session = get_object_or_404(_scoped_sessions(request), pk=pk)
+    link = DeskUploadLink.objects.filter(session=session, token=request.GET.get('token')).first()
+    if not link:
+        return JsonResponse({'ok': False, 'error': 'Unknown upload link.'}, status=404)
+    if link.consumed_at and link.document_id:
+        return JsonResponse({'ok': True, 'uploaded': True})
+    return JsonResponse({'ok': True, 'uploaded': False, 'expired': not link.is_usable})
 
 
 LIVE_PHOTO_MAX_BYTES = 8 * 1024 * 1024  # 8MB, matches the guest ID upload cap
@@ -557,7 +638,8 @@ def capture_live_photo(request, pk):
 @require_POST
 def approve(request, pk):
     session = get_object_or_404(_scoped_sessions(request), pk=pk)
-    form = ApprovalForm(request.POST, property=session.property, guest=session.guest)
+    stay = getattr(session, 'stay', None)
+    form = ApprovalForm(request.POST, property=session.property, guest=session.guest, guest_count=stay.guest_count if stay else 1)
     if not session.documents.exists():
         messages.error(request, 'Upload ID proof before approval.')
         return redirect('reception:checkin_detail', pk=session.pk)
@@ -576,13 +658,25 @@ def approve(request, pk):
                 form.cleaned_data['booking_source'],
                 form.cleaned_data['booking_source_other'],
                 form.cleaned_data['room_price'],
+                extra_bed_ids=[bed.pk for bed in form.cleaned_data.get('extra_beds', [])],
             )
             messages.success(request, 'Check-in approved and bed assigned.')
             return redirect('reception:dashboard')
         except ValidationError as exc:
-            messages.error(request, exc.messages[0])
+            if hasattr(exc, 'message_dict'):
+                field, errs = next(iter(exc.message_dict.items()))
+                prefix = '' if field == '__all__' else f'{field.replace("_", " ").capitalize()}: '
+                messages.error(request, f'Could not approve check-in — {prefix}{errs[0]}')
+            else:
+                messages.error(request, exc.messages[0])
     else:
-        messages.error(request, 'Please select a valid available bed.')
+        def _label(field):
+            if field == '__all__':
+                return ''
+            label = form.fields[field].label
+            return (label or field.replace('_', ' ').capitalize()) + ': '
+        detail = ' '.join(f'{_label(field)}{" ".join(errs)}' for field, errs in form.errors.items())
+        messages.error(request, f'Could not approve check-in — {detail}')
     return redirect('reception:checkin_detail', pk=session.pk)
 
 
@@ -875,7 +969,7 @@ def active_stays(request):
 def stay_detail(request, pk):
     stay = get_object_or_404(_scoped_stays(request), pk=pk)
     checkout_form = CheckoutForm()
-    room_change_form = RoomChangeForm(property=stay.property, guest=stay.guest)
+    room_change_form = RoomChangeForm(property=stay.property, guest=stay.guest, required_bed_count=len(stay.all_beds) or 1)
     note_form = StayNoteForm()
 
     # Financial data
@@ -946,7 +1040,7 @@ def stay_detail(request, pk):
             })
 
     if stay.approved_at:
-        bed_label = f'{stay.bed.room.name} / {stay.bed.label}' if stay.bed else 'Unassigned'
+        bed_label = stay.bed_label or 'Unassigned'
         timeline.append({
             'icon': 'bed-double',
             'label': 'Room assigned & checked in',
@@ -1051,6 +1145,8 @@ def stay_detail(request, pk):
         'room_changes': room_changes,
         'timeline': timeline,
         'today': timezone.localdate(),
+        'bed_picker_rooms': _bed_picker_rooms(stay.property, stay.guest),
+        'current_bed_ids': [bed.pk for bed in stay.all_beds],
     })
 
 
@@ -1089,13 +1185,28 @@ def extend_stay_view(request, pk):
 @require_POST
 def change_room_view(request, pk):
     stay = get_object_or_404(_scoped_stays(request), pk=pk)
-    form = RoomChangeForm(request.POST, property=stay.property, guest=stay.guest)
+    form = RoomChangeForm(request.POST, property=stay.property, guest=stay.guest, required_bed_count=len(stay.all_beds) or 1)
     if form.is_valid():
         try:
-            change_room(stay, form.cleaned_data['to_bed'].pk, request.user, form.cleaned_data['reason'], request)
+            change_room(
+                stay,
+                form.cleaned_data['to_bed'].pk,
+                request.user,
+                form.cleaned_data['reason'],
+                request,
+                extra_to_bed_ids=[bed.pk for bed in form.cleaned_data.get('to_extra_beds', [])],
+            )
             messages.success(request, 'Room/bed changed.')
         except ValidationError as exc:
             messages.error(request, exc.messages[0])
+    else:
+        def _label(field):
+            if field == '__all__':
+                return ''
+            label = form.fields[field].label
+            return (label or field.replace('_', ' ').capitalize()) + ': '
+        detail = ' '.join(f'{_label(field)}{" ".join(errs)}' for field, errs in form.errors.items())
+        messages.error(request, f'Could not change room — {detail}')
     return redirect('reception:stay_detail', pk=stay.pk)
 
 
@@ -1201,7 +1312,7 @@ def invoice_pdf(request, pk):
     y -= 20
     
     draw_text(col1_x, y, f"Guest Name: {stay.guest.name}")
-    bed_label = f"{stay.bed.room.name} / {stay.bed.label}" if stay.bed else "Unassigned"
+    bed_label = stay.bed_label or "Unassigned"
     draw_text(col2_x, y, f"Room/Bed: {bed_label}")
     y -= 15
     

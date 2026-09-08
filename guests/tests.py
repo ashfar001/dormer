@@ -191,6 +191,164 @@ class ApprovalRuleTests(DormerPMSTestCase):
         self.assertEqual(self.bed.status, Bed.Status.CLEANING)
         self.assertEqual(new_bed.status, Bed.Status.OCCUPIED)
 
+    def test_stay_detail_renders_the_visual_bed_picker(self):
+        new_bed = Bed.objects.create(room=self.mixed_room, label='B')
+        approve_checkin(self.session, self.bed.pk, self.user, payment_status=GuestStay.PaymentStatus.PAID, room_price=1000)
+        self.stay.refresh_from_db()
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.get(reverse('reception:stay_detail', args=[self.stay.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'changeRoomVisualGrid')
+        self.assertContains(response, f'"id": {new_bed.pk}')
+
+    def test_change_room_view_moves_bed_via_the_hidden_to_bed_field(self):
+        new_bed = Bed.objects.create(room=self.mixed_room, label='B')
+        approve_checkin(self.session, self.bed.pk, self.user, payment_status=GuestStay.PaymentStatus.PAID, room_price=1000)
+        self.stay.refresh_from_db()
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.post(reverse('reception:change_room', args=[self.stay.pk]), {
+            'to_bed': new_bed.pk, 'reason': 'Guest requested lower bed',
+        })
+        self.assertRedirects(response, reverse('reception:stay_detail', args=[self.stay.pk]))
+        self.stay.refresh_from_db()
+        new_bed.refresh_from_db()
+        self.assertEqual(self.stay.bed, new_bed)
+        self.assertEqual(new_bed.status, Bed.Status.OCCUPIED)
+
+
+class MultiBedPartyTests(DormerPMSTestCase):
+    """guest_count > 1 must reserve one bed per person, not just one bed for
+    the whole party — see approve_checkin's extra_bed_ids handling."""
+
+    def setUp(self):
+        super().setUp()
+        self.stay.guest_count = 3
+        self.stay.save(update_fields=['guest_count'])
+        self.bed2 = Bed.objects.create(room=self.mixed_room, label='B')
+        self.bed3 = Bed.objects.create(room=self.mixed_room, label='C')
+
+    def test_approval_with_matching_guest_count_occupies_all_beds(self):
+        approve_checkin(
+            self.session, self.bed.pk, self.user, room_price=1000,
+            extra_bed_ids=[self.bed2.pk, self.bed3.pk],
+        )
+        self.stay.refresh_from_db()
+        self.bed.refresh_from_db()
+        self.bed2.refresh_from_db()
+        self.bed3.refresh_from_db()
+        self.assertEqual(self.stay.bed, self.bed)
+        self.assertEqual(set(self.stay.extra_beds.values_list('pk', flat=True)), {self.bed2.pk, self.bed3.pk})
+        self.assertEqual(self.bed.status, Bed.Status.OCCUPIED)
+        self.assertEqual(self.bed2.status, Bed.Status.OCCUPIED)
+        self.assertEqual(self.bed3.status, Bed.Status.OCCUPIED)
+        self.assertEqual(set(self.stay.all_beds), {self.bed, self.bed2, self.bed3})
+
+    def test_approval_rejects_bed_count_mismatch(self):
+        with self.assertRaisesMessage(ValidationError, 'This stay is for 3 guest(s) but 2 bed(s) were selected'):
+            approve_checkin(self.session, self.bed.pk, self.user, room_price=1000, extra_bed_ids=[self.bed2.pk])
+
+    def test_approval_rejects_unavailable_extra_bed(self):
+        self.bed2.status = Bed.Status.OCCUPIED
+        self.bed2.save()
+        with self.assertRaises(ValidationError):
+            approve_checkin(
+                self.session, self.bed.pk, self.user, room_price=1000,
+                extra_bed_ids=[self.bed2.pk, self.bed3.pk],
+            )
+
+    def test_approval_rejects_primary_bed_reused_as_extra(self):
+        with self.assertRaises(ValidationError):
+            approve_checkin(
+                self.session, self.bed.pk, self.user, room_price=1000,
+                extra_bed_ids=[self.bed.pk, self.bed2.pk],
+            )
+
+    def test_checkout_releases_every_bed_in_the_party(self):
+        approve_checkin(
+            self.session, self.bed.pk, self.user, room_price=1000,
+            extra_bed_ids=[self.bed2.pk, self.bed3.pk],
+        )
+        self.stay.refresh_from_db()
+        cleaned_data = {
+            'bed_status': Bed.Status.CLEANING, 'room_price': 1000, 'amount_paid': 0,
+            'payment_method': '', 'payment_status': 'paid', 'reference': '', 'notes': '',
+        }
+        checkout_stay(self.stay, self.user, cleaned_data)
+        self.bed.refresh_from_db()
+        self.bed2.refresh_from_db()
+        self.bed3.refresh_from_db()
+        self.assertEqual(self.bed.status, Bed.Status.CLEANING)
+        self.assertEqual(self.bed2.status, Bed.Status.CLEANING)
+        self.assertEqual(self.bed3.status, Bed.Status.CLEANING)
+
+    def test_change_room_moves_the_whole_party_at_once(self):
+        approve_checkin(
+            self.session, self.bed.pk, self.user, room_price=1000,
+            extra_bed_ids=[self.bed2.pk, self.bed3.pk],
+        )
+        self.stay.refresh_from_db()
+        new_bed1 = Bed.objects.create(room=self.mixed_room, label='D')
+        new_bed2 = Bed.objects.create(room=self.mixed_room, label='E')
+        new_bed3 = Bed.objects.create(room=self.mixed_room, label='F')
+
+        change_room(
+            self.stay, new_bed1.pk, self.user, 'Party moved to bigger dorm',
+            extra_to_bed_ids=[new_bed2.pk, new_bed3.pk],
+        )
+
+        self.stay.refresh_from_db()
+        self.bed.refresh_from_db()
+        self.bed2.refresh_from_db()
+        self.bed3.refresh_from_db()
+        new_bed1.refresh_from_db()
+        new_bed2.refresh_from_db()
+        new_bed3.refresh_from_db()
+        self.assertEqual(self.stay.bed, new_bed1)
+        self.assertEqual(set(self.stay.extra_beds.values_list('pk', flat=True)), {new_bed2.pk, new_bed3.pk})
+        self.assertEqual(self.bed.status, Bed.Status.CLEANING)
+        self.assertEqual(self.bed2.status, Bed.Status.CLEANING)
+        self.assertEqual(self.bed3.status, Bed.Status.CLEANING)
+        self.assertEqual(new_bed1.status, Bed.Status.OCCUPIED)
+        self.assertEqual(new_bed2.status, Bed.Status.OCCUPIED)
+        self.assertEqual(new_bed3.status, Bed.Status.OCCUPIED)
+
+    def test_change_room_rejects_a_bed_count_mismatch_for_a_party(self):
+        approve_checkin(
+            self.session, self.bed.pk, self.user, room_price=1000,
+            extra_bed_ids=[self.bed2.pk, self.bed3.pk],
+        )
+        self.stay.refresh_from_db()
+        new_bed1 = Bed.objects.create(room=self.mixed_room, label='D')
+        with self.assertRaisesMessage(ValidationError, 'currently has 3 beds'):
+            change_room(self.stay, new_bed1.pk, self.user, 'Guest requested move')
+
+    def test_bed_label_lists_the_whole_party(self):
+        approve_checkin(
+            self.session, self.bed.pk, self.user, room_price=1000,
+            extra_bed_ids=[self.bed2.pk, self.bed3.pk],
+        )
+        self.stay.refresh_from_db()
+        self.assertEqual(self.stay.bed_label, 'M1 / A, M1 / B, M1 / C')
+
+    def test_change_room_view_moves_a_party_via_the_visual_picker_fields(self):
+        approve_checkin(
+            self.session, self.bed.pk, self.user, room_price=1000,
+            extra_bed_ids=[self.bed2.pk, self.bed3.pk],
+        )
+        self.stay.refresh_from_db()
+        new_bed1 = Bed.objects.create(room=self.mixed_room, label='D')
+        new_bed2 = Bed.objects.create(room=self.mixed_room, label='E')
+        new_bed3 = Bed.objects.create(room=self.mixed_room, label='F')
+        self.client.login(username='reception', password='pass12345')
+
+        response = self.client.post(reverse('reception:change_room', args=[self.stay.pk]), {
+            'to_bed': new_bed1.pk, 'to_extra_beds': [new_bed2.pk, new_bed3.pk], 'reason': 'Bigger dorm',
+        })
+        self.assertRedirects(response, reverse('reception:stay_detail', args=[self.stay.pk]))
+        self.stay.refresh_from_db()
+        self.assertEqual(self.stay.bed, new_bed1)
+        self.assertEqual(set(self.stay.extra_beds.values_list('pk', flat=True)), {new_bed2.pk, new_bed3.pk})
+
 
 class CheckoutBalanceTests(DormerPMSTestCase):
     def setUp(self):
@@ -621,6 +779,27 @@ class GuestFilesVaultTests(DormerPMSTestCase):
         self.assertEqual(response.status_code, 302)
         newest = GuestDocument.objects.filter(guest=self.guest).order_by('-created_at').first()
         self.assertEqual(newest.document_type, GuestDocument.DocumentType.DRIVING_LICENCE)
+
+    def test_desk_upload_rejects_oversized_file_with_specific_error(self):
+        self.client.login(username='reception', password='pass12345')
+        oversized = SimpleUploadedFile('big.jpg', b'x' * (16 * 1024 * 1024), content_type='image/jpeg')
+        response = self.client.post(
+            reverse('reception:upload_document', args=[self.session.pk]),
+            {'file': oversized},
+            follow=True,
+        )
+        messages = [str(m) for m in response.context['messages']]
+        self.assertTrue(any('maximum allowed is 15MB' in m for m in messages), messages)
+
+    def test_desk_upload_rejects_disallowed_extension_with_specific_error(self):
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.post(
+            reverse('reception:upload_document', args=[self.session.pk]),
+            {'file': SimpleUploadedFile('id.gif', b'gif-bytes', content_type='image/gif')},
+            follow=True,
+        )
+        messages = [str(m) for m in response.context['messages']]
+        self.assertTrue(any('gif' in m.lower() for m in messages), messages)
 
     def test_existing_legacy_document_types_still_render(self):
         # self.document (from base setUp) is a plain, pre-existing ID_PROOF
@@ -1674,6 +1853,84 @@ class DeskCheckinTests(DormerPMSTestCase):
         self.assertEqual(stay.checkin_source, GuestCheckinSession.CheckinSource.RECEPTION_DESK)
         self.assertEqual(self.bed.status, Bed.Status.OCCUPIED)
         self.assertTrue(AuditLog.objects.filter(action='checkin.approved', property=self.property).exists())
+
+    def test_group_desk_checkin_requires_one_bed_per_guest(self):
+        bed2 = Bed.objects.create(room=self.mixed_room, label='B')
+        bed3 = Bed.objects.create(room=self.mixed_room, label='C')
+        self.client.post(reverse('reception:desk_checkin_details'), self._details_payload(guest_count=3))
+        session = GuestCheckinSession.objects.get(mobile_number='9812345670')
+        self.client.post(
+            reverse('reception:upload_document', args=[session.pk]),
+            {'file': SimpleUploadedFile('id.jpg', _valid_image_bytes(), content_type='image/jpeg')},
+        )
+        b64 = base64.b64encode(_valid_image_bytes()).decode()
+        self.client.post(
+            reverse('reception:capture_live_photo', args=[session.pk]),
+            {'image_data': f'data:image/jpeg;base64,{b64}'},
+        )
+
+        # Picking only the primary bed for a 3-guest party is rejected.
+        short_response = self.client.post(reverse('reception:approve', args=[session.pk]), {
+            'booking_source': GuestCheckinSession.BookingSource.WALK_IN,
+            'booking_source_other': '',
+            'room_price': '500',
+            'bed': self.bed.pk,
+            'payment_status': GuestStay.PaymentStatus.UNPAID,
+            'notes': '',
+        }, follow=True)
+        messages = [str(m) for m in short_response.context['messages']]
+        self.assertTrue(any('3 guest' in m for m in messages), messages)
+        self.bed.refresh_from_db()
+        self.assertEqual(self.bed.status, Bed.Status.AVAILABLE)
+
+        # Picking a bed per guest succeeds and occupies all three.
+        approve_response = self.client.post(reverse('reception:approve', args=[session.pk]), {
+            'booking_source': GuestCheckinSession.BookingSource.WALK_IN,
+            'booking_source_other': '',
+            'room_price': '500',
+            'bed': self.bed.pk,
+            'extra_beds': [bed2.pk, bed3.pk],
+            'payment_status': GuestStay.PaymentStatus.UNPAID,
+            'notes': '',
+        })
+        self.assertRedirects(approve_response, reverse('reception:dashboard'))
+        stay = session.stay
+        self.bed.refresh_from_db()
+        bed2.refresh_from_db()
+        bed3.refresh_from_db()
+        self.assertEqual(stay.bed, self.bed)
+        self.assertEqual(set(stay.extra_beds.values_list('pk', flat=True)), {bed2.pk, bed3.pk})
+        self.assertEqual(self.bed.status, Bed.Status.OCCUPIED)
+        self.assertEqual(bed2.status, Bed.Status.OCCUPIED)
+        self.assertEqual(bed3.status, Bed.Status.OCCUPIED)
+
+    def test_approve_error_names_the_actual_invalid_field_not_the_bed(self):
+        # A walk-in approval missing room_price fails ApprovalForm.clean()
+        # on room_price, not on bed — the flashed message must say so
+        # instead of blaming bed selection (which was perfectly valid).
+        self.client.post(reverse('reception:desk_checkin_details'), self._details_payload())
+        session = GuestCheckinSession.objects.get(mobile_number='9812345670')
+        self.client.post(
+            reverse('reception:upload_document', args=[session.pk]),
+            {'file': SimpleUploadedFile('id.jpg', _valid_image_bytes(), content_type='image/jpeg')},
+        )
+        b64 = base64.b64encode(_valid_image_bytes()).decode()
+        self.client.post(
+            reverse('reception:capture_live_photo', args=[session.pk]),
+            {'image_data': f'data:image/jpeg;base64,{b64}'},
+        )
+        response = self.client.post(reverse('reception:approve', args=[session.pk]), {
+            'booking_source': GuestCheckinSession.BookingSource.WALK_IN,
+            'booking_source_other': '',
+            'bed': self.bed.pk,
+            'payment_status': GuestStay.PaymentStatus.UNPAID,
+            'notes': '',
+        }, follow=True)
+        messages = [str(m) for m in response.context['messages']]
+        self.assertTrue(any('room price' in m.lower() for m in messages), messages)
+        self.assertFalse(any('valid available bed' in m.lower() for m in messages), messages)
+        self.bed.refresh_from_db()
+        self.assertEqual(self.bed.status, Bed.Status.AVAILABLE)
 
     # ---- Foreign guest — same Form C gate as the QR flow ----------------
 

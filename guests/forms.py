@@ -8,9 +8,15 @@ from .countries import COUNTRIES, PURPOSE_OF_VISIT_C_FORM_CHOICES, VISA_TYPE_SUG
 from .models import Guest, GuestCheckinSession, GuestDocument, GuestStay, GuestStayNote, GuestTravelDetail
 
 
+MAX_UPLOAD_SIZE_MB = 15
+
+
 def _validate_upload_size(file):
-    if file.size > 10 * 1024 * 1024:
-        raise ValidationError('Maximum upload size is 10MB.')
+    if file.size > MAX_UPLOAD_SIZE_MB * 1024 * 1024:
+        size_mb = file.size / (1024 * 1024)
+        raise ValidationError(
+            f'This file is {size_mb:.1f}MB — maximum allowed is {MAX_UPLOAD_SIZE_MB}MB.'
+        )
     return file
 
 
@@ -255,19 +261,33 @@ class ApprovalForm(forms.Form):
     booking_source = forms.ChoiceField(choices=GuestCheckinSession.BookingSource.choices)
     booking_source_other = forms.CharField(max_length=120, required=False, label='Booking source name')
     room_price = forms.DecimalField(max_digits=10, decimal_places=2, min_value=0, required=False)
-    bed = forms.ModelChoiceField(queryset=Bed.objects.none())
+    bed = forms.ModelChoiceField(queryset=Bed.objects.none(), label='Primary bed')
+    extra_beds = forms.ModelMultipleChoiceField(
+        queryset=Bed.objects.none(), required=False, label='Additional beds for this party',
+        widget=forms.CheckboxSelectMultiple,
+    )
     payment_status = forms.ChoiceField(choices=GuestStay.PaymentStatus.choices, initial=GuestStay.PaymentStatus.UNPAID)
     notes = forms.CharField(required=False, widget=forms.Textarea(attrs={'rows': 3}))
 
-    def __init__(self, *args, property=None, guest=None, **kwargs):
+    def __init__(self, *args, property=None, guest=None, guest_count=1, **kwargs):
         super().__init__(*args, **kwargs)
+        self.guest_count = guest_count or 1
         from .services import release_expired_bed_locks
         release_expired_bed_locks(property)
         queryset = Bed.objects.filter(room__property=property, status=Bed.Status.AVAILABLE)
         if guest:
             queryset = queryset.filter(room__dorm_gender__in=[guest.gender, 'mixed'])
-        self.fields['bed'].queryset = queryset.select_related('room')
-        self.fields['bed'].label_from_instance = lambda bed: f'{bed.room.name} / {bed.label}'
+        queryset = queryset.select_related('room')
+        label_from_instance = lambda bed: f'{bed.room.name} / {bed.label}'
+        self.fields['bed'].queryset = queryset
+        self.fields['bed'].label_from_instance = label_from_instance
+        self.fields['extra_beds'].queryset = queryset
+        self.fields['extra_beds'].label_from_instance = label_from_instance
+        if self.guest_count > 1:
+            self.fields['extra_beds'].help_text = (
+                f'This party is {self.guest_count} guests — select {self.guest_count - 1} more '
+                'bed(s) here besides the primary bed above.'
+            )
 
     def clean(self):
         cleaned = super().clean()
@@ -275,6 +295,21 @@ class ApprovalForm(forms.Form):
         price = cleaned.get('room_price')
         if source == GuestCheckinSession.BookingSource.WALK_IN and price is None:
             self.add_error('room_price', 'Room price is required for walk-in guests.')
+
+        bed = cleaned.get('bed')
+        extra_beds = cleaned.get('extra_beds')
+        if bed is not None and extra_beds is not None:
+            if bed in extra_beds:
+                self.add_error('extra_beds', 'The primary bed can\'t also be selected as an additional bed.')
+            else:
+                total_selected = 1 + extra_beds.count()
+                if total_selected != self.guest_count:
+                    self.add_error(
+                        'extra_beds',
+                        f'This stay is for {self.guest_count} guest{"s" if self.guest_count != 1 else ""} — '
+                        f'{self.guest_count} bed{"s" if self.guest_count != 1 else ""} total must be selected '
+                        f'(currently {total_selected}).'
+                    )
         return cleaned
 
 
@@ -307,15 +342,43 @@ class CheckoutForm(forms.Form):
 
 
 class RoomChangeForm(forms.Form):
-    to_bed = forms.ModelChoiceField(queryset=Bed.objects.none())
+    to_bed = forms.ModelChoiceField(queryset=Bed.objects.none(), label='Primary bed')
+    to_extra_beds = forms.ModelMultipleChoiceField(
+        queryset=Bed.objects.none(), required=False, label='Additional beds for this party',
+        widget=forms.CheckboxSelectMultiple,
+    )
     reason = forms.CharField(max_length=220)
 
-    def __init__(self, *args, property=None, guest=None, **kwargs):
+    def __init__(self, *args, property=None, guest=None, required_bed_count=1, **kwargs):
         super().__init__(*args, **kwargs)
+        self.required_bed_count = required_bed_count or 1
         queryset = Bed.objects.filter(room__property=property, status=Bed.Status.AVAILABLE)
         if guest:
             queryset = queryset.filter(room__dorm_gender__in=[guest.gender, 'mixed'])
-        self.fields['to_bed'].queryset = queryset.select_related('room')
+        queryset = queryset.select_related('room')
+        label_from_instance = lambda bed: f'{bed.room.name} / {bed.label}'
+        self.fields['to_bed'].queryset = queryset
+        self.fields['to_bed'].label_from_instance = label_from_instance
+        self.fields['to_extra_beds'].queryset = queryset
+        self.fields['to_extra_beds'].label_from_instance = label_from_instance
+
+    def clean(self):
+        cleaned = super().clean()
+        to_bed = cleaned.get('to_bed')
+        to_extra_beds = cleaned.get('to_extra_beds')
+        if to_bed is not None and to_extra_beds is not None:
+            if to_bed in to_extra_beds:
+                self.add_error('to_extra_beds', 'The primary bed can\'t also be selected as an additional bed.')
+            else:
+                total_selected = 1 + to_extra_beds.count()
+                if total_selected != self.required_bed_count:
+                    self.add_error(
+                        'to_extra_beds',
+                        f'This stay has {self.required_bed_count} bed{"s" if self.required_bed_count != 1 else ""} — '
+                        f'select {self.required_bed_count} new bed{"s" if self.required_bed_count != 1 else ""} in '
+                        f'total (currently {total_selected}).'
+                    )
+        return cleaned
 
 
 class ExtendStayForm(forms.Form):

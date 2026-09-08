@@ -54,6 +54,23 @@ class Floor(models.Model):
         return f'{self.property} - {self.name}'
 
 
+class RoomType(models.Model):
+    """A named category of room (e.g. "Standard 4 Bed Female Dorm") used to
+    group rooms on the Stay Calendar. Purely descriptive/grouping — pricing
+    and gender rules still live on Room/Bed, not here.
+    """
+
+    property = models.ForeignKey(Property, on_delete=models.CASCADE, related_name='room_types')
+    name = models.CharField(max_length=120)
+
+    class Meta:
+        ordering = ['name']
+        unique_together = [('property', 'name')]
+
+    def __str__(self):
+        return f'{self.property} - {self.name}'
+
+
 class Room(models.Model):
     class DormGender(models.TextChoices):
         MALE = 'male', 'Male'
@@ -62,6 +79,7 @@ class Room(models.Model):
 
     property = models.ForeignKey(Property, on_delete=models.CASCADE, related_name='rooms')
     floor = models.ForeignKey(Floor, on_delete=models.SET_NULL, null=True, blank=True, related_name='rooms')
+    room_type = models.ForeignKey(RoomType, on_delete=models.SET_NULL, null=True, blank=True, related_name='rooms')
     name = models.CharField(max_length=80)
     dorm_gender = models.CharField(max_length=12, choices=DormGender.choices, default=DormGender.MIXED)
     is_active = models.BooleanField(default=True)

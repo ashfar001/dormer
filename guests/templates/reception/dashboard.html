@@ -10,12 +10,11 @@
       <h1>Front Desk</h1>
     </div>
     <div class="dash-header-actions">
-      <a class="button primary compact" href="{% url 'reception:start_desk_checkin' %}"><i data-lucide="user-round-plus"></i> Check in Guest</a>
-      <a class="button ghost compact" href="{% url 'reception:desk_qr' %}"><i data-lucide="qr-code"></i> QR Code</a>
+      <a class="button primary compact" href="{% url 'reception:desk_checkin_details' %}"><i data-lucide="user-round-plus"></i> Check in Guest</a>
       <a class="button ghost compact" href="{% url 'reception:guest_register' %}"><i data-lucide="users"></i> Guest Register</a>
       <a class="button ghost compact" href="{% url 'reception:active_stays' %}"><i data-lucide="bed-double"></i> Active Stays</a>
       <a class="button ghost compact" href="{% url 'reception:police_verification' %}"><i data-lucide="shield-check"></i> Police Verification</a>
-      <a class="button primary compact" href="{% url 'inventory:guest_purchase' %}" id="reception-pos"><i data-lucide="shopping-cart"></i> POS</a>
+      <a class="button ghost compact" href="{% url 'inventory:guest_purchase' %}" id="reception-pos"><i data-lucide="shopping-cart"></i> POS</a>
     </div>
   </header>
 
@@ -85,17 +84,17 @@
               <td><span class="guest-cell"><span class="avatar">{{ session.guest.name|first|default:"G" }}</span><strong title="{{ session.guest.name|default:"Guest pending" }}">{{ session.guest.name|default:"Guest pending" }}</strong></span></td>
               <td>
                 {% with photo=session.live_photos.first %}
-                  {% if photo %}<a class="media-thumb" href="{% url 'secure:live_photo' photo.pk %}" target="_blank">View</a>{% else %}<b class="status-badge warn">Pending</b>{% endif %}
+                  {% if photo %}<a class="media-thumb" href="{% url 'secure:live_photo' photo.pk %}" target="_blank">View</a>{% else %}<b class="status-badge">Pending</b>{% endif %}
                 {% endwith %}
               </td>
               <td>
                 {% with document=session.documents.first %}
-                  {% if document %}<a class="media-thumb" href="{% url 'secure:document' document.pk %}" target="_blank">Open</a>{% else %}<b class="status-badge warn">Missing</b>{% endif %}
+                  {% if document %}<a class="media-thumb" href="{% url 'secure:document' document.pk %}" target="_blank">Open</a>{% else %}<b class="status-badge danger">Missing</b>{% endif %}
                 {% endwith %}
               </td>
               <td class="mono-cell">{{ session.mobile_number }}</td>
               <td>{{ session.booking_source_label }}</td>
-              <td><b class="status-badge {% if session.room_price %}good-status{% else %}warn{% endif %}">{{ session.room_price_label }}</b></td>
+              <td><b class="status-badge {% if session.room_price %}good-status{% else %}danger{% endif %}">{{ session.room_price_label }}</b></td>
               <td><b class="status-badge warn status-wrap">{{ session.verification_status }}</b></td>
               <td><a class="button primary compact" href="{% url 'reception:checkin_detail' session.pk %}"><i data-lucide="check-circle-2"></i> Verify</a></td>
             </tr>
@@ -118,7 +117,7 @@
               <span class="avatar small">{{ stay.guest.name|first }}</span>
               <div>
                 <strong>{{ stay.guest.name }}</strong>
-                <small>{% if stay.bed %}{{ stay.bed.room.name }} / {{ stay.bed.label }}{% else %}Unassigned{% endif %}</small>
+                <small>{{ stay.bed_label|default:"Unassigned" }}</small>
               </div>
               <a class="action-btn primary" href="{% url 'reception:stay_detail' stay.pk %}" title="View Stay"><i data-lucide="arrow-right"></i></a>
             </div>
@@ -135,7 +134,7 @@
               <span class="avatar small">{{ stay.guest.name|first }}</span>
               <div>
                 <strong>{{ stay.guest.name }}</strong>
-                <small>{% if stay.bed %}{{ stay.bed.room.name }} / {{ stay.bed.label }}{% else %}—{% endif %}</small>
+                <small>{{ stay.bed_label|default:"—" }}</small>
               </div>
               <a class="action-btn" href="{% url 'reception:stay_detail' stay.pk %}" title="Checkout"><i data-lucide="log-out"></i></a>
             </div>
@@ -158,7 +157,7 @@
               {% for stay in active_stays %}
               <tr>
                 <td><span class="guest-cell"><span class="avatar">{{ stay.guest.name|first }}</span><strong title="{{ stay.guest.name }}">{{ stay.guest.name }}</strong></span></td>
-                <td>{% if stay.bed %}{{ stay.bed.room.name }} / {{ stay.bed.label }}{% else %}Unassigned{% endif %}</td>
+                <td>{{ stay.bed_label|default:"Unassigned" }}</td>
                 <td>{{ stay.check_in_date|date:"d M" }}</td>
                 <td>{{ stay.checkout_date|date:"d M" }}</td>
                 <td><span class="guest-tag {% if stay.payment_status == 'paid' %}good{% elif stay.payment_status == 'partial' %}warn{% else %}danger{% endif %}">{{ stay.get_payment_status_display }}</span></td>

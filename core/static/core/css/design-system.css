@@ -1766,6 +1766,11 @@ dialog {
     margin-left: var(--ds-sidebar-collapsed);
   }
 
+  .pms-modal,
+  .modal {
+    left: calc(50% + (var(--ds-sidebar-collapsed) / 2));
+  }
+
   .side-logo img,
   .side-property-select span,
   .side-property-select strong,
@@ -8922,9 +8927,12 @@ dialog {
    ═══════════════════════════════════════════════════ */
 
 .dash-shell {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 24px 20px;
+  /* No max-width/margin/padding of its own — the parent `.content` (see
+     line ~99) already centers and pads the page at --ds-content-max
+     (1680px), same as every other page (Dashboard's .ops-control,
+     Bookings/Stay Calendar's plain .screen-header sections). This wrapper
+     used to re-constrain to 1400px and re-pad on top of that, which just
+     narrowed Reception relative to its sibling pages for no reason. */
   display: grid;
   gap: 20px;
 }
@@ -9153,6 +9161,41 @@ dialog {
   max-width: 640px;
 }
 
+/* .ds-form's own max-width:480px (meant for small single-column forms
+   elsewhere) left a wide dead strip on the right of the Change Room
+   modal, since .pms-modal-lg itself is 640px but the form inside it was
+   still capped at 480px. Let it fill the wide modal instead. */
+.pms-modal-lg .ds-form {
+  max-width: none;
+}
+
+/* A native <dialog> centers on the full browser viewport, but the fixed
+   sidebar eats into the left side of that viewport — so a viewport-centered
+   modal reads as shifted left of the actual visible content area. Shift
+   the center point right by half the sidebar's current width instead.
+   translateX(-50%) keeps this independent of the modal's own (possibly
+   fluid) width — see .modal-wide / .pms-modal-lg above. */
+.pms-modal,
+.modal {
+  left: calc(50% + (var(--ds-sidebar) / 2));
+  right: auto;
+  margin-left: 0;
+  margin-right: 0;
+  transform: translateX(-50%);
+}
+
+.app-shell.sidebar-collapsed .pms-modal,
+.app-shell.sidebar-collapsed .modal {
+  left: calc(50% + (var(--ds-sidebar-collapsed) / 2));
+}
+
+@media (max-width: 767px) {
+  .pms-modal,
+  .modal {
+    left: 50%;
+  }
+}
+
 .pms-modal-lg .form-grid {
   grid-template-columns: 1fr 1fr;
 }
@@ -9307,8 +9350,14 @@ dialog {
 }
 
 @keyframes modal-fade-in {
-  from { opacity: 0; transform: translateY(10px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  /* A CSS animation's own `transform` values fully replace any static
+     `transform` rule (like the translateX(-50%) sidebar-centering above)
+     for the whole animation duration — without translateX(-50%) baked in
+     here too, the dialog rendered unshifted for these 0.2s (reading as
+     "opens off to the side") before snapping to center when the animation
+     ended and the static rule took back over. */
+  from { opacity: 0; transform: translateX(-50%) translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
 }
 
 @keyframes backdrop-fade-in {
@@ -9685,4 +9734,1202 @@ dialog {
 
 @media (max-width: 1100px) {
   .two-col-row { grid-template-columns: 1fr; }
+}
+
+/* ── Stay Calendar ── a Gantt-style reservation timeline, not a repeated
+   per-day status grid. One continuous bar per stay; empty bed tracks stay
+   visually quiet and only carry a flag when the bed itself is out of
+   service (cleaning/maintenance/blocked/reserved) — that status comes
+   straight from Bed.status, the single source of truth Bed Management
+   owns; this page only ever displays it. ──────────────────────────────── */
+
+.stay-calendar-stats { margin-bottom: 16px; }
+
+.stay-calendar-controls .panel-head { flex-wrap: wrap; gap: 14px; }
+
+.stay-calendar-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stay-calendar-filter select,
+.stay-calendar-filter input[type="date"] {
+  min-height: 38px;
+  border-radius: 12px;
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+  padding: 6px 12px;
+  font-weight: 800;
+  font-size: 12px;
+  color: var(--ds-text);
+}
+
+/* Secondary toolbar row: view range, guest search, status filter */
+.stay-calendar-toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 0 18px 14px;
+}
+
+.stay-calendar-view-select {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ds-text) 5%, var(--ds-bg));
+  border: 1px solid var(--ds-border);
+}
+.stay-calendar-view-select a {
+  padding: 6px 12px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ds-muted);
+  text-decoration: none;
+}
+.stay-calendar-view-select a.active {
+  background: var(--ds-surface);
+  color: var(--ds-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
+}
+
+.stay-calendar-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 220px;
+  flex: 1 1 220px;
+  max-width: 320px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+}
+.stay-calendar-search .lucide { width: 14px; height: 14px; color: var(--ds-muted); flex: none; }
+.stay-calendar-search input {
+  border: 0;
+  outline: 0;
+  background: none;
+  min-height: 38px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ds-text);
+  width: 100%;
+}
+
+#stayCalendarStatusFilter {
+  min-height: 38px;
+  border-radius: 12px;
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+  padding: 6px 12px;
+  font-weight: 800;
+  font-size: 12px;
+  color: var(--ds-text);
+}
+
+.stay-calendar-wrap {
+  overflow-x: auto;
+  padding: 4px 18px 18px;
+}
+
+.stay-calendar-grid {
+  display: grid;
+  grid-template-columns: minmax(200px, 240px) repeat(var(--sc-cols), minmax(72px, 1fr));
+  min-width: max-content;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-sm);
+  overflow: hidden;
+}
+
+.stay-calendar-corner,
+.stay-calendar-date-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--ds-surface);
+  border-bottom: 1px solid var(--ds-border);
+  padding: 10px 12px;
+}
+
+.stay-calendar-corner {
+  left: 0;
+  z-index: 3;
+  font-weight: 850;
+  color: var(--ds-muted);
+  font-size: 12px;
+}
+
+.stay-calendar-date-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+  border-left: 1px solid var(--ds-border);
+}
+
+.stay-calendar-date-head span { font-size: 11px; color: var(--ds-muted); font-weight: 700; }
+.stay-calendar-date-head strong { font-size: 13px; color: var(--ds-text); }
+.stay-calendar-date-head.is-today { background: color-mix(in srgb, var(--ds-primary) 8%, var(--ds-surface)); }
+.stay-calendar-date-head.is-today strong { color: var(--ds-primary); }
+.stay-calendar-date-head.is-weekend { background: color-mix(in srgb, var(--ds-text) 3%, var(--ds-surface)); }
+
+.stay-calendar-roomtype-row {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding: 10px 14px;
+  font-weight: 900;
+  font-size: 12px;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  color: var(--ds-primary);
+  background: color-mix(in srgb, var(--ds-primary) 6%, var(--ds-bg));
+  border-top: 1px solid var(--ds-border);
+  border-bottom: 1px solid var(--ds-border);
+  display: flex;
+  align-items: center;
+}
+
+/* Daily free-beds count for the whole room type — one pill per date, sat
+   right under that type's header so reception can see availability across
+   the range before drilling into individual room bars. */
+.stay-calendar-type-avail-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 4px;
+  background: color-mix(in srgb, var(--ds-primary) 6%, var(--ds-bg));
+  border-top: 1px solid var(--ds-border);
+  border-bottom: 1px solid var(--ds-border);
+  border-left: 1px solid var(--ds-border);
+}
+.stay-calendar-type-avail-cell.is-weekend { background: color-mix(in srgb, var(--ds-primary) 10%, var(--ds-bg)); }
+.stay-calendar-type-avail-cell.is-today { background: color-mix(in srgb, var(--ds-primary) 14%, var(--ds-bg)); }
+
+.avail-pill {
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 850;
+  color: #fff;
+}
+.avail-pill-good { background: var(--ds-success); }
+.avail-pill-danger { background: var(--ds-danger); }
+
+.stay-calendar-room-label,
+.stay-calendar-bed-label {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--ds-surface);
+  border-top: 1px solid var(--ds-border);
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.room-collapse-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  border: 0;
+  background: none;
+  color: var(--ds-muted);
+  cursor: pointer;
+}
+.room-collapse-toggle:hover { background: color-mix(in srgb, var(--ds-text) 6%, transparent); color: var(--ds-text); }
+.room-collapse-toggle .lucide { width: 15px; height: 15px; transition: transform .15s ease; }
+.room-collapse-toggle[aria-expanded="false"] .lucide { transform: rotate(-90deg); }
+
+.stay-calendar-room-label-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.stay-calendar-room-label-text strong { font-size: 13px; }
+.stay-calendar-room-summary { font-size: 11px; font-weight: 700; color: var(--ds-muted); white-space: nowrap; }
+
+.stay-calendar-bed-label {
+  color: var(--ds-muted);
+  font-weight: 700;
+  font-size: 12px;
+  padding-left: 34px;
+}
+
+.stay-calendar-bed-track {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--sc-cols), 1fr);
+  grid-template-rows: 1fr;
+  border-top: 1px solid var(--ds-border);
+  min-height: 44px;
+  padding: 5px 0;
+}
+
+/* Weekend / today column shading painted behind the bars */
+.stay-calendar-bed-cell-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.stay-calendar-bed-cell-bg.is-weekend { background: color-mix(in srgb, var(--ds-text) 3%, transparent); }
+.stay-calendar-bed-cell-bg.is-today { background: color-mix(in srgb, var(--ds-primary) 6%, transparent); }
+
+/* Empty-track status flag — shown only when a bed has no stay bar covering
+   this view; reflects live Bed.status, not a booking. */
+.stay-track-flag {
+  position: relative;
+  z-index: 1;
+  grid-column: 1 / -1;
+  justify-self: start;
+  align-self: center;
+  margin-left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .01em;
+  pointer-events: none;
+}
+.stay-track-flag .lucide { width: 11px; height: 11px; }
+
+.stay-track-flag-available { color: color-mix(in srgb, var(--ds-success) 65%, black 10%); background: color-mix(in srgb, var(--ds-success) 10%, transparent); }
+.stay-track-flag-cleaning { color: #6d28d9; background: color-mix(in srgb, #7c3aed 12%, transparent); }
+.stay-track-flag-maintenance,
+.stay-track-flag-blocked { color: color-mix(in srgb, var(--ds-danger) 80%, black 5%); background: color-mix(in srgb, var(--ds-danger) 10%, transparent); }
+.stay-track-flag-reserved { color: color-mix(in srgb, var(--ds-primary) 70%, black 5%); background: color-mix(in srgb, var(--ds-primary) 9%, transparent); }
+.stay-track-flag-active { color: #fff; background: var(--ds-primary); }
+
+.stay-track-book-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 2px 4px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ds-primary);
+  background: color-mix(in srgb, var(--ds-primary) 7%, var(--ds-surface) 90%);
+  border: 1px dashed color-mix(in srgb, var(--ds-primary) 35%, transparent);
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity .12s ease;
+}
+.stay-track-book-hint .lucide { width: 13px; height: 13px; }
+.stay-calendar-bed-track:hover .stay-track-book-hint { opacity: 1; }
+
+/* ── Reservation bar ("stay capsule") ─────────────────────────────────
+   One continuous bar spanning check-in → check-out, color-coded by real
+   stay state rather than booking channel: deep navy = checked in now,
+   soft blue = confirmed & arriving later, soft amber = pending approval,
+   muted grey = already checked out. A small orange flag marks a bar whose
+   last night is tonight, regardless of bucket. ─────────────────────────── */
+
+.stay-capsule {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  min-width: 0;
+  padding: 4px 10px;
+  margin: 0 2px;
+  border-radius: 10px;
+  text-decoration: none;
+  position: relative;
+  z-index: 1;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: filter .12s ease, transform .12s ease, box-shadow .12s ease, opacity .12s ease;
+}
+/* Name/meta truncate themselves (below); the capsule itself must NOT clip
+   overflow or the hover tooltip — positioned outside its box — would be
+   cut off by an ancestor `overflow: hidden`. */
+
+.stay-capsule:hover,
+.stay-capsule:focus-visible {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(17, 24, 39, .14);
+  z-index: 3;
+}
+
+.stay-capsule.is-dimmed { opacity: .22; filter: grayscale(.3); }
+
+/* Every bucket reads as the same family of card — a pastel fill with a
+   solid, saturated left-edge stripe in its hue — so "checked out" reads as
+   a color, not a dead grey box. Only the active bucket breaks the pattern
+   with a full solid fill, since it's the one state a receptionist needs to
+   spot first. */
+.stay-capsule {
+  border-left-width: 4px;
+  border-left-style: solid;
+}
+
+/* Checked in now — the one bucket that earns a solid, confident fill */
+.stay-capsule-active {
+  background: var(--ds-primary);
+  border-color: var(--ds-primary);
+  color: #fff;
+}
+
+/* Confirmed, arriving later — pastel blue card, deep blue accent stripe */
+.stay-capsule-upcoming {
+  background: color-mix(in srgb, var(--ds-primary) 13%, var(--ds-surface));
+  border-left-color: var(--ds-primary);
+  color: color-mix(in srgb, var(--ds-primary) 85%, black 5%);
+}
+
+/* Pending approval — pastel amber card, amber accent stripe */
+.stay-capsule-pending {
+  background: color-mix(in srgb, var(--ds-warning) 20%, var(--ds-surface));
+  border-left-color: var(--ds-warning);
+  color: #7a4a00;
+}
+
+/* Checked out — pastel violet card, violet accent stripe. Only shown
+   because its date range still overlaps the visible window; violet keeps
+   it a color in its own right rather than a flat "disabled" grey. */
+.stay-capsule-departed {
+  background: color-mix(in srgb, #7c3aed 13%, var(--ds-surface));
+  border-left-color: #7c3aed;
+  color: #5b21b6;
+}
+
+.stay-capsule-checkout-today { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ds-accent) 70%, transparent); }
+.stay-capsule-checkout-today::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ds-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-accent) 25%, transparent);
+}
+
+.stay-capsule-open-start { border-top-left-radius: 4px; border-bottom-left-radius: 4px; margin-left: 0; }
+.stay-capsule-open-end { border-top-right-radius: 4px; border-bottom-right-radius: 4px; margin-right: 0; }
+
+.stay-capsule-overlap { outline: 2px solid var(--ds-danger); outline-offset: 1px; }
+
+.stay-capsule-avatar {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 900;
+  background: rgba(255, 255, 255, .22);
+}
+.stay-capsule-upcoming .stay-capsule-avatar,
+.stay-capsule-pending .stay-capsule-avatar,
+.stay-capsule-departed .stay-capsule-avatar { background: color-mix(in srgb, currentColor 14%, transparent); }
+
+.stay-capsule-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.stay-capsule-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.stay-capsule-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 700;
+  opacity: .8;
+}
+
+.stay-capsule-narrow .stay-capsule-meta { display: none; }
+.stay-capsule-narrow .stay-capsule-source { display: none; }
+
+.stay-capsule-source { display: inline-flex; flex: none; opacity: .85; }
+.stay-capsule-source .lucide { width: 12px; height: 12px; }
+
+.stay-capsule-warn { flex: none; width: 13px; height: 13px; color: var(--ds-danger); }
+.stay-capsule-warn-inline { width: 14px; height: 14px; color: var(--ds-danger); vertical-align: middle; margin-right: 4px; }
+
+/* Rich hover tooltip — real quick-details, not a fabricated panel; the bar
+   itself still links through to the actual stay record for actions. */
+.stay-capsule-tooltip {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 10;
+  display: none;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 220px;
+  max-width: 280px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ds-text);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: normal;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .22);
+  pointer-events: none;
+}
+.stay-capsule-tooltip strong { font-size: 12px; font-weight: 850; }
+.stay-capsule-tooltip em { opacity: .7; font-style: normal; margin-top: 2px; }
+.stay-capsule:hover .stay-capsule-tooltip,
+.stay-capsule:focus-visible .stay-capsule-tooltip { display: flex; }
+
+/* ── Stay calendar summary strip + legend + room-view bar ────────────── */
+
+.room-occupancy-bar {
+  position: relative;
+  height: 8px;
+  min-width: 90px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ds-text) 8%, transparent);
+  overflow: hidden;
+}
+.room-occupancy-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ds-primary);
+}
+
+.legend-section { padding: 0 18px 18px; }
+.legend-section:first-of-type { padding-top: 4px; }
+.legend-section h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 850;
+  color: var(--ds-text);
+}
+.legend-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.legend-list li {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--ds-muted);
+}
+.legend-note { padding: 0 18px 4px; margin: 0; font-size: 12px; color: var(--ds-muted); }
+.legend-note a { color: var(--ds-primary); font-weight: 700; }
+
+.stay-capsule-legend-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  margin-right: 8px;
+  vertical-align: middle;
+  flex: none;
+}
+.stay-capsule-legend-swatch.stay-capsule-legend-active { background: var(--ds-primary); }
+.stay-capsule-legend-swatch.stay-capsule-legend-upcoming { background: color-mix(in srgb, var(--ds-primary) 25%, var(--ds-surface)); border: 1px solid color-mix(in srgb, var(--ds-primary) 40%, transparent); }
+.stay-capsule-legend-swatch.stay-capsule-legend-pending { background: color-mix(in srgb, var(--ds-warning) 35%, var(--ds-surface)); border: 1px solid color-mix(in srgb, var(--ds-warning) 55%, transparent); }
+.stay-capsule-legend-swatch.stay-capsule-legend-departed { background: color-mix(in srgb, #7c3aed 20%, var(--ds-surface)); border: 1px solid #7c3aed; }
+.stay-capsule-legend-swatch.stay-capsule-legend-checkout { background: var(--ds-surface); border: 1px solid var(--ds-accent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ds-accent) 20%, transparent); }
+
+.stay-track-flag-legend {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  margin-right: 8px;
+}
+.stay-track-flag-legend.stay-track-flag-available { color: color-mix(in srgb, var(--ds-success) 65%, black 10%); background: color-mix(in srgb, var(--ds-success) 10%, transparent); }
+.stay-track-flag-legend.stay-track-flag-cleaning { color: #6d28d9; background: color-mix(in srgb, #7c3aed 12%, transparent); }
+.stay-track-flag-legend.stay-track-flag-maintenance { color: color-mix(in srgb, var(--ds-danger) 80%, black 5%); background: color-mix(in srgb, var(--ds-danger) 10%, transparent); }
+.stay-track-flag-legend.stay-track-flag-blocked { color: color-mix(in srgb, var(--ds-danger) 80%, black 5%); background: color-mix(in srgb, var(--ds-danger) 10%, transparent); }
+.stay-track-flag-legend.stay-track-flag-reserved { color: color-mix(in srgb, var(--ds-primary) 70%, black 5%); background: color-mix(in srgb, var(--ds-primary) 9%, transparent); }
+
+/* Always-visible color key strip under the grid — same palette as the
+   bars/flags above, just condensed into one row for a quick glance. */
+.stay-calendar-legend-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 18px 18px;
+  border-top: 1px solid var(--ds-border);
+}
+
+.legend-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  border: 1px solid transparent;
+}
+
+.legend-chip-active { background: var(--ds-primary); color: #fff; }
+.legend-chip-upcoming { background: color-mix(in srgb, var(--ds-primary) 12%, var(--ds-surface)); border-color: color-mix(in srgb, var(--ds-primary) 25%, transparent); color: color-mix(in srgb, var(--ds-primary) 85%, black 5%); }
+.legend-chip-pending { background: color-mix(in srgb, var(--ds-warning) 18%, var(--ds-surface)); border-color: color-mix(in srgb, var(--ds-warning) 45%, transparent); color: #7a4a00; }
+.legend-chip-departed { background: color-mix(in srgb, #7c3aed 13%, var(--ds-surface)); border-color: #7c3aed; color: #5b21b6; }
+.legend-chip-checkout { background: var(--ds-surface); border-color: var(--ds-accent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ds-accent) 20%, transparent); color: color-mix(in srgb, var(--ds-accent) 70%, black 20%); }
+.legend-chip-flag.legend-chip-cleaning { color: #6d28d9; background: color-mix(in srgb, #7c3aed 12%, transparent); }
+.legend-chip-flag.legend-chip-maintenance,
+.legend-chip-flag.legend-chip-blocked { color: color-mix(in srgb, var(--ds-danger) 80%, black 5%); background: color-mix(in srgb, var(--ds-danger) 10%, transparent); }
+
+/* Bed Management collapsible — bottom section of the Stay Calendar page.
+   `<summary>` reuses `.panel.panel-head` so the closed state looks
+   identical to a normal panel header; only the marker/chevron is custom. */
+.bed-management-section {
+  margin-top: 24px;
+}
+
+.bed-management-section > summary {
+  list-style: none;
+  cursor: pointer;
+  margin-bottom: 0;
+}
+
+.bed-management-section > summary::-webkit-details-marker,
+.bed-management-section > summary::marker {
+  display: none;
+  content: '';
+}
+
+.bed-management-section[open] > summary {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  margin-bottom: 0;
+}
+
+.bed-management-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ds-muted);
+}
+
+.bed-management-toggle .lucide {
+  width: 18px;
+  height: 18px;
+  transition: transform .15s ease;
+}
+
+.bed-management-section[open] .bed-management-toggle .lucide {
+  transform: rotate(180deg);
+}
+
+.bed-management-body {
+  border: 1px solid var(--ds-border);
+  border-top: 0;
+  border-bottom-left-radius: var(--ds-radius);
+  border-bottom-right-radius: var(--ds-radius);
+  background: var(--ds-bg);
+  padding: 24px;
+  gap: 24px;
+  /* `main.content` in the app shell is a flex item whose height is
+     clamped to the viewport (a pre-existing site-wide characteristic —
+     confirmed on other pages too, not introduced here) with no page-level
+     vertical scroll path. This section can be much taller than the
+     viewport once expanded, so it gets its own scroll region rather than
+     relying on page scroll to reach it. */
+  max-height: 65vh;
+  overflow-y: auto;
+}
+
+/* Only apply flex layout — and thus only actually render this box — while
+   the <details> is open. Setting display unconditionally on
+   .bed-management-body would override the browser's native behavior of
+   hiding non-summary children when a <details> is closed. */
+.bed-management-section[open] .bed-management-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.bed-management-body > .stat-grid,
+.bed-management-body > .room-map-board,
+.bed-management-body > .panel {
+  margin: 0;
+}
+
+/* Per-bed status dropdown truncation fix — the .room-bed card in the
+   compact Bed Map grid can be as narrow as 82px, and a native <select>
+   with no width/overflow rules shrinks to fit and lets the browser cut
+   its selected-option text mid-word (e.g. "Availab"). Constraining the
+   select's own box and giving it ellipsis overflow keeps the full label
+   available on open while never hard-cutting the closed-state text. */
+.room-bed select {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ─── Visual Room / Bed assignment picker (group check-in approval) ───
+   Wider modal + a two-panel layout: booking details on the left, the room
+   selector and a visual bed grid on the right. Beds render as large
+   tappable cards (available/selected/occupied/reserved/unavailable)
+   instead of a checkbox list — see the JS in checkin_detail.html, which
+   drives the real (visually hidden) `bed`/`extra_beds` form fields. */
+.modal-wide {
+  width: min(920px, calc(100% - 28px));
+}
+
+.bed-assign-modal .bed-assign-grid {
+  grid-template-columns: 0.85fr 1.15fr;
+  align-items: start;
+}
+
+@media (max-width: 760px) {
+  .bed-assign-modal .bed-assign-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+  padding: 0;
+  margin: -1px;
+}
+
+/* Booking summary strip + progress bar, above the two-panel grid */
+.bed-assign-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--ops-canvas);
+  border: 1px solid var(--ops-border);
+}
+
+.bas-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.bas-item > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bas-icon {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: #eef4ff;
+  color: var(--ops-blue-dark);
+  padding: 7px;
+  box-sizing: border-box;
+}
+
+.bas-label {
+  font-size: 10.5px;
+  font-weight: 850;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+  color: var(--ops-subtle);
+}
+
+.bas-value {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ops-ink);
+}
+
+.bed-assign-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+/* `p { margin: 0; }` is a global reset, so a plain <p class="form-text">
+   sits flush against whatever follows it (e.g. .bed-assign-progress right
+   above) unless given its own spacing back. Only affects block use
+   (<p>) — vertical margin on the inline <small class="form-text"> use
+   elsewhere has no layout effect, so this is safe either way. */
+.form-text {
+  margin: 0 0 16px;
+}
+
+.bap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 850;
+  color: var(--ops-ink);
+}
+
+.bap-count {
+  color: var(--ops-subtle);
+  font-weight: 700;
+}
+
+.bap-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ops-canvas);
+  border: 1px solid var(--ops-border);
+  overflow: hidden;
+}
+
+.bap-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ops-blue), var(--ops-blue-dark));
+  transition: width .2s ease;
+}
+
+.bap-fill.is-complete {
+  background: linear-gradient(90deg, #16a34a, #08743e);
+}
+
+/* Room price — pulled out of the plain field list into its own highlighted
+   box so it isn't easy to miss while assigning beds. */
+.price-box {
+  padding: 12px;
+  border-radius: 12px;
+  background: #eef4ff;
+  border: 1px solid #d7e4ff;
+  margin: 0 0 12px;
+}
+
+.price-box-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: var(--ops-blue-dark);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.price-box-head .lucide {
+  width: 14px;
+  height: 14px;
+}
+
+.price-box-head label {
+  display: inline;
+  margin: 0;
+  color: inherit;
+}
+
+.price-box input {
+  width: 100%;
+  background: var(--ops-panel);
+}
+
+/* Room selector + summary */
+.bed-room-select {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.bed-room-select label {
+  margin: 0;
+}
+
+.bed-room-select select {
+  width: 100%;
+}
+
+.bed-room-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ops-canvas);
+  border: 1px solid var(--ops-border);
+  margin-bottom: 14px;
+}
+
+/* The bare `hidden` attribute (used by the bed-picker JS to toggle these)
+   is same-specificity as the class rules above, so without this override
+   the `display` set here wins and the element stays visible — see the
+   .account-sheet[hidden] note in staff-mobile.css for the same issue. */
+.bed-room-summary[hidden],
+.bed-assign-warning[hidden],
+.bed-ready-summary[hidden] {
+  display: none !important;
+}
+
+.bed-room-summary strong {
+  font-size: 14px;
+  color: var(--ops-ink);
+}
+
+.brs-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brs-name .lucide {
+  width: 16px;
+  height: 16px;
+  color: var(--ops-blue);
+}
+
+.bed-room-summary span {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ops-subtle);
+}
+
+.bed-grid-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.bed-grid-head span {
+  font-size: 12px;
+  font-weight: 850;
+  color: var(--ops-subtle);
+  text-transform: uppercase;
+  letter-spacing: .03em;
+}
+
+/* Visual bed grid — large tappable cards, not checkboxes */
+/* Fixed 4 columns rather than auto-fill: auto-fill stretches to whatever
+   width the modal happens to have (6 columns in the wide Change Room
+   modal vs. 4 in the narrower Assign Bed one), and a partial last row
+   then sits flush-left with empty grid tracks trailing it, reading as
+   off-balance. A fixed column count keeps the card size — and the grid's
+   look — consistent across both modals and any row count. */
+.bed-visual-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px 2px;
+}
+
+@media (max-width: 480px) {
+  .bed-visual-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.bed-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 76px;
+  padding: 12px 6px;
+  border-radius: 12px;
+  border: 1.5px solid var(--ops-border);
+  background: var(--ops-panel);
+  color: var(--ops-ink);
+  font-family: inherit;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+.bed-card strong {
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.bed-card span {
+  font-size: 10.5px;
+  font-weight: 700;
+  opacity: .85;
+}
+
+.bed-card .lucide {
+  width: 16px;
+  height: 16px;
+}
+
+.bed-card.available:hover {
+  border-color: var(--ops-blue);
+  transform: translateY(-1px);
+}
+
+.bed-card.selected {
+  background: linear-gradient(135deg, var(--ops-blue), var(--ops-blue-dark));
+  border-color: transparent;
+  color: #fff;
+}
+
+.bed-card.occupied,
+.bed-card.unavailable {
+  background: var(--ops-canvas);
+  border-color: var(--ops-border);
+  color: var(--ops-subtle);
+  cursor: not-allowed;
+}
+
+.bed-card.reserved {
+  background: #fff4db;
+  border-color: #fde3a7;
+  color: #935400;
+  cursor: not-allowed;
+}
+
+.bed-card:disabled {
+  cursor: not-allowed;
+}
+
+.bed-card:focus-visible {
+  outline: 2px solid var(--ops-blue);
+  outline-offset: 2px;
+}
+
+.bed-card-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ops-blue-dark);
+}
+
+.bed-card-badge .lucide {
+  width: 11px;
+  height: 11px;
+  stroke-width: 3;
+}
+
+.bed-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 10px 0 14px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ops-subtle);
+}
+
+.bed-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bed-legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  display: inline-block;
+  background: var(--ops-panel);
+  border: 1.5px solid var(--ops-border);
+}
+
+.bed-legend-dot.available { border-color: var(--ops-blue); }
+.bed-legend-dot.selected { background: linear-gradient(135deg, var(--ops-blue), var(--ops-blue-dark)); border-color: transparent; }
+.bed-legend-dot.occupied { background: var(--ops-canvas); }
+.bed-legend-dot.reserved { background: #fff4db; border-color: #fde3a7; }
+.bed-legend-dot.unavailable { background: var(--ops-canvas); }
+
+/* Selected-beds summary row */
+.bed-selected-summary {
+  margin-bottom: 12px;
+}
+
+.bed-selected-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.bed-picker-count {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 850;
+  color: var(--ops-subtle);
+  background: var(--ops-canvas);
+  border: 1px solid var(--ops-border);
+  white-space: nowrap;
+}
+
+.bed-picker-count.is-complete {
+  color: #08743e;
+  background: #dcfce7;
+  border-color: #bbf0d1;
+}
+
+/* Flex-wrap, not a rigid grid — a filled slot's bed label (e.g. "D3/D3-1")
+   can run noticeably longer than a plain "D2/A3", and forcing every slot
+   into an equal grid column truncated those into unreadable "D3/D…"
+   chips. Each slot now sizes to its own content instead. */
+.bed-slot-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bed-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 70px;
+  min-height: 44px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.bed-slot-empty {
+  width: 44px;
+  border: 1.5px dashed var(--ops-border);
+  color: var(--ops-border);
+  background: var(--ops-panel);
+}
+
+.bed-slot-empty .lucide {
+  width: 16px;
+  height: 16px;
+}
+
+.bed-slot-filled {
+  position: relative;
+  gap: 6px;
+  padding: 0 26px 0 10px;
+  background: linear-gradient(135deg, var(--ops-blue), var(--ops-blue-dark));
+  color: #fff;
+  border: 1.5px solid transparent;
+}
+
+.bed-slot-filled span {
+  white-space: nowrap;
+}
+
+.bed-slot-filled button {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(255,255,255,.25);
+  color: #fff;
+  cursor: pointer;
+}
+
+.bed-slot-filled button .lucide {
+  width: 10px;
+  height: 10px;
+}
+
+.bed-assign-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #fff4db;
+  border: 1px solid #fde3a7;
+  color: #935400;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.bed-assign-warning .lucide {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.bed-ready-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 10px 0 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #dcfce7;
+  border: 1px solid #bbf0d1;
+  color: #08743e;
+}
+
+.bed-ready-summary .lucide {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.bed-ready-summary strong {
+  display: block;
+  font-size: 13px;
+}
+
+.bed-ready-summary span {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: .9;
+}
+
+.button.is-disabled,
+.button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
 }
