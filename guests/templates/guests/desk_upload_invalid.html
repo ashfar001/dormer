@@ -2,12 +2,16 @@
 {% load static %}
 {% block title %}Link Expired - Dormer{% endblock %}
 {% block content %}
-<section class="ci-screen">
+<section class="ci-screen gf">
   <div class="ci-card">
-    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer">
+    <header class="gf-brand">
+      <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer">
+      <span class="ui-tag primary"><i data-lucide="lock-keyhole"></i> Secure upload</span>
+    </header>
 
     <div class="ci-status-body">
       <div class="ci-status-badge muted"><i data-lucide="clock-alert"></i></div>
+      <span class="ui-tag bad"><i data-lucide="x"></i> Link expired</span>
       <h1 class="ci-heading">This QR code has expired</h1>
       <p class="ci-sub">It was either already used or its 5-minute window ran out. Go back to the check-in screen and tap "Scan with Phone" again.</p>
     </div>

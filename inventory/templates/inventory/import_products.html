@@ -1,61 +1,74 @@
 {% extends "core/base.html" %}
 {% block title %}Import Products - Dormer PMS{% endblock %}
 {% block content %}
-<section class="inventory-center convenience-inventory">
-  <header class="inventory-header">
+<section class="ui-page pg-inv pg-inv-import">
+  <header class="ui-page-head">
     <div>
-      <p class="section-kicker">Convenience Inventory</p>
+      <a class="ui-back" href="{% url 'inventory:dashboard' %}"><i data-lucide="arrow-left"></i> Inventory</a>
+      <p class="ui-eyebrow">Convenience Inventory</p>
       <h1>Import Products</h1>
-      <p>Upload an Excel or CSV product file, preview validation results, then confirm the import.</p>
+      <p class="ui-sub">Upload an Excel or CSV product file, preview validation results, then confirm the import.</p>
     </div>
-    <div class="inventory-header-actions">
-      <a class="button ghost compact" href="{% url 'inventory:sample_import_template' %}"><i data-lucide="download"></i> Product Sample</a>
-      <a class="button ghost compact" href="{% url 'inventory:sample_stock_update_template' %}"><i data-lucide="download-cloud"></i> Stock Update Sample</a>
+    <div class="ui-actions">
+      <a class="ui-btn" href="{% url 'inventory:sample_import_template' %}"><i data-lucide="download"></i> Product Sample</a>
+      <a class="ui-btn" href="{% url 'inventory:sample_stock_update_template' %}"><i data-lucide="download-cloud"></i> Stock Update Sample</a>
     </div>
   </header>
 
-  <section class="inventory-ledger-card">
+  <section class="ui-card pg-inv-narrow">
+    <div class="ui-card-head">
+      <div>
+        <h2>1. Upload file</h2>
+        <p>Nothing is saved until you confirm the preview.</p>
+      </div>
+    </div>
     <form method="post" enctype="multipart/form-data" class="ds-form">
       {% csrf_token %}
       {% include "core/partials/form_fields.html" %}
-      <button class="button primary" type="submit">Validate Import</button>
+      <div class="ui-form-actions">
+        <button class="ui-btn primary" type="submit"><i data-lucide="file-check-2"></i> Validate Import</button>
+      </div>
     </form>
   </section>
 
   {% if preview %}
-    <section class="inventory-ledger-card">
-      <div class="inventory-card-head">
-        <h2>Import Preview</h2>
-        <span>{{ preview.mode|default:"product_import" }} / {{ preview.valid_count }} valid / {{ preview.error_count }} with errors</span>
+    <section class="ui-card flush">
+      <div class="ui-card-head">
+        <div>
+          <h2>2. Import Preview</h2>
+          <p>{{ preview.mode|default:"product_import" }} / {{ preview.valid_count }} valid / {{ preview.error_count }} with errors</p>
+        </div>
+        {% if preview.error_count %}<span class="ui-tag bad">{{ preview.error_count }} with errors</span>{% else %}<span class="ui-tag good">All rows ready</span>{% endif %}
       </div>
-      <section class="stat-grid">
-        <div class="stat-tile green no-icon"><span class="stat-label">Creates</span><span class="stat-value">{{ preview.create_count }}</span></div>
-        <div class="stat-tile blue no-icon"><span class="stat-label">Updates</span><span class="stat-value">{{ preview.update_count }}</span></div>
-        <div class="stat-tile purple no-icon"><span class="stat-label">Stock Moves</span><span class="stat-value">{{ preview.stock_update_count }}</span></div>
-        <div class="stat-tile no-icon {% if preview.error_count %}red{% endif %}"><span class="stat-label">Errors</span><span class="stat-value">{{ preview.error_count }}</span></div>
-      </section>
-      <div class="pms-table-wrap">
-        <table class="pms-table">
-          <thead><tr><th>Row</th><th>Product</th><th>Category</th><th>SKU</th><th>Action</th><th>Status</th></tr></thead>
+      <div class="ui-kpis pg-inv-inner-kpis">
+        <div class="ui-kpi"><span class="ui-kpi-label"><i data-lucide="plus"></i> Creates</span><span class="ui-kpi-value">{{ preview.create_count }}</span></div>
+        <div class="ui-kpi"><span class="ui-kpi-label"><i data-lucide="refresh-cw"></i> Updates</span><span class="ui-kpi-value">{{ preview.update_count }}</span></div>
+        <div class="ui-kpi"><span class="ui-kpi-label"><i data-lucide="arrow-left-right"></i> Stock Moves</span><span class="ui-kpi-value">{{ preview.stock_update_count }}</span></div>
+        <div class="ui-kpi"><span class="ui-kpi-label"><i data-lucide="circle-alert"></i> Errors</span><span class="ui-kpi-value{% if preview.error_count %} pg-inv-bad{% endif %}">{{ preview.error_count }}</span></div>
+      </div>
+      <div class="ui-table-wrap">
+        <table class="ui-table">
+          <thead><tr><th class="num">Row</th><th>Product</th><th>Category</th><th>SKU</th><th>Action</th><th>Status</th></tr></thead>
           <tbody>
           {% for row in preview.rows %}
             <tr>
-              <td class="number-cell">{{ row.row_number }}</td>
-              <td>{{ row.product_name }}</td>
+              <td class="num">{{ row.row_number }}</td>
+              <td><span class="ui-cell-title">{{ row.product_name }}</span></td>
               <td>{{ row.category }}</td>
-              <td class="mono-cell">{{ row.sku|default:"-" }}</td>
+              <td class="pg-inv-mono">{{ row.sku|default:"-" }}</td>
               <td>{{ row.action }}</td>
-              <td>{% if row.errors %}<b class="status-badge danger-status">{{ row.error_text }}</b>{% else %}<b class="status-badge good-status">Ready</b>{% endif %}</td>
+              <td>{% if row.errors %}<span class="ui-tag bad pg-inv-wrap">{{ row.error_text }}</span>{% else %}<span class="ui-tag good">Ready</span>{% endif %}</td>
             </tr>
           {% endfor %}
           </tbody>
         </table>
       </div>
       {% if preview.valid_count %}
-        <form method="post" class="import-confirm-form">
+        <form method="post" class="import-confirm-form pg-inv-confirm">
           {% csrf_token %}
           <input type="hidden" name="confirm" value="1">
-          <button class="button primary" type="submit">Confirm Import</button>
+          <p class="ui-help">{{ preview.valid_count }} valid row{{ preview.valid_count|pluralize }} will be imported{% if preview.error_count %}; rows with errors are skipped{% endif %}.</p>
+          <button class="ui-btn primary" type="submit"><i data-lucide="check"></i> Confirm Import</button>
         </form>
       {% endif %}
     </section>

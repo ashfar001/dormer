@@ -482,3 +482,193 @@ class POSSaleTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.item.refresh_from_db()
         self.assertEqual(self.item.current_stock, 0)
+
+
+class POSOpenBillTests(TestCase):
+    """A checked-in guest keeps one running open bill that later purchases
+    are appended to, until it's settled at the POS."""
+
+    def setUp(self):
+        import json
+        from datetime import timedelta
+        from django.utils import timezone
+        from guests.models import Guest, GuestStay
+
+        self.json = json
+        self.property = Property.objects.create(name='Dormer Tab', code='tab-test')
+        self.user = get_user_model().objects.create_user(username='tab', password='pass12345')
+        self.user.staff_profile.property = self.property
+        self.user.staff_profile.role = StaffProfile.Role.RECEPTIONIST
+        self.user.staff_profile.save()
+        self.water = InventoryItem.objects.create(
+            property=self.property, name='Water', category=InventoryItem.Category.BEVERAGES,
+            current_stock=20, low_stock_threshold=1, selling_price=20,
+        )
+        self.chips = InventoryItem.objects.create(
+            property=self.property, name='Chips', category=InventoryItem.Category.FOOD_SNACKS,
+            current_stock=20, low_stock_threshold=1, selling_price=30,
+        )
+        self.guest = Guest.objects.create(
+            name='Asha Kumar', mobile_number='9999999999', address='Test', nationality='Indian',
+            gender=Guest.Gender.FEMALE, id_type='Passport', id_number='P123',
+        )
+        self.stay = GuestStay.objects.create(
+            guest=self.guest, property=self.property, status=GuestStay.Status.APPROVED,
+            check_in_date=timezone.localdate(), checkout_date=timezone.localdate() + timedelta(days=2),
+            guest_count=1, purpose_of_visit='Tourism',
+        )
+        self.walkin_guest = Guest.objects.create(
+            name='Old Guest', mobile_number='8888888888', address='Test', nationality='Indian',
+            gender=Guest.Gender.MALE, id_type='Passport', id_number='P999',
+        )
+        GuestStay.objects.create(
+            guest=self.walkin_guest, property=self.property, status=GuestStay.Status.CHECKED_OUT,
+            check_in_date=timezone.localdate() - timedelta(days=3), checkout_date=timezone.localdate() - timedelta(days=1),
+            guest_count=1, purpose_of_visit='Tourism',
+        )
+        self.client.login(username='tab', password='pass12345')
+
+    def _sale(self, cart, method='room_bill', guest=None, **extra):
+        body = {
+            'cart': [{'product_id': item.pk, 'quantity': qty} for item, qty in cart],
+            'payment_method': method,
+            'guest_id': (guest or self.guest).pk if guest is not False else None,
+            **extra,
+        }
+        return self.client.post(reverse('inventory:pos_api_sale'), data=self.json.dumps(body), content_type='application/json')
+
+    def _open_bills(self):
+        return GuestPurchase.objects.filter(guest=self.guest, payment_status=GuestPurchase.PaymentStatus.PENDING)
+
+    def test_repeat_purchases_append_to_one_open_bill(self):
+        first = self._sale([(self.water, 2)])
+        second = self._sale([(self.chips, 1), (self.water, 1)])
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertTrue(second.json()['open'])
+        self.assertEqual(first.json()['bill_number'], second.json()['bill_number'])
+        bill = self._open_bills().get()
+        self.assertEqual(bill.items.count(), 3)
+        self.assertEqual(bill.total, 90)
+        self.assertEqual(bill.stay, self.stay)
+        self.water.refresh_from_db()
+        self.assertEqual(self.water.current_stock, 17)
+        from finance.models import Payment
+        self.assertFalse(Payment.objects.exists())
+
+    def test_open_bill_requires_a_checked_in_guest(self):
+        for guest in (False, self.walkin_guest):
+            response = self._sale([(self.water, 1)], guest=guest)
+            self.assertEqual(response.status_code, 400)
+        self.water.refresh_from_db()
+        self.assertEqual(self.water.current_stock, 20)
+        self.assertFalse(GuestPurchase.objects.exists())
+
+    def test_settle_open_bill_takes_one_payment_and_closes_it(self):
+        from finance.models import Payment
+        self._sale([(self.water, 2)])
+        self._sale([(self.chips, 2)])
+        response = self.client.post(
+            reverse('inventory:pos_settle_open_bill', args=[self.guest.pk]),
+            data=self.json.dumps({'payment_method': 'upi', 'discount': '10'}),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 200)
+        bill = GuestPurchase.objects.get()
+        self.assertEqual(bill.payment_status, GuestPurchase.PaymentStatus.COLLECTED)
+        self.assertEqual(bill.total, 90)
+        self.assertIsNotNone(bill.settled_at)
+        payment = Payment.objects.get()
+        self.assertEqual(payment.amount, 90)
+        self.assertEqual(payment.method, Payment.Method.UPI)
+        self.assertIsNone(payment.stay)
+        # The next "add to bill" opens a fresh bill.
+        self._sale([(self.water, 1)])
+        self.assertEqual(self._open_bills().count(), 1)
+        self.assertNotEqual(self._open_bills().get().pk, bill.pk)
+
+    def test_settle_without_open_bill_is_rejected(self):
+        response = self.client.post(
+            reverse('inventory:pos_settle_open_bill', args=[self.guest.pk]),
+            data=self.json.dumps({'payment_method': 'cash'}), content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_charge_now_can_include_the_open_bill(self):
+        from finance.models import Payment
+        opened = self._sale([(self.water, 1)]).json()
+        response = self._sale([(self.chips, 1)], method='cash', settle_open_bill=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()['open'])
+        self.assertEqual(response.json()['bill_number'], opened['bill_number'])
+        bill = GuestPurchase.objects.get()
+        self.assertEqual(bill.items.count(), 2)
+        self.assertEqual(bill.payment_status, GuestPurchase.PaymentStatus.COLLECTED)
+        self.assertEqual(Payment.objects.get().amount, 50)
+
+    def test_charge_now_without_open_bill_is_a_plain_sale(self):
+        response = self._sale([(self.chips, 1)], method='card', settle_open_bill=True)
+        self.assertEqual(response.status_code, 200)
+        purchase = GuestPurchase.objects.get()
+        self.assertEqual(purchase.payment_status, GuestPurchase.PaymentStatus.COLLECTED)
+        self.assertEqual(purchase.total, 30)
+
+    def test_legacy_pending_purchases_are_merged_into_one_bill(self):
+        for _ in range(2):
+            GuestPurchase.objects.create(
+                property=self.property, guest=self.guest, bill_number=GuestPurchase.next_bill_number(),
+                payment_method=GuestPurchase.PaymentMethod.ROOM_BILL,
+                payment_status=GuestPurchase.PaymentStatus.PENDING,
+            )
+        self._sale([(self.water, 1)])
+        self.assertEqual(self._open_bills().count(), 1)
+        self.assertEqual(self._open_bills().get().total, 20)
+
+    def test_open_bills_endpoint_lists_only_this_property(self):
+        self._sale([(self.water, 1)])
+        other = Property.objects.create(name='Elsewhere', code='else')
+        GuestPurchase.objects.create(
+            property=other, guest=self.guest, bill_number=GuestPurchase.next_bill_number(),
+            payment_method=GuestPurchase.PaymentMethod.ROOM_BILL,
+            payment_status=GuestPurchase.PaymentStatus.PENDING, total=99,
+        )
+        bills = self.client.get(reverse('inventory:pos_open_bills')).json()['bills']
+        self.assertEqual(len(bills), 1)
+        self.assertEqual(bills[0]['guest_id'], self.guest.pk)
+        self.assertEqual(bills[0]['total'], '20.00')
+        self.assertTrue(bills[0]['active_stay'])
+        detail = self.client.get(reverse('inventory:pos_open_bill_detail', args=[self.guest.pk])).json()['bill']
+        self.assertEqual(detail['total'], '20.00')
+        self.assertEqual(detail['rounds'][0]['items'][0]['name'], 'Water')
+
+    def test_pos_page_preselects_guest_and_renders_open_bill(self):
+        self._sale([(self.water, 1)])
+        response = self.client.get(reverse('inventory:guest_purchase') + f'?guest={self.guest.pk}')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['preselect_guest']['id'], self.guest.pk)
+        self.assertTrue(response.context['preselect_guest']['active_stay'])
+        bill = self._open_bills().get()
+        bill_page = self.client.get(reverse('inventory:purchase_bill', args=[bill.pk]))
+        self.assertContains(bill_page, 'OPEN BILL')
+
+    def test_settled_open_bill_does_not_reduce_the_stay_checkout_balance(self):
+        from guests.billing import build_folio
+        from guests.services import compute_stay_balance
+        self.stay.room_price = 500
+        self.stay.save()
+        self._sale([(self.water, 2)])
+        self.client.post(
+            reverse('inventory:pos_settle_open_bill', args=[self.guest.pk]),
+            data=self.json.dumps({'payment_method': 'cash'}), content_type='application/json',
+        )
+        folio = build_folio(self.stay, purchase_statuses=[GuestPurchase.PaymentStatus.PENDING])
+        grand_total, _paid, balance = compute_stay_balance(self.stay)
+        self.assertEqual(folio['purchase_total'], 0)
+        self.assertEqual(folio['balance_due'], balance)
+        self.assertEqual(folio['balance_due'], grand_total)
+
+    def test_pos_guest_search_finds_guest_by_ticket(self):
+        response = self.client.get(reverse('inventory:pos_guest_search'), {'q': self.guest.ticket_code.lower()})
+        guests = response.json()['guests']
+        self.assertEqual([g['id'] for g in guests], [self.guest.pk])
+        self.assertEqual(guests[0]['ticket'], self.guest.ticket_code)

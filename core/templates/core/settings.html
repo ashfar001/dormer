@@ -1,50 +1,60 @@
 {% extends "core/base.html" %}
 {% block title %}Settings - The Dormer Community{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Configuration</p>
-    <h1>Settings</h1>
-    <p>Property scope, staff access, secure storage, and retention controls for the PMS.</p>
-  </div>
-</section>
+<div class="ui-page ca-page ca-settings">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Configuration</p>
+      <h1>Settings</h1>
+      <p class="ui-sub">Property scope, staff access, secure storage, and retention controls for the PMS.</p>
+    </div>
+  </header>
 
-{% include "core/partials/settings_tabs.html" with active_tab="properties" %}
+  {% include "core/partials/settings_tabs.html" with active_tab="properties" %}
 
-<section class="kpi-grid">
-  <article class="kpi-card"><small>Properties</small><strong>{{ properties|length }}</strong><span>Visible to current staff user</span></article>
-</section>
+  <section class="ui-kpis ca-kpis-inline" aria-label="Summary">
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="building-2"></i> Properties</span>
+      <span class="ui-kpi-value">{{ properties|length }}</span>
+      <span class="ui-kpi-sub">Visible to current staff user</span>
+    </div>
+  </section>
 
-<section class="panel">
-  <div class="panel-head"><div><h2>Property Scope</h2><p>Reception data is isolated by assigned property.</p></div></div>
-  <div class="pms-table-wrap">
-    <table class="pms-table settings-ledger">
-      <thead>
-        <tr>
-          <th>Property</th>
-          <th>Code</th>
-          <th>Address</th>
-          <th>Phone</th>
-          <th>Action</th>
-        </tr>
-      </thead>
-      <tbody>
-    {% for property in properties %}
-        <tr>
-          <td><strong>{{ property.name }}</strong></td>
-          <td class="mono-cell">{{ property.code }}</td>
-          <td class="truncate-cell">{{ property.address|default:"-" }}</td>
-          <td>{{ property.phone|default:"-" }}</td>
-          <td class="table-actions">
-            <a class="review-button" href="{% url 'properties:rooms_beds' %}">View beds</a>
-            <a class="button ghost compact" href="{% url 'properties:edit_property' property.pk %}">Edit</a>
-          </td>
-        </tr>
-    {% empty %}
-        <tr><td colspan="5"><p class="empty">No properties configured.</p></td></tr>
-    {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
+  <section class="ui-card flush">
+    <div class="ui-card-head">
+      <div><h2>Property Scope</h2><p>Reception data is isolated by assigned property.</p></div>
+    </div>
+    <div class="ui-table-wrap">
+      <table class="ui-table settings-ledger">
+        <thead>
+          <tr>
+            <th>Property</th>
+            <th>Code</th>
+            <th>Address</th>
+            <th>Phone</th>
+            <th class="ca-th-actions">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for property in properties %}
+          <tr>
+            <td><span class="ui-cell-title">{{ property.name }}</span></td>
+            <td><span class="ca-mono">{{ property.code }}</span></td>
+            <td class="ca-truncate">{{ property.address|default:"-" }}</td>
+            <td>{{ property.phone|default:"-" }}</td>
+            <td>
+              <div class="row-actions">
+                <a class="ui-btn sm subtle" href="{% url 'properties:rooms_beds' %}"><i data-lucide="bed-double"></i> View beds</a>
+                <a class="ui-btn sm" href="{% url 'properties:edit_property' property.pk %}"><i data-lucide="pencil"></i> Edit</a>
+              </div>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5"><div class="ui-empty"><i data-lucide="building-2"></i><strong>No properties configured.</strong></div></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
 {% endblock %}

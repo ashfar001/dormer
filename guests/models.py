@@ -13,6 +13,30 @@ from .countries import EXEMPT_NATIONALITIES
 from .storage import get_private_storage
 
 
+# No 0/O or 1/I/L, so a ticket read out at the desk can't be mistyped.
+TICKET_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+TICKET_LENGTH = 6
+
+
+def generate_ticket_code():
+    import secrets
+    return ''.join(secrets.choice(TICKET_ALPHABET) for _ in range(TICKET_LENGTH))
+
+
+def normalize_ticket_query(query):
+    """'#k7q-4mz' → 'K7Q4MZ' — how staff type a ticket vs how it's stored."""
+    return ''.join(ch for ch in query.upper() if ch.isalnum())
+
+
+def ticket_q(query, prefix=''):
+    """Q matching a (possibly partial, loosely typed) guest ticket code."""
+    from django.db.models import Q
+    code = normalize_ticket_query(query)
+    if not code:
+        return Q(pk__in=[])
+    return Q(**{f'{prefix}ticket_code__icontains': code})
+
+
 def private_upload_path(instance, filename):
     return f'guest_uploads/{instance.property_id or "unassigned"}/{uuid.uuid4()}_{filename}'
 
@@ -33,6 +57,8 @@ class Guest(models.Model):
     last_id_uploaded_at = models.DateTimeField(null=True, blank=True)
     date_of_birth = models.DateField(null=True, blank=True)
     is_foreign_national = models.BooleanField(default=False)
+    # Short code the guest can quote at the desk/POS instead of their name.
+    ticket_code = models.CharField(max_length=12, unique=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -41,6 +67,14 @@ class Guest(models.Model):
 
     def __str__(self):
         return f'{self.name} ({self.mobile_number})'
+
+    def save(self, *args, **kwargs):
+        if not self.ticket_code:
+            code = generate_ticket_code()
+            while Guest.objects.filter(ticket_code=code).exists():
+                code = generate_ticket_code()
+            self.ticket_code = code
+        super().save(*args, **kwargs)
 
     @property_decorator
     def requires_c_form(self):

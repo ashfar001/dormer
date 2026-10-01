@@ -1,5 +1,6 @@
-<p><b class="status-badge good-status">✅ Loyalty discount verified</b></p>
-<p>{{ redemption.discount_percent_applied }}% off ({{ redemption.tier.name }}) — new balance due: <strong>₹{{ folio.balance_due }}</strong>.</p>
+<div class="loyalty-flow">
+  <p class="ui-alert good"><i data-lucide="circle-check"></i><span><strong>Loyalty discount verified</strong><br>{{ redemption.discount_percent_applied }}% off ({{ redemption.tier.name }}) — new balance due: <strong>₹{{ folio.balance_due }}</strong>.</span></p>
+</div>
 {% if reload_to_refresh_bill %}
 <script>
   // The surrounding page (e.g. the checkout modal's bill/amount-paid

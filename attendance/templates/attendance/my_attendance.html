@@ -2,198 +2,93 @@
 {% load static %}
 {% block title %}My Attendance - Dormer PMS{% endblock %}
 {% block content %}
-{% if staff_shell %}
-<div class="sd">
-  <section class="sd-section">
-    <div class="sd-greeting">
+<div class="ui-page pg-att pg-att-mine">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">My Work</p>
       <h1>Attendance</h1>
-      <p class="sd-greeting-sub">Clock in and out at your assigned properties. Your device location must be within range.</p>
+      <p class="ui-sub">Clock in and out at your assigned properties. Your device location must be within range.</p>
     </div>
-    {% if 'team_attendance' in visible_nav %}
-      <a class="sd-link" href="{% url 'attendance:records' %}">Manage team attendance <i data-lucide="chevron-right"></i></a>
-    {% endif %}
-  </section>
+    <div class="ui-actions">
+      {% if staff_shell and 'team_attendance' in visible_nav %}
+        <a class="ui-btn subtle" href="{% url 'attendance:records' %}">Manage team attendance <i data-lucide="chevron-right"></i></a>
+      {% endif %}
+      <button class="ui-btn" type="button" data-enable-push
+              data-save-url="{% url 'attendance:save_push_subscription' %}"
+              data-csrf="{{ csrf_token }}" data-vapid-key="{{ vapid_public_key }}">
+        <i data-lucide="bell"></i> Enable clock-out reminders
+      </button>
+      <a class="ui-btn primary" href="{% url 'attendance:request_leave' %}"><i data-lucide="calendar-plus"></i> Request leave</a>
+    </div>
+  </header>
+  <p class="ui-help pg-att-push-note" id="push-status" role="status"></p>
 
-  <section class="sd-section">
-    <button class="sd-attend-cta ghost" type="button" data-enable-push
-            data-save-url="{% url 'attendance:save_push_subscription' %}"
-            data-csrf="{{ csrf_token }}" data-vapid-key="{{ vapid_public_key }}">
-      <i data-lucide="bell"></i> Enable clock-out reminders
-    </button>
-    <p class="sd-attend-note" id="push-status" role="status"></p>
-  </section>
+  {% if not staff_shell %}
+    {% include "attendance/_tabs.html" with active_tab="my_attendance" %}
+  {% endif %}
 
-  <section class="sd-section">
-    <h2 class="sd-h2">This period</h2>
-    <div class="sd-glance">
-      <article class="sd-stat">
-        <span class="sd-ico tone-primary"><i data-lucide="clock"></i></span>
-        <small>This Week</small>
-        <strong>{{ week_hours }}h</strong>
-        <em>hours worked</em>
-      </article>
-      <article class="sd-stat">
-        <span class="sd-ico tone-info"><i data-lucide="calendar-clock"></i></span>
-        <small>This Month</small>
-        <strong>{{ month_hours }}h</strong>
-        <em>hours worked</em>
-      </article>
-      <article class="sd-stat">
-        <span class="sd-ico tone-warning"><i data-lucide="calendar-x"></i></span>
-        <small>Leave Taken</small>
-        <strong>{{ leave_taken_this_year }}</strong>
-        <em>days this year</em>
-      </article>
+  <section class="ui-kpis" aria-label="This period">
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="clock"></i> This Week</span>
+      <span class="ui-kpi-value">{{ week_hours }}h</span>
+      <span class="ui-kpi-sub">hours worked</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="calendar-clock"></i> This Month</span>
+      <span class="ui-kpi-value">{{ month_hours }}h</span>
+      <span class="ui-kpi-sub">hours worked</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="calendar-x"></i> Leave Taken</span>
+      <span class="ui-kpi-value">{{ leave_taken_this_year }}</span>
+      <span class="ui-kpi-sub">days this year</span>
     </div>
   </section>
 
-  <section class="sd-section">
-    <h2 class="sd-h2">Today — {{ today|date:"d M Y" }}</h2>
-    <div class="sd-stack">
-      {% for row in rows %}
-        {% with assignment=row.assignment record=row.record sessions=row.sessions %}
-        <article class="sd-attend {% if record.clock_in_at and not record.clock_out_at %}sd-attend--in{% elif record.clock_out_at %}sd-attend--done{% else %}sd-attend--out{% endif %}">
-          <header>
-            <span class="sd-attend-mark" aria-hidden="true"><i data-lucide="map-pin"></i></span>
-            <div>
-              <small>{{ assignment.get_attendance_mode_display }}</small>
-              <strong>{{ assignment.property.name }}</strong>
-            </div>
-          </header>
-          <p class="sd-attend-note">
-            {% if sessions %}
-              {% for s in sessions %}
-                Session {{ forloop.counter }}: {{ s.clock_in_at|time:"h:i A" }}{% if s.clock_out_at %} — {{ s.clock_out_at|time:"h:i A" }}{% else %} — still clocked in{% endif %}{% if not forloop.last %}<br>{% endif %}
-              {% endfor %}
-              {% if row.today_hours %} · <strong>{{ row.today_hours }}h today</strong>{% endif %}
-            {% else %}
-              Not clocked in yet today.
-            {% endif %}
-          </p>
-          {% if row.is_flagged %}
-            <p class="sd-attend-alert sd-attend-alert--flagged">
-              <i data-lucide="flag"></i> Are you still there? Clocked in since {{ record.clock_in_at|time:"h:i A" }} — this shift has been flagged for your manager to review.
-            </p>
-          {% elif row.is_stale %}
-            <p class="sd-attend-alert" data-attendance-stale
-               data-stale-property="{{ assignment.property.name }}" data-stale-since="{{ record.clock_in_at|time:'h:i A' }}">
-              <i data-lucide="alarm-clock"></i> Are you still there? You've been clocked in since {{ record.clock_in_at|time:"h:i A" }} — clock out if your shift has ended.
-            </p>
-          {% endif %}
-          <p class="sd-attend-error" id="status-{{ assignment.property_id }}" role="status"></p>
-          {% if not record or record.clock_out_at %}
-            <button class="sd-attend-cta attendance-btn" type="button" data-action="clock-in"
-              data-url="{% url 'attendance:clock_in' assignment.property_id %}"
-              data-csrf="{{ csrf_token }}" data-status-target="status-{{ assignment.property_id }}"
-              data-confirm="Clock in at {{ assignment.property.name }}?">
-              <i data-lucide="log-in"></i> Clock In
-            </button>
-          {% elif assignment.attendance_mode == 'clock_in_out' and not record.clock_out_at %}
-            <button class="sd-attend-cta ghost attendance-btn" type="button" data-action="clock-out"
-              data-url="{% url 'attendance:clock_out' assignment.property_id %}"
-              data-csrf="{{ csrf_token }}" data-status-target="status-{{ assignment.property_id }}"
-              data-confirm="Clock out of {{ assignment.property.name }}?">
-              <i data-lucide="log-out"></i> Clock Out
-            </button>
-          {% endif %}
-        </article>
-        {% endwith %}
-      {% empty %}
-        <div class="sd-empty">
-          <span class="sd-ico tone-primary"><i data-lucide="map-pin-off"></i></span>
-          <strong>No property assignments</strong>
-          <p>Ask your manager or admin to assign you to a property.</p>
+  <div class="ui-grid main-side">
+    <section class="ui-card">
+      <div class="ui-card-head">
+        <div>
+          <h2>Today — {{ today|date:"d M Y" }}</h2>
+          <p>Your shifts at each assigned property</p>
         </div>
-      {% endfor %}
-    </div>
-  </section>
+      </div>
+      <div class="pg-att-shifts">
+        {% include "attendance/partials/status_rows.html" %}
+      </div>
+    </section>
 
-  <section class="sd-section">
-    <div class="sd-section-head">
-      <h2 class="sd-h2">Leave</h2>
-      <a class="sd-link" href="{% url 'attendance:request_leave' %}">Request <i data-lucide="chevron-right"></i></a>
-    </div>
-    {% if recent_leaves %}
-      <div class="sd-list">
-        {% for leave in recent_leaves %}
-          <div class="sd-leave-row">
-            <span class="sd-ico tone-accent"><i data-lucide="calendar-days"></i></span>
-            <span class="sd-row-body">
-              <strong>{{ leave.get_leave_type_display }} · {{ leave.start_date|date:"d M" }}{% if leave.end_date != leave.start_date %} – {{ leave.end_date|date:"d M" }}{% endif %}</strong>
-              <small>{{ leave.days }} day{{ leave.days|pluralize }}</small>
-            </span>
-            <span class="sd-leave-trailing">
+    <section class="ui-card">
+      <div class="ui-card-head">
+        <div>
+          <h2>Leave</h2>
+          <p>Your recent requests</p>
+        </div>
+        <a href="{% url 'attendance:request_leave' %}">Request <i data-lucide="chevron-right"></i></a>
+      </div>
+      {% if recent_leaves %}
+        <div class="ui-list">
+          {% for leave in recent_leaves %}
+            <div class="ui-list-row">
+              <span class="ui-avatar" aria-hidden="true"><i data-lucide="calendar-days"></i></span>
+              <span>
+                <span class="ui-cell-title">{{ leave.get_leave_type_display }} · {{ leave.start_date|date:"d M" }}{% if leave.end_date != leave.start_date %} – {{ leave.end_date|date:"d M" }}{% endif %}</span>
+                <span class="ui-cell-sub">{{ leave.days }} day{{ leave.days|pluralize }} · requested {{ leave.created_at|date:"d M" }}</span>
+              </span>
               <b class="status-badge {{ leave.status_css_class }}">{{ leave.get_status_display }}</b>
-              <time>{{ leave.created_at|date:"d M" }}</time>
-            </span>
-          </div>
-        {% endfor %}
-      </div>
-    {% else %}
-      <div class="sd-empty">
-        <span class="sd-ico tone-accent"><i data-lucide="calendar-days"></i></span>
-        <strong>No leave requests yet</strong>
-        <p>Requests you submit will show up here.</p>
-      </div>
-    {% endif %}
-  </section>
-</div>
-
-{% else %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">My Work</p>
-    <h1>Attendance</h1>
-    <p>Clock in and out at your assigned properties. Your device location must be within range.</p>
-  </div>
-</section>
-
-{% include "attendance/_tabs.html" with active_tab="my_attendance" %}
-
-<section class="ds-field-row" style="align-items:center;gap:1rem;margin-bottom:1rem">
-  <button class="button ghost compact" type="button" data-enable-push
-          data-save-url="{% url 'attendance:save_push_subscription' %}"
-          data-csrf="{{ csrf_token }}" data-vapid-key="{{ vapid_public_key }}">
-    <i data-lucide="bell"></i> Enable clock-out reminders
-  </button>
-  <span id="push-status" role="status" class="muted"></span>
-</section>
-
-<section class="kpi-grid">
-  <article class="kpi-card good"><small>This Week</small><strong>{{ week_hours }}h</strong><span>hours worked</span></article>
-  <article class="kpi-card"><small>This Month</small><strong>{{ month_hours }}h</strong><span>hours worked</span></article>
-  <article class="kpi-card"><small>Leave Taken</small><strong>{{ leave_taken_this_year }}</strong><span>days this year</span></article>
-</section>
-
-<section class="ops-grid">
-  <article class="panel">
-    <div class="panel-head"><div><h2>Today — {{ today|date:"d M Y" }}</h2></div></div>
-    <div class="pms-table-wrap">
-      {% include "attendance/partials/status_rows.html" %}
-    </div>
-  </article>
-
-  <aside class="ops-right">
-    <article class="panel">
-      <div class="panel-head"><div><h2>Leave</h2><p>Your recent requests</p></div><a class="button primary compact" href="{% url 'attendance:request_leave' %}"><i data-lucide="calendar-plus"></i> Request leave</a></div>
-      <div class="activity-feed">
-        {% for leave in recent_leaves %}
-          <article>
-            <span class="feed-dot"></span>
-            <div>
-              <strong>{{ leave.get_leave_type_display }} · {{ leave.start_date|date:"d M" }}{% if leave.end_date != leave.start_date %} – {{ leave.end_date|date:"d M" }}{% endif %}</strong>
-              <p><b class="status-badge {{ leave.status_css_class }}">{{ leave.get_status_display }}</b> {{ leave.days }} day{{ leave.days|pluralize }}</p>
             </div>
-            <time>{{ leave.created_at|date:"d M" }}</time>
-          </article>
-        {% empty %}
-          <p class="empty">No leave requests yet.</p>
-        {% endfor %}
-      </div>
-    </article>
-  </aside>
-</section>
-{% endif %}
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="ui-empty">
+          <i data-lucide="calendar-days"></i>
+          <strong>No leave requests yet</strong>
+          <span>Requests you submit will show up here.</span>
+        </div>
+      {% endif %}
+    </section>
+  </div>
+</div>
 <script src="{% static 'core/js/attendance.js' %}"></script>
 <script src="{% static 'core/js/push-notifications.js' %}"></script>
 {% endblock %}

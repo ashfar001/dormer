@@ -1,16 +1,18 @@
 {% extends "core/base.html" %}
 {% block title %}Storage - Settings{% endblock %}
 {% block content %}
-<section class="screen-header"><div><p class="section-kicker">Configuration</p><h1>Settings</h1></div></section>
-{% include "core/partials/settings_tabs.html" with active_tab="storage" %}
-<section class="panel">
-  <div class="panel-head"><div><h2>Secure Storage</h2><p>Guest ID documents and live photos never sit on a public media URL.</p></div></div>
-  <div class="settings-list">
-    <article><strong>Private file root</strong><span>{{ private_media_root }}</span></article>
-    <article><strong>Public media root</strong><span>{{ media_root }}</span></article>
-    <article><strong>Deployment</strong><span>{% if is_hosted %}Hosted (Render persistent disk){% else %}Local development{% endif %}</span></article>
-    <article><strong>Public media access</strong><span>Blocked for guest ID and live photo files</span></article>
-    <article><strong>Document access</strong><span>Served only through authenticated, property-scoped, audit-logged views</span></article>
-  </div>
-</section>
+<div class="ui-page ca-page ca-settings">
+  <header class="ui-page-head"><div><p class="ui-eyebrow">Configuration</p><h1>Settings</h1></div></header>
+  {% include "core/partials/settings_tabs.html" with active_tab="storage" %}
+  <section class="ui-card">
+    <div class="ui-card-head"><div><h2>Secure Storage</h2><p>Guest ID documents and live photos never sit on a public media URL.</p></div></div>
+    <dl class="ca-kv">
+      <div><dt>Private file root</dt><dd><span class="ca-mono">{{ private_media_root }}</span></dd></div>
+      <div><dt>Public media root</dt><dd><span class="ca-mono">{{ media_root }}</span></dd></div>
+      <div><dt>Deployment</dt><dd>{% if is_hosted %}<span class="ui-tag info">Hosted</span> <span class="ca-kv-note">Render persistent disk</span>{% else %}<span class="ui-tag">Local development</span>{% endif %}</dd></div>
+      <div><dt>Public media access</dt><dd><span class="ui-tag good"><i data-lucide="lock"></i> Blocked</span> <span class="ca-kv-note">for guest ID and live photo files</span></dd></div>
+      <div><dt>Document access</dt><dd>Served only through authenticated, property-scoped, audit-logged views</dd></div>
+    </dl>
+  </section>
+</div>
 {% endblock %}

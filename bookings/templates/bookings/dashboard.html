@@ -1,101 +1,135 @@
 {% extends "core/base.html" %}
 {% block title %}Bookings - The Dormer Community{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Bookings</p>
-    <h1>Reservations</h1>
-    <p>Manual, website, OTA, and channel-imported reservation pipeline.</p>
-  </div>
-  <a class="button ghost compact" href="{% url 'integrations:dashboard' %}"><i data-lucide="plug-zap"></i> Integrations</a>
-  <a class="button primary compact" href="{% url 'bookings:add_booking' %}"><i data-lucide="calendar-plus"></i> New Booking</a>
-</section>
+<div class="ui-page pg-bookings">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Bookings</p>
+      <h1>Reservations</h1>
+      <p class="ui-sub">Manual, website, OTA, and channel-imported reservation pipeline.</p>
+    </div>
+    <div class="ui-actions">
+      <a class="ui-btn" href="{% url 'integrations:dashboard' %}"><i data-lucide="plug-zap"></i> Integrations</a>
+      <a class="ui-btn primary" href="{% url 'bookings:add_booking' %}"><i data-lucide="calendar-plus"></i> New Booking</a>
+    </div>
+  </header>
 
-<section class="kpi-grid">
-  <article class="kpi-card"><small>Arrivals Today</small><strong>{{ arrivals_today_count }}</strong><span>Booked check-ins for today</span></article>
-  <article class="kpi-card {% if awaiting_checkin_count %}urgent{% endif %}"><small>Awaiting Check-in</small><strong>{{ awaiting_checkin_count }}</strong><span>Reserved, not yet on-site</span></article>
-  <article class="kpi-card {% if unpriced_count %}urgent{% endif %}"><small>Unpriced Bookings</small><strong>{{ unpriced_count }}</strong><span>Missing a room price</span></article>
-  <article class="kpi-card {% if pending_channel_count %}urgent{% endif %}"><small>Channel Reservations</small><strong>{{ pending_channel_count }}</strong><span>New, not yet matched</span></article>
-</section>
+  <section class="ui-kpis" aria-label="Booking summary">
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="log-in"></i> Arrivals Today</span>
+      <span class="ui-kpi-value">{{ arrivals_today_count }}</span>
+      <span class="ui-kpi-sub">Booked check-ins for today</span>
+    </div>
+    <div class="ui-kpi{% if awaiting_checkin_count %} is-urgent{% endif %}">
+      <span class="ui-kpi-label"><i data-lucide="hourglass"></i> Awaiting Check-in</span>
+      <span class="ui-kpi-value">{{ awaiting_checkin_count }}</span>
+      <span class="ui-kpi-sub">{% if awaiting_checkin_count %}<span class="ui-tag warn">Needs action</span> {% endif %}Reserved, not yet on-site</span>
+    </div>
+    <div class="ui-kpi{% if unpriced_count %} is-urgent{% endif %}">
+      <span class="ui-kpi-label"><i data-lucide="indian-rupee"></i> Unpriced Bookings</span>
+      <span class="ui-kpi-value">{{ unpriced_count }}</span>
+      <span class="ui-kpi-sub">{% if unpriced_count %}<span class="ui-tag warn">Needs action</span> {% endif %}Missing a room price</span>
+    </div>
+    <div class="ui-kpi{% if pending_channel_count %} is-urgent{% endif %}">
+      <span class="ui-kpi-label"><i data-lucide="plug-zap"></i> Channel Reservations</span>
+      <span class="ui-kpi-value">{{ pending_channel_count }}</span>
+      <span class="ui-kpi-sub">{% if pending_channel_count %}<span class="ui-tag warn">Needs action</span> {% endif %}New, not yet matched</span>
+    </div>
+  </section>
 
-<section class="header-actions" style="justify-content:flex-start;gap:10px;">
-  <a class="button {% if not status_filter %}primary{% else %}ghost{% endif %} compact" href="{% url 'bookings:dashboard' %}">All</a>
-  {% for value, label in status_choices %}
-  <a class="button {% if status_filter == value %}primary{% else %}ghost{% endif %} compact" href="?status={{ value }}">{{ label }}</a>
-  {% endfor %}
-</section>
-
-<section class="module-grid module-grid-bookings">
-  <article class="premium-card">
-    <div class="card-head"><h2>PMS Bookings</h2><span>Internal reservations</span></div>
-    <div class="pms-table-wrap">
-      <table class="pms-table bookings-ledger">
-        <thead>
-          <tr>
-            <th>Guest</th>
-            <th>Mobile</th>
-            <th>Source</th>
-            <th>Dates</th>
-            <th>Bed/Room</th>
-            <th>Status</th>
-            <th>Payment</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-        <tbody>
-      {% for booking in bookings %}
-          <tr>
-            <td><strong>{% if booking.guest %}{{ booking.guest.name }}{% else %}Guest pending{% endif %}</strong></td>
-            <td class="mono-cell">{% if booking.guest %}{{ booking.guest.mobile_number }}{% else %}-{% endif %}</td>
-            <td><b class="status-badge">{{ booking.get_booking_type_display }}</b></td>
-            <td>{{ booking.check_in_date|date:"d M, Y" }} - {{ booking.checkout_date|date:"d M, Y" }}</td>
-            <td>{% if booking.room %}{{ booking.room.name }}{% else %}Assign at check-in{% endif %}</td>
-            <td><b class="status-badge {% if booking.status == 'checked_in' %}good-status{% elif booking.status == 'cancelled' or booking.status == 'no_show' %}danger-status{% else %}warn{% endif %}">{{ booking.get_status_display }}</b></td>
-            <td><b class="status-badge">{% if booking.price %}₹{{ booking.price }}{% else %}Pending{% endif %}</b></td>
-            <td class="table-actions">
-              {% if booking.status == 'reserved' and booking.guest %}
-                <div class="action-dropdown" data-dropdown>
-                  <button class="action-btn" type="button" title="More actions" data-dropdown-trigger><i data-lucide="ellipsis"></i></button>
-                  <div class="action-dropdown-menu is-fixed">
-                    <form method="post" action="{% url 'bookings:start_checkin' booking.pk %}">
-                      {% csrf_token %}
-                      <button type="submit"><i data-lucide="log-in"></i> Start check-in</button>
-                    </form>
-                    <form method="post" action="{% url 'bookings:mark_no_show' booking.pk %}" data-confirm="Mark this booking as a no-show?">
-                      {% csrf_token %}
-                      <button type="submit"><i data-lucide="user-x"></i> No-show</button>
-                    </form>
-                    <form method="post" action="{% url 'bookings:cancel' booking.pk %}" data-confirm="Cancel this booking?">
-                      {% csrf_token %}
-                      <button type="submit"><i data-lucide="x-circle"></i> Cancel</button>
-                    </form>
+  <div class="ui-grid main-side">
+    <section class="ui-card flush">
+      <div class="ui-card-head">
+        <div><h2>PMS Bookings</h2><p>Internal reservations</p></div>
+      </div>
+      <div class="pg-bookings-filter">
+        <nav class="ui-tabs" aria-label="Filter by status">
+          <a href="{% url 'bookings:dashboard' %}"{% if not status_filter %} class="active" aria-current="page"{% endif %}>All</a>
+          {% for value, label in status_choices %}
+          <a href="?status={{ value }}"{% if status_filter == value %} class="active" aria-current="page"{% endif %}>{{ label }}</a>
+          {% endfor %}
+        </nav>
+      </div>
+      <div class="ui-table-wrap pms-table-wrap">
+        <table class="ui-table bookings-ledger">
+          <thead>
+            <tr>
+              <th>Guest</th>
+              <th>Mobile</th>
+              <th>Source</th>
+              <th>Dates</th>
+              <th>Bed/Room</th>
+              <th>Status</th>
+              <th>Payment</th>
+              <th class="pg-th-right">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+        {% for booking in bookings %}
+            <tr>
+              <td><span class="ui-cell-title">{% if booking.guest %}{{ booking.guest.name }}{% else %}Guest pending{% endif %}</span></td>
+              <td class="pg-mono">{% if booking.guest %}{{ booking.guest.mobile_number }}{% else %}-{% endif %}</td>
+              <td><span class="ui-tag">{{ booking.get_booking_type_display }}</span></td>
+              <td class="pg-nowrap">{{ booking.check_in_date|date:"d M, Y" }} - {{ booking.checkout_date|date:"d M, Y" }}</td>
+              <td>{% if booking.room %}{{ booking.room.name }}{% else %}<span class="ui-muted">Assign at check-in</span>{% endif %}</td>
+              <td><span class="ui-tag {% if booking.status == 'checked_in' %}good{% elif booking.status == 'cancelled' or booking.status == 'no_show' %}bad{% else %}warn{% endif %}">{{ booking.get_status_display }}</span></td>
+              <td>{% if booking.price %}<strong>₹{{ booking.price }}</strong>{% else %}<span class="ui-tag warn">Pending</span>{% endif %}</td>
+              <td>
+                <div class="row-actions">
+                {% if booking.status == 'reserved' and booking.guest %}
+                  <div class="action-dropdown" data-dropdown>
+                    <button class="ui-icon-btn" type="button" title="More actions" aria-label="More actions" data-dropdown-trigger><i data-lucide="ellipsis"></i></button>
+                    <div class="action-dropdown-menu is-fixed">
+                      <form method="post" action="{% url 'bookings:start_checkin' booking.pk %}">
+                        {% csrf_token %}
+                        <button type="submit"><i data-lucide="log-in"></i> Start check-in</button>
+                      </form>
+                      <form method="post" action="{% url 'bookings:mark_no_show' booking.pk %}" data-confirm="Mark this booking as a no-show?">
+                        {% csrf_token %}
+                        <button type="submit"><i data-lucide="user-x"></i> No-show</button>
+                      </form>
+                      <form method="post" action="{% url 'bookings:cancel' booking.pk %}" data-confirm="Cancel this booking?">
+                        {% csrf_token %}
+                        <button type="submit" class="is-danger"><i data-lucide="x-circle"></i> Cancel</button>
+                      </form>
+                    </div>
                   </div>
+                {% else %}
+                  <a class="ui-btn sm" href="{% url 'reception:dashboard' %}">Open Queue</a>
+                {% endif %}
                 </div>
-              {% else %}
-                <a class="review-button" href="{% url 'reception:dashboard' %}">Open Queue</a>
-              {% endif %}
-            </td>
-          </tr>
-      {% empty %}
-          <tr><td colspan="8"><p class="empty">{% if status_filter %}No {{ status_filter }} bookings.{% else %}No internal bookings yet. New manual and QR bookings will appear here.{% endif %}</p></td></tr>
-      {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% include "core/partials/pagination.html" with page_obj=bookings %}
-  </article>
+              </td>
+            </tr>
+        {% empty %}
+            <tr><td colspan="8"><div class="ui-empty"><i data-lucide="calendar-x"></i><p class="empty">{% if status_filter %}No {{ status_filter }} bookings.{% else %}No internal bookings yet. New manual and QR bookings will appear here.{% endif %}</p></div></td></tr>
+        {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="pg-bookings-pager">{% include "core/partials/pagination.html" with page_obj=bookings %}</div>
+    </section>
 
-  <article class="premium-card">
-    <div class="card-head"><h2>Channel Reservations</h2><span>Imported OTA queue</span></div>
-    <div class="activity-feed premium-feed">
-      {% for reservation in channel_reservations %}
-        <article><span class="feed-icon"><i data-lucide="calendar-check"></i></span><div><strong>{{ reservation.guest_name }}</strong><p>{{ reservation.integration.get_provider_display|default:"Channel" }} / {{ reservation.check_in_date }}</p></div><time>{{ reservation.get_status_display }}</time></article>
-      {% empty %}
-        <article><span class="feed-icon"><i data-lucide="calendar-check"></i></span><div><strong>No channel reservations</strong><p>Connect integrations to stage OTA imports.</p></div><time>Ready</time></article>
-      {% endfor %}
-    </div>
-  </article>
-</section>
+    <section class="ui-card">
+      <div class="ui-card-head"><div><h2>Channel Reservations</h2><p>Imported OTA queue</p></div></div>
+      <div class="ui-list">
+        {% for reservation in channel_reservations %}
+          <div class="ui-list-row">
+            <span class="ui-avatar"><i data-lucide="calendar-check"></i></span>
+            <span><span class="ui-cell-title">{{ reservation.guest_name }}</span><span class="ui-cell-sub">{{ reservation.integration.get_provider_display|default:"Channel" }} / {{ reservation.check_in_date }}</span></span>
+            <span class="ui-tag {% if reservation.status == 'new' %}warn{% elif reservation.status == 'error' or reservation.status == 'cancelled' %}bad{% else %}good{% endif %}">{{ reservation.get_status_display }}</span>
+          </div>
+        {% empty %}
+          <div class="ui-empty">
+            <i data-lucide="calendar-check"></i>
+            <strong>No channel reservations</strong>
+            <p>Connect integrations to stage OTA imports.</p>
+            <span class="ui-tag">Ready</span>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+</div>
 
 <script>
 // ── Dropdown toggle ── (same pattern as guests/templates/reception/guest_register.html,

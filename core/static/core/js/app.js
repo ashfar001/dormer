@@ -23,11 +23,42 @@
     const backdrop = document.querySelector('[data-sidebar-backdrop]');
 
     if (shell && toggle) {
+      var syncToggle = function () {
+        var collapsed = shell.classList.contains('sidebar-collapsed');
+        toggle.setAttribute('aria-expanded', String(!collapsed));
+        toggle.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+        toggle.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+      };
+      try {
+        if (localStorage.getItem('shell.sidebarCollapsed') === '1') shell.classList.add('sidebar-collapsed');
+      } catch (e) { /* storage unavailable */ }
+      syncToggle();
       toggle.addEventListener('click', function () {
         shell.classList.toggle('sidebar-collapsed');
-        toggle.setAttribute('aria-expanded', String(!shell.classList.contains('sidebar-collapsed')));
+        syncToggle();
+        try {
+          localStorage.setItem('shell.sidebarCollapsed', shell.classList.contains('sidebar-collapsed') ? '1' : '0');
+        } catch (e) { /* storage unavailable */ }
       });
     }
+
+    // "/" jumps to the global guest search (unless you're already typing).
+    var globalSearch = document.querySelector('[data-global-search]');
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && shell) shell.classList.remove('mobile-sidebar-open');
+      if (!globalSearch || event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      var target = event.target;
+      if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      event.preventDefault();
+      globalSearch.focus();
+    });
+
+    // Close the account menu when clicking anywhere else.
+    document.addEventListener('click', function (event) {
+      document.querySelectorAll('details.tb-user[open]').forEach(function (menu) {
+        if (!menu.contains(event.target)) menu.removeAttribute('open');
+      });
+    });
     if (shell && mobileToggle) {
       mobileToggle.addEventListener('click', function () {
         shell.classList.add('mobile-sidebar-open');
@@ -39,7 +70,7 @@
       });
     }
     if (shell) {
-      document.querySelectorAll('.side-nav a').forEach(function (link) {
+      document.querySelectorAll('.side-nav a, .sn-nav a').forEach(function (link) {
         link.addEventListener('click', function () {
           shell.classList.remove('mobile-sidebar-open');
         });
@@ -263,25 +294,44 @@
     // <form> to fetch() its action and swap the response HTML into the
     // container, instead of a normal full-page submit. Used by the loyalty
     // discount redemption flow (both its standalone page and the panel
-    // embedded in the checkout modal) — the CSRF token is read straight off
+    // embedded in the checkout modal) and by the Bed Map's status dropdowns
+    // (a click there used to reload/re-scroll the whole Stay Calendar page
+    // and re-collapse the section) — the CSRF token is read straight off
     // each form's own {% csrf_token %} hidden input, so no page-specific
-    // wiring is needed beyond adding the attribute.
+    // wiring is needed beyond adding the attribute. The X-Requested-With
+    // header lets a view tell this fetch apart from a plain (JS-disabled)
+    // form submit and answer with just the fragment instead of a redirect.
     document.querySelectorAll('[data-partial-swap]').forEach(function (panel) {
       panel.addEventListener('submit', function (event) {
         const form = event.target.closest('form');
         if (!form || !panel.contains(form)) return;
         event.preventDefault();
         const csrfInput = form.querySelector('input[name="csrfmiddlewaretoken"]');
-        const submitBtn = form.querySelector('button[type="submit"]');
-        if (submitBtn) submitBtn.disabled = true;
+        // Pass the submitter (event.submitter) through to FormData — some
+        // forms here have several same-name submit buttons distinguished
+        // only by *which* one was clicked (e.g. the bulk status chips), and
+        // plain `new FormData(form)` silently drops that value.
+        const formData = new FormData(form, event.submitter || undefined);
+        const scrollTop = panel.scrollTop;
+        panel.classList.add('is-saving');
+        // Disable every control in the form, not just a submit button —
+        // several of this panel's forms submit from a <select>'s onchange
+        // with no submit button at all, and everything gets replaced by
+        // the response anyway.
+        Array.prototype.forEach.call(form.elements, function (el) { el.disabled = true; });
         fetch(form.action, {
           method: 'POST',
-          headers: csrfInput ? { 'X-CSRFToken': csrfInput.value } : {},
-          body: new FormData(form),
+          headers: Object.assign(
+            { 'X-Requested-With': 'fetch' },
+            csrfInput ? { 'X-CSRFToken': csrfInput.value } : {}
+          ),
+          body: formData,
         })
           .then(function (response) { return response.text(); })
           .then(function (html) {
+            panel.classList.remove('is-saving');
             panel.innerHTML = html;
+            panel.scrollTop = scrollTop;
             hydrateIcons();
             // <script> tags set via innerHTML are inert — the browser
             // never runs them — so re-create each one to actually execute
@@ -296,6 +346,7 @@
             });
           })
           .catch(function () {
+            panel.classList.remove('is-saving');
             panel.innerHTML = '<p class="ds-field-error">Something went wrong. Please try again.</p>';
           });
       });

@@ -1,12 +1,98 @@
 {% extends "core/base.html" %}
 {% block title %}New Booking{% endblock %}
 {% block content %}
-<section class="screen-header"><div><p class="section-kicker">Bookings</p><h1>New Booking</h1></div></section>
-<section class="premium-card form-card-narrow">
-  <form method="post" class="ds-form">
+<div class="ui-page pg-form pg-booking-form">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'bookings:dashboard' %}"><i data-lucide="arrow-left"></i> Back to bookings</a>
+      <p class="ui-eyebrow">Bookings</p>
+      <h1>New Booking</h1>
+      <p class="ui-sub">Reserve a bed ahead of arrival. You can start the guest check-in from the bookings list.</p>
+    </div>
+  </header>
+
+  <form method="post" class="ds-form ui-form pg-form-card" data-booking-form>
     {% csrf_token %}
-    {% include "core/partials/form_fields.html" %}
-    <button class="button primary" type="submit"><i data-lucide="calendar-plus"></i> Save booking</button>
+    {% if form.non_field_errors %}
+      <div class="ui-alert bad"><i data-lucide="circle-alert"></i><span>{{ form.non_field_errors|join:" " }}</span></div>
+    {% endif %}
+
+    <section class="ui-card">
+      <div class="ui-card-head">
+        <div>
+          <h2>Guest</h2>
+          <p>Pick someone already registered, or register a new guest here.</p>
+        </div>
+      </div>
+
+      <div class="ui-tabs bk-guest-mode" role="radiogroup" aria-label="Guest type">
+        {% for choice in form.guest_mode %}
+          <label class="bk-mode-option">
+            {{ choice.tag }}
+            <span>{% if choice.data.value == 'new' %}<i data-lucide="user-plus"></i>{% else %}<i data-lucide="users-round"></i>{% endif %} {{ choice.choice_label }}</span>
+          </label>
+        {% endfor %}
+      </div>
+
+      <div class="bk-panel" data-guest-panel="existing">
+        {% include "bookings/partials/field.html" with field=form.guest %}
+        <p class="ui-help">Leave empty to add the guest later; the booking shows as "Guest pending".</p>
+      </div>
+
+      <div class="bk-panel" data-guest-panel="new">
+        <div class="ui-form-grid">
+          {% include "bookings/partials/field.html" with field=form.new_guest_name %}
+          {% include "bookings/partials/field.html" with field=form.new_guest_mobile %}
+          {% include "bookings/partials/field.html" with field=form.new_guest_gender %}
+          {% include "bookings/partials/field.html" with field=form.new_guest_nationality %}
+        </div>
+        <p class="ui-help"><i data-lucide="info"></i> ID and address are collected when the guest checks in. A guest ticket is created straight away.</p>
+      </div>
+    </section>
+
+    <section class="ui-card">
+      <div class="ui-card-head">
+        <div>
+          <h2>Booking details</h2>
+          <p>Room, dates and price for this reservation.</p>
+        </div>
+      </div>
+      <div class="ui-form-grid">
+        {% include "bookings/partials/field.html" with field=form.room %}
+        {% include "bookings/partials/field.html" with field=form.booking_type %}
+        {% include "bookings/partials/field.html" with field=form.check_in_date %}
+        {% include "bookings/partials/field.html" with field=form.checkout_date %}
+        {% include "bookings/partials/field.html" with field=form.guest_count %}
+        {% include "bookings/partials/field.html" with field=form.price %}
+        {% include "bookings/partials/field.html" with field=form.notes extra_class="full" %}
+      </div>
+    </section>
+
+    <div class="ui-form-actions">
+      <a class="ui-btn subtle" href="{% url 'bookings:dashboard' %}">Cancel</a>
+      <button class="ui-btn primary" type="submit"><i data-lucide="calendar-plus"></i> Save booking</button>
+    </div>
   </form>
-</section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var form = document.querySelector('[data-booking-form]');
+  if (!form) return;
+  var radios = form.querySelectorAll('input[name="guest_mode"]');
+  function sync() {
+    var checked = form.querySelector('input[name="guest_mode"]:checked');
+    var mode = checked ? checked.value : 'existing';
+    form.querySelectorAll('[data-guest-panel]').forEach(function (panel) {
+      panel.hidden = panel.dataset.guestPanel !== mode;
+    });
+    radios.forEach(function (radio) {
+      radio.closest('.bk-mode-option').classList.toggle('active', radio.checked);
+    });
+  }
+  radios.forEach(function (radio) { radio.addEventListener('change', sync); });
+  sync();
+})();
+</script>
 {% endblock %}

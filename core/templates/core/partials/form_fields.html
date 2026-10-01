@@ -1,9 +1,19 @@
 {% for field in form %}
-  <div class="ds-field">
-    {{ field.label_tag }}
-    {{ field }}
-    {% if field.help_text %}<p class="ds-field-help">{{ field.help_text }}</p>{% endif %}
-    {% if field.errors %}<p class="ds-field-error">{{ field.errors|join:", " }}</p>{% endif %}
-  </div>
+  {% if field.is_hidden %}
+    {{ field }}{% if field.errors %}<p class="ds-field-error ui-error">{{ field.label }}: {{ field.errors|join:", " }}</p>{% endif %}
+  {% elif field.widget_type == 'checkbox' %}
+    <div class="ds-field ui-field ca-field-check">
+      <label class="ui-check" for="{{ field.id_for_label }}">{{ field }} <span>{{ field.label }}</span></label>
+      {% if field.help_text %}<p class="ds-field-help ui-help"{% if field.auto_id %} id="{{ field.auto_id }}_helptext"{% endif %}>{{ field.help_text }}</p>{% endif %}
+      {% if field.errors %}<p class="ds-field-error ui-error">{{ field.errors|join:", " }}</p>{% endif %}
+    </div>
+  {% else %}
+    <div class="ds-field ui-field{% if field.widget_type == 'checkboxselectmultiple' or field.widget_type == 'radioselect' %} ca-field-choices{% endif %}{% if field.errors %} has-error{% endif %}">
+      <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+      {{ field }}
+      {% if field.help_text %}<p class="ds-field-help ui-help"{% if field.auto_id %} id="{{ field.auto_id }}_helptext"{% endif %}>{{ field.help_text }}</p>{% endif %}
+      {% if field.errors %}<p class="ds-field-error ui-error">{{ field.errors|join:", " }}</p>{% endif %}
+    </div>
+  {% endif %}
 {% endfor %}
-{% if form.non_field_errors %}<p class="ds-field-error">{{ form.non_field_errors|join:", " }}</p>{% endif %}
+{% if form.non_field_errors %}<p class="ds-field-error ui-alert bad" role="alert">{{ form.non_field_errors|join:", " }}</p>{% endif %}

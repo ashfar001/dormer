@@ -1,37 +1,51 @@
 {% extends "core/base.html" %}
 {% block title %}Active Stays - The Dormer Community{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">During Stay</p>
-    <h1>Active Stays</h1>
-    <p>Manage room changes, payments, notes, guest issues, and checkout.</p>
-  </div>
-</section>
-<section class="premium-card">
-  <div class="pms-table-wrap">
-    <table class="pms-table stay-ledger">
-      <thead>
-        <tr><th>Guest</th><th>Room / Bed</th><th>Dates</th><th>Payment</th><th>Action</th></tr>
-      </thead>
-      <tbody>
-    {% for stay in stays %}
-        <tr>
-          <td><span class="guest-cell"><span class="avatar">{{ stay.guest.name|first }}</span><strong>{{ stay.guest.name }}</strong></span></td>
-          <td>{{ stay.bed_label|default:"Unassigned" }}</td>
-          <td>
-            {{ stay.check_in_date|date:"d M" }} - {{ stay.checkout_date|date:"d M, Y" }}
-            {% if stay.checkout_date < today %}<b class="status-badge warn">Overstay</b>{% endif %}
-          </td>
-          <td><b class="status-badge {% if stay.payment_status == 'paid' %}good-status{% else %}warn{% endif %}">{{ stay.get_payment_status_display }}</b></td>
-          <td><a class="review-button" href="{% url 'reception:stay_detail' stay.pk %}">Manage</a></td>
-        </tr>
-    {% empty %}
-        <tr><td colspan="5"><p class="empty">No active stays.</p></td></tr>
-    {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% include "core/partials/pagination.html" with page_obj=stays %}
+<section class="ui-page pg-reception pg-rx-stays">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">During Stay</p>
+      <h1>Active Stays</h1>
+      <p class="ui-sub">Manage room changes, payments, notes, guest issues, and checkout.</p>
+    </div>
+    <div class="ui-actions">
+      <a class="ui-btn" href="{% url 'reception:guest_register' %}"><i data-lucide="users"></i> Guest Register</a>
+    </div>
+  </header>
+
+  <section class="ui-card flush">
+    <div class="ui-card-head">
+      <div><h2>Guests in house</h2><p>Approved stays that haven't checked out yet</p></div>
+      <span class="ui-tag primary">{{ stays.paginator.count }} active</span>
+    </div>
+    <div class="ui-table-wrap">
+      <table class="ui-table stay-ledger">
+        <thead>
+          <tr><th>Guest</th><th>Room / Bed</th><th>Dates</th><th>Payment</th><th class="rx-right">Action</th></tr>
+        </thead>
+        <tbody>
+      {% for stay in stays %}
+          <tr>
+            <td><span class="rx-guest"><span class="ui-avatar">{{ stay.guest.name|first }}</span><strong class="ui-cell-title">{{ stay.guest.name }}</strong></span></td>
+            <td>{{ stay.bed_label|default:"Unassigned" }}</td>
+            <td>
+              <span class="ui-row rx-nowrap-row">
+                <span>{{ stay.check_in_date|date:"d M" }} - {{ stay.checkout_date|date:"d M, Y" }}</span>
+                {% if stay.checkout_date < today %}<span class="ui-tag warn"><i data-lucide="alarm-clock"></i> Overstay</span>{% endif %}
+              </span>
+            </td>
+            <td><span class="ui-tag {% if stay.payment_status == 'paid' %}good{% else %}warn{% endif %}">{{ stay.get_payment_status_display }}</span></td>
+            <td><div class="row-actions"><a class="ui-btn sm" href="{% url 'reception:stay_detail' stay.pk %}"><i data-lucide="settings-2"></i> Manage</a></div></td>
+          </tr>
+      {% empty %}
+          <tr><td colspan="5"><div class="ui-empty"><i data-lucide="bed-double"></i><strong>No active stays</strong><span>Approved check-ins appear here until checkout.</span></div></td></tr>
+      {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="rx-card-foot">
+      {% include "core/partials/pagination.html" with page_obj=stays %}
+    </div>
+  </section>
 </section>
 {% endblock %}

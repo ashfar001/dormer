@@ -1,48 +1,50 @@
 {% extends "core/base.html" %}
 {% block title %}Staff Presets - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Management</p>
-    <h1>Staff Presets</h1>
-    <p>Saved role and property combinations to speed up adding new staff.</p>
-  </div>
-  <div class="header-actions">
-    <a class="button primary compact" href="{% url 'accounts:add_staff_preset' %}"><i data-lucide="plus"></i> Add preset</a>
-  </div>
-</section>
+<div class="ui-page ca-page ca-settings">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Management</p>
+      <h1>Staff Presets</h1>
+      <p class="ui-sub">Saved role and property combinations to speed up adding new staff.</p>
+    </div>
+    <div class="ui-actions">
+      <a class="ui-btn primary" href="{% url 'accounts:add_staff_preset' %}"><i data-lucide="plus"></i> Add preset</a>
+    </div>
+  </header>
 
-{% include "core/partials/settings_tabs.html" with active_tab="presets" %}
+  {% include "core/partials/settings_tabs.html" with active_tab="presets" %}
 
-<section class="ops-grid">
-  <article class="panel">
-    <div class="panel-head"><div><h2>Presets</h2><p>Applied from the Add Staff form to prefill role and property.</p></div></div>
-    <div class="pms-table-wrap">
-      <table class="pms-table settings-ledger">
-        <thead><tr><th>Name</th><th>Role</th><th>Property</th><th>Status</th><th>Action</th></tr></thead>
+  <section class="ui-card flush">
+    <div class="ui-card-head"><div><h2>Presets</h2><p>Applied from the Add Staff form to prefill role and property.</p></div></div>
+    <div class="ui-table-wrap">
+      <table class="ui-table settings-ledger">
+        <thead><tr><th>Name</th><th>Role</th><th>Property</th><th>Status</th><th class="ca-th-actions">Action</th></tr></thead>
         <tbody>
         {% for preset in presets %}
           <tr>
-            <td><strong>{{ preset.name }}</strong>{% if preset.description %}<p class="muted">{{ preset.description }}</p>{% endif %}</td>
+            <td><span class="ui-cell-title">{{ preset.name }}</span>{% if preset.description %}<span class="ui-cell-sub">{{ preset.description }}</span>{% endif %}</td>
             <td>{{ preset.get_role_display }}</td>
             <td>{{ preset.property.name|default:"All properties" }}</td>
-            <td><b class="status-badge {% if preset.is_active %}good-status{% else %}danger-status{% endif %}">{% if preset.is_active %}Active{% else %}Deactivated{% endif %}</b></td>
-            <td class="table-actions">
-              <a class="review-button" href="{% url 'accounts:edit_staff_preset' preset.pk %}">Edit</a>
-              {% if preset.is_active %}
-                <form method="post" action="{% url 'accounts:deactivate_staff_preset' preset.pk %}" style="display:contents" data-confirm="Deactivate preset {{ preset.name }}?">
-                  {% csrf_token %}
-                  <button class="button ghost compact" type="submit">Deactivate</button>
-                </form>
-              {% endif %}
+            <td>{% if preset.is_active %}<span class="ui-tag good">Active</span>{% else %}<span class="ui-tag bad">Deactivated</span>{% endif %}</td>
+            <td>
+              <div class="row-actions">
+                <a class="ui-btn sm" href="{% url 'accounts:edit_staff_preset' preset.pk %}"><i data-lucide="pencil"></i> Edit</a>
+                {% if preset.is_active %}
+                  <form method="post" action="{% url 'accounts:deactivate_staff_preset' preset.pk %}" style="display:contents" data-confirm="Deactivate preset {{ preset.name }}?">
+                    {% csrf_token %}
+                    <button class="ui-btn sm danger" type="submit">Deactivate</button>
+                  </form>
+                {% endif %}
+              </div>
             </td>
           </tr>
         {% empty %}
-          <tr><td colspan="5"><p class="empty">No staff presets yet.</p></td></tr>
+          <tr><td colspan="5"><div class="ui-empty"><i data-lucide="layout-template"></i><strong>No staff presets yet.</strong></div></td></tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
-  </article>
-</section>
+  </section>
+</div>
 {% endblock %}

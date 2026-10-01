@@ -1,73 +1,94 @@
 {% extends "core/base.html" %}
 {% block title %}Check in Guest - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Reception</p>
-    <h1>Check in Guest</h1>
-    <p>Complete a check-in from the desk — for guests who can't finish the QR self check-in on their own phone.</p>
-  </div>
-  <a class="button ghost compact" href="{% url 'reception:dashboard' %}"><i data-lucide="arrow-left"></i> Back to Reception</a>
-</section>
+<section class="ui-page pg-reception pg-rx-search">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'reception:dashboard' %}"><i data-lucide="arrow-left"></i> Back to Reception</a>
+      <p class="ui-eyebrow">Reception</p>
+      <h1>Check in Guest</h1>
+      <p class="ui-sub">Complete a check-in from the desk — for guests who can't finish the QR self check-in on their own phone.</p>
+    </div>
+    <div class="ui-actions">
+      <a class="ui-btn primary" href="{% url 'reception:desk_checkin_details' %}"><i data-lucide="user-plus"></i> New guest</a>
+    </div>
+  </header>
 
-<section class="premium-card">
-  <form method="get" class="guest-command-bar" style="margin-bottom:0;">
-    <label class="guest-search">
-      <i data-lucide="search"></i>
-      <input name="q" value="{{ query }}" placeholder="Search by mobile number, name, ID number, or booking ID" autofocus>
-    </label>
-    <button class="button primary compact" type="submit"><i data-lucide="search"></i> Search</button>
-  </form>
-</section>
-
-{% if query %}
-  <section class="ops-grid">
-    <article class="premium-card">
-      <div class="card-head"><h2>Existing Guests</h2><span>{{ guests|length }} match{{ guests|length|pluralize:"es" }}</span></div>
-      <div class="pms-table-wrap">
-        <table class="pms-table settings-ledger">
-          <thead><tr><th>Guest</th><th>Mobile</th><th>ID</th><th>Previous Stays</th><th>Action</th></tr></thead>
-          <tbody>
-          {% for guest in guests %}
-            <tr>
-              <td><strong>{{ guest.name }}</strong>{% if guest.requires_c_form %}<i data-lucide="globe" class="foreign-guest-icon" title="Foreign Guest"></i>{% endif %}</td>
-              <td>{{ guest.mobile_number }}</td>
-              <td>{{ guest.id_type }} / {{ guest.id_number }}</td>
-              <td>{{ guest.stay_count }}</td>
-              <td class="table-actions">
-                <a class="review-button" href="{% url 'reception:desk_checkin_details' %}?guest_id={{ guest.pk }}"><i data-lucide="user-check"></i> Select Guest</a>
-              </td>
-            </tr>
-          {% empty %}
-            <tr><td colspan="5"><p class="empty">No existing guest matches "{{ query }}".</p></td></tr>
-          {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </article>
-
-    <aside class="premium-card">
-      <div class="card-head"><h2>Reserved Bookings</h2><span>{{ reserved_bookings|length }} match{{ reserved_bookings|length|pluralize:"es" }}</span></div>
-      <div class="activity-feed">
-        {% for booking in reserved_bookings %}
-          <article>
-            <span class="feed-icon"><i data-lucide="calendar-check"></i></span>
-            <div>
-              <strong>{{ booking.guest.name }}</strong>
-              <p>{{ booking.get_booking_type_display }} · {{ booking.check_in_date }} to {{ booking.checkout_date }} · Booking #{{ booking.pk }}</p>
-            </div>
-            <a class="review-button" href="{% url 'reception:desk_checkin_details' %}?booking_id={{ booking.pk }}">Select</a>
-          </article>
-        {% empty %}
-          <p class="empty">No reserved bookings match "{{ query }}".</p>
-        {% endfor %}
-      </div>
-    </aside>
+  <section class="ui-card">
+    <div class="ui-card-head"><div><h2>Find the guest</h2><p>Returning guests and reserved bookings are reused, so you won't re-type their details.</p></div></div>
+    <form method="get" class="ui-toolbar">
+      <label class="ui-search">
+        <i data-lucide="search"></i>
+        <input name="q" value="{{ query }}" placeholder="Search by mobile number, name, ID number, or booking ID" aria-label="Search guests and bookings" autofocus>
+      </label>
+      <button class="ui-btn primary" type="submit"><i data-lucide="search"></i> Search</button>
+    </form>
   </section>
-{% endif %}
 
-<section class="premium-card" style="margin-top:20px;">
-  <div class="card-head"><div><h2>Not Found?</h2><p>No matching profile — start a fresh check-in and enter their details.</p></div></div>
-  <a class="button primary" href="{% url 'reception:desk_checkin_details' %}"><i data-lucide="user-plus"></i> + Create New Guest</a>
+  {% if query %}
+    <div class="ui-grid main-side">
+      <article class="ui-card flush">
+        <div class="ui-card-head">
+          <div><h2>Existing Guests</h2><p>Profiles matching your search</p></div>
+          <span class="ui-tag primary">{{ guests|length }} match{{ guests|length|pluralize:"es" }}</span>
+        </div>
+        <div class="ui-table-wrap">
+          <table class="ui-table">
+            <thead><tr><th>Guest</th><th>Mobile</th><th>ID</th><th class="num">Previous Stays</th><th class="rx-right">Action</th></tr></thead>
+            <tbody>
+            {% for guest in guests %}
+              <tr>
+                <td>
+                  <span class="rx-guest">
+                    <span class="ui-avatar">{{ guest.name|first|upper }}</span>
+                    <strong class="ui-cell-title">{{ guest.name }}{% if guest.requires_c_form %} <i data-lucide="globe" class="foreign-guest-icon rx-foreign" title="Foreign Guest"></i>{% endif %}</strong>
+                  </span>
+                </td>
+                <td class="rx-mono">{{ guest.mobile_number }}</td>
+                <td>{{ guest.id_type }} / {{ guest.id_number }}</td>
+                <td class="num">{{ guest.stay_count }}</td>
+                <td>
+                  <div class="row-actions">
+                    <a class="ui-btn primary sm" href="{% url 'reception:desk_checkin_details' %}?guest_id={{ guest.pk }}"><i data-lucide="user-check"></i> Select Guest</a>
+                  </div>
+                </td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="5"><div class="ui-empty"><i data-lucide="user-x"></i><span>No existing guest matches "{{ query }}".</span></div></td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <aside class="ui-card">
+        <div class="ui-card-head">
+          <div><h2>Reserved Bookings</h2><p>Arrivals booked in advance</p></div>
+          <span class="ui-tag primary">{{ reserved_bookings|length }} match{{ reserved_bookings|length|pluralize:"es" }}</span>
+        </div>
+        <div class="ui-list">
+          {% for booking in reserved_bookings %}
+            <div class="ui-list-row">
+              <span class="ui-avatar"><i data-lucide="calendar-check"></i></span>
+              <div>
+                <span class="ui-cell-title">{{ booking.guest.name }}</span>
+                <span class="ui-cell-sub">{{ booking.get_booking_type_display }} · {{ booking.check_in_date }} to {{ booking.checkout_date }} · Booking #{{ booking.pk }}</span>
+              </div>
+              <a class="ui-btn sm" href="{% url 'reception:desk_checkin_details' %}?booking_id={{ booking.pk }}">Select</a>
+            </div>
+          {% empty %}
+            <div class="ui-empty"><i data-lucide="calendar-x"></i><span>No reserved bookings match "{{ query }}".</span></div>
+          {% endfor %}
+        </div>
+      </aside>
+    </div>
+  {% endif %}
+
+  <section class="ui-card rx-notfound">
+    <div class="ui-between rx-wrap-row">
+      <div class="ui-card-head"><div><h2>Not Found?</h2><p>No matching profile — start a fresh check-in and enter their details.</p></div></div>
+      <a class="ui-btn primary" href="{% url 'reception:desk_checkin_details' %}"><i data-lucide="user-plus"></i> + Create New Guest</a>
+    </div>
+  </section>
 </section>
 {% endblock %}

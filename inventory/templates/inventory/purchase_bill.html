@@ -1,14 +1,22 @@
 {% extends "core/base.html" %}
 {% block title %}{{ purchase.bill_number }} - Guest Purchase Bill{% endblock %}
 {% block content %}
-<section class="inventory-center convenience-inventory">
-  <header class="inventory-header no-print">
+<section class="ui-page pg-inv pg-inv-bill">
+  <header class="ui-page-head no-print">
     <div>
-      <p class="section-kicker">Guest Purchase Bill</p>
-      <h1>{{ purchase.bill_number }}</h1>
-      <p>{{ purchase.property.name }} / {{ purchase.created_at|date:"d M Y H:i" }} / Staff: {{ purchase.staff.get_username|default:"System" }}</p>
+      <a class="ui-back" href="{% url 'inventory:guest_purchase' %}"><i data-lucide="arrow-left"></i> Guest POS</a>
+      <p class="ui-eyebrow">Guest Purchase Bill</p>
+      <h1>{{ purchase.bill_number }} {% if purchase.is_open %}<span class="ui-tag warn">Open bill</span>{% else %}<span class="ui-tag good">{{ purchase.get_payment_status_display }}</span>{% endif %}</h1>
+      <p class="ui-sub">{{ purchase.property.name }} / {{ purchase.created_at|date:"d M Y H:i" }} / Staff: {{ purchase.staff.get_username|default:"System" }}</p>
     </div>
-    <button class="button primary compact" type="button" onclick="window.print()"><i data-lucide="printer"></i> Print Bill</button>
+    <div class="ui-actions pos-bill-actions">
+      {% if purchase.is_open and purchase.guest_id %}
+        <a class="ui-btn" href="{% url 'inventory:guest_purchase' %}?guest={{ purchase.guest_id }}"><i data-lucide="shopping-cart"></i> Add items / settle</a>
+      {% else %}
+        <a class="ui-btn" href="{% url 'inventory:guest_purchase' %}"><i data-lucide="shopping-cart"></i> Back to POS</a>
+      {% endif %}
+      <button class="ui-btn primary" type="button" onclick="window.print()"><i data-lucide="printer"></i> Print Bill</button>
+    </div>
   </header>
 
   <section class="invoice" id="invoiceBill">
@@ -32,7 +40,7 @@
       <div class="invoice-meta-group">
         <div class="invoice-meta-item">
           <span class="invoice-label">Bill To</span>
-          <span class="invoice-value">{{ purchase.guest.name|default:"Walk-in Customer" }}</span>
+          <span class="invoice-value">{{ purchase.guest.name|default:"Walk-in Customer" }}{% if purchase.guest %} · {{ purchase.guest.ticket_code }}{% endif %}</span>
         </div>
         {% if purchase.guest and purchase.guest.mobile_number %}
         <div class="invoice-meta-item">
@@ -69,7 +77,14 @@
         </tr>
       </thead>
       <tbody>
-        {% for line in purchase.items.all %}
+        {% with rounds=purchase.item_rounds %}
+        {% for round in rounds %}
+        {% if rounds|length > 1 %}
+        <tr class="invoice-round-row">
+          <td colspan="5">Added {{ round.time|date:"d M, h:i A" }}</td>
+        </tr>
+        {% endif %}
+        {% for line in round.items %}
         <tr>
           <td class="col-num">{{ forloop.counter }}</td>
           <td class="col-product">{{ line.product.name }}</td>
@@ -78,6 +93,8 @@
           <td class="col-total">₹{{ line.total_price }}</td>
         </tr>
         {% endfor %}
+        {% endfor %}
+        {% endwith %}
       </tbody>
     </table>
 
@@ -103,11 +120,21 @@
 
     <!-- ── Payment Info ── -->
     <div class="invoice-payment">
+      {% if purchase.is_open %}
+      <div class="invoice-open-stamp">
+        <strong>OPEN BILL — NOT PAID</strong>
+        <span>Items are added to this bill until it's settled at the POS or at checkout.</span>
+      </div>
+      {% else %}
       <div class="invoice-payment-chip {{ purchase.payment_status }}">
         <span class="invoice-payment-method">{{ purchase.get_payment_method_display }}</span>
         <span class="invoice-payment-dot"></span>
         <span class="invoice-payment-status">{{ purchase.get_payment_status_display }}</span>
       </div>
+      {% if purchase.settled_at %}
+      <p class="invoice-settled-note">Settled {{ purchase.settled_at|date:"d M Y, h:i A" }}{% if purchase.settled_by %} by {{ purchase.settled_by.get_username }}{% endif %}</p>
+      {% endif %}
+      {% endif %}
     </div>
 
     <!-- ── Footer ── -->

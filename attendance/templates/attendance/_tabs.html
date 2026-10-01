@@ -5,13 +5,15 @@ and admins) the team-management pages. One sidebar entry ("Attendance")
 covers all of these; this strip is what tells them apart, mirroring
 reports/_tabs.html.
 {% endcomment %}
-<nav class="report-tabs" aria-label="Attendance sections">
-  <a href="{% url 'attendance:my_attendance' %}" {% if active_tab == 'my_attendance' %}class="active"{% endif %}><i data-lucide="map-pin-check"></i> My Attendance</a>
-  <a href="{% url 'attendance:payroll' %}" {% if active_tab == 'payroll' %}class="active"{% endif %}><i data-lucide="wallet"></i> Payroll</a>
-  {% if 'team_attendance' in visible_nav %}
-    <a href="{% url 'attendance:records' %}" {% if active_tab == 'records' %}class="active"{% endif %}><i data-lucide="users-round"></i> Team Records</a>
-    <a href="{% url 'attendance:leave_requests' %}" {% if active_tab == 'leave' %}class="active"{% endif %}><i data-lucide="calendar-check"></i> Leave Requests</a>
-    <a href="{% url 'attendance:payouts' %}" {% if active_tab == 'payouts' %}class="active"{% endif %}><i data-lucide="banknote"></i> Payouts</a>
-    <a href="{% url 'attendance:assignments' %}" {% if active_tab == 'assignments' %}class="active"{% endif %}><i data-lucide="user-cog"></i> Assignments</a>
-  {% endif %}
-</nav>
+<div class="pg-att-tabs-wrap">
+  <nav class="ui-tabs pg-att-tabs" aria-label="Attendance sections">
+    <a href="{% url 'attendance:my_attendance' %}" {% if active_tab == 'my_attendance' %}class="active" aria-current="page"{% endif %}><i data-lucide="map-pin-check"></i> My Attendance</a>
+    <a href="{% url 'attendance:payroll' %}" {% if active_tab == 'payroll' %}class="active" aria-current="page"{% endif %}><i data-lucide="wallet"></i> Payroll</a>
+    {% if 'team_attendance' in visible_nav %}
+      <a href="{% url 'attendance:records' %}" {% if active_tab == 'records' %}class="active" aria-current="page"{% endif %}><i data-lucide="users-round"></i> Team Records</a>
+      <a href="{% url 'attendance:leave_requests' %}" {% if active_tab == 'leave' %}class="active" aria-current="page"{% endif %}><i data-lucide="calendar-check"></i> Leave Requests</a>
+      <a href="{% url 'attendance:payouts' %}" {% if active_tab == 'payouts' %}class="active" aria-current="page"{% endif %}><i data-lucide="banknote"></i> Payouts</a>
+      <a href="{% url 'attendance:assignments' %}" {% if active_tab == 'assignments' %}class="active" aria-current="page"{% endif %}><i data-lucide="user-cog"></i> Assignments</a>
+    {% endif %}
+  </nav>
+</div>

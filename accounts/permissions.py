@@ -42,6 +42,7 @@ NAV_ACCESS = {
     'guests': (Role.RECEPTIONIST,),
     'bookings': (Role.RECEPTIONIST,),
     'desk_qr': (Role.RECEPTIONIST,),
+    'pos': (Role.RECEPTIONIST,),  # matches inventory.views.POS_ROLES
     'rooms_beds': (Role.RECEPTIONIST,),
     'housekeeping': (Role.RECEPTIONIST,),
     'maintenance': (Role.RECEPTIONIST, Role.STAFF),

@@ -1,17 +1,37 @@
 {% extends "core/base.html" %}
 {% block title %}Security - Settings{% endblock %}
 {% block content %}
-<section class="screen-header"><div><p class="section-kicker">Configuration</p><h1>Settings</h1></div></section>
-{% include "core/partials/settings_tabs.html" with active_tab="security" %}
-<section class="panel">
-  <div class="panel-head"><div><h2>Security Posture</h2><p>Configured via environment variables at deployment — not editable from this screen.</p></div></div>
-  <div class="settings-list">
-    <article><strong>Debug mode</strong><span>{% if debug_mode %}On (development only — must be off in production){% else %}Off{% endif %}</span></article>
-    <article><strong>HTTPS redirect</strong><span>{% if https_enforced %}Enforced{% else %}Not enforced{% endif %}</span></article>
-    <article><strong>Secure session cookies</strong><span>{% if session_cookie_secure %}Enabled{% else %}Disabled{% endif %}</span></article>
-    <article><strong>Secure CSRF cookies</strong><span>{% if csrf_cookie_secure %}Enabled{% else %}Disabled{% endif %}</span></article>
-    <article><strong>HSTS</strong><span>{% if hsts_seconds %}{{ hsts_seconds }} seconds{% else %}Disabled{% endif %}</span></article>
-    <article><strong>Allowed hosts</strong><span>{{ allowed_hosts|join:", " }}</span></article>
-  </div>
-</section>
+<div class="ui-page ca-page ca-settings">
+  <header class="ui-page-head"><div><p class="ui-eyebrow">Configuration</p><h1>Settings</h1></div></header>
+  {% include "core/partials/settings_tabs.html" with active_tab="security" %}
+  <section class="ui-card">
+    <div class="ui-card-head"><div><h2>Security Posture</h2><p>Configured via environment variables at deployment — not editable from this screen.</p></div></div>
+    <dl class="ca-kv">
+      <div>
+        <dt>Debug mode</dt>
+        <dd>{% if debug_mode %}<span class="ui-tag bad">On</span> <span class="ca-kv-note">development only — must be off in production</span>{% else %}<span class="ui-tag good">Off</span>{% endif %}</dd>
+      </div>
+      <div>
+        <dt>HTTPS redirect</dt>
+        <dd>{% if https_enforced %}<span class="ui-tag good">Enforced</span>{% else %}<span class="ui-tag warn">Not enforced</span>{% endif %}</dd>
+      </div>
+      <div>
+        <dt>Secure session cookies</dt>
+        <dd>{% if session_cookie_secure %}<span class="ui-tag good">Enabled</span>{% else %}<span class="ui-tag warn">Disabled</span>{% endif %}</dd>
+      </div>
+      <div>
+        <dt>Secure CSRF cookies</dt>
+        <dd>{% if csrf_cookie_secure %}<span class="ui-tag good">Enabled</span>{% else %}<span class="ui-tag warn">Disabled</span>{% endif %}</dd>
+      </div>
+      <div>
+        <dt>HSTS</dt>
+        <dd>{% if hsts_seconds %}<span class="ui-tag good">{{ hsts_seconds }} seconds</span>{% else %}<span class="ui-tag warn">Disabled</span>{% endif %}</dd>
+      </div>
+      <div>
+        <dt>Allowed hosts</dt>
+        <dd><span class="ca-mono">{{ allowed_hosts|join:", " }}</span></dd>
+      </div>
+    </dl>
+  </section>
+</div>
 {% endblock %}

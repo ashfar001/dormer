@@ -73,6 +73,7 @@ def shell_context(request):
     switchable_properties = []
     visible_nav = set()
     user_is_admin_role = False
+    pos_open_bill_count = 0
     user = getattr(request, 'user', None)
     if user and user.is_authenticated:
         from accounts.permissions import get_active_property, is_admin_role, is_global_admin, visible_nav_slugs
@@ -88,6 +89,13 @@ def shell_context(request):
         pending_reception_count = sessions.count()
         visible_nav = visible_nav_slugs(user)
         user_is_admin_role = is_admin_role(user)
+        if 'pos' in visible_nav:
+            from inventory.models import GuestPurchase
+
+            open_bills = GuestPurchase.objects.filter(payment_status=GuestPurchase.PaymentStatus.PENDING)
+            if property_obj is not None or not can_switch_property:
+                open_bills = open_bills.filter(property=property_obj)
+            pos_open_bill_count = open_bills.values('guest_id').distinct().count()
     bottom_nav = [
         {'url_name': url_name, 'icon': icon, 'label': label}
         for slug, url_name, icon, label in BOTTOM_NAV_PRIORITY
@@ -112,6 +120,7 @@ def shell_context(request):
         'current_property': property_obj,
         'current_date': timezone.localdate(),
         'pending_reception_count': pending_reception_count,
+        'pos_open_bill_count': pos_open_bill_count,
         'can_switch_property': can_switch_property,
         'switchable_properties': switchable_properties,
         'settings_sections': SETTINGS_SECTIONS,

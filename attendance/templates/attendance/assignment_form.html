@@ -1,12 +1,25 @@
 {% extends "core/base.html" %}
 {% block title %}{{ title }} - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header"><div><p class="section-kicker">Management</p><h1>{{ title }}</h1></div></section>
-<section class="premium-card form-card-narrow">
-  <form method="post" class="ds-form">
-    {% csrf_token %}
-    {% include "core/partials/form_fields.html" %}
-    <button class="button primary" type="submit"><i data-lucide="user-check"></i> Save</button>
-  </form>
-</section>
+<div class="ui-page pg-att pg-att-form">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'attendance:assignments' %}"><i data-lucide="arrow-left"></i> Staff assignments</a>
+      <p class="ui-eyebrow">Management</p>
+      <h1>{{ title }}</h1>
+      <p class="ui-sub">Choose who can clock in at which property, and how.</p>
+    </div>
+  </header>
+
+  <section class="ui-card pg-att-narrow">
+    <form method="post" class="ui-form ds-form">
+      {% csrf_token %}
+      {% include "core/partials/form_fields.html" %}
+      <div class="ui-form-actions">
+        <a class="ui-btn subtle" href="{% url 'attendance:assignments' %}">Cancel</a>
+        <button class="ui-btn primary" type="submit"><i data-lucide="user-check"></i> Save</button>
+      </div>
+    </form>
+  </section>
+</div>
 {% endblock %}

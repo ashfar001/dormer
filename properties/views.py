@@ -298,6 +298,24 @@ def delete_room(request, pk):
     return redirect(reverse('properties:stay_calendar') + '#bed-management')
 
 
+def _bed_management_response(request, notice):
+    """Shared tail for the bed-status views. The Bed Map's forms fetch()
+    these endpoints in place (see data-partial-swap on .bed-management-body
+    in stay_calendar.html) so changing a bed's status updates the panel
+    without reloading the page, losing scroll position, or re-collapsing
+    the section — for that path we re-render the fragment directly with an
+    inline notice. A plain (non-JS) form submission still gets the classic
+    messages + redirect so it degrades gracefully.
+    """
+    level, text = notice
+    if request.headers.get('X-Requested-With') == 'fetch':
+        context = _bed_management_context(request)
+        context['notice'] = {'level': level, 'text': text}
+        return render(request, 'properties/partials/bed_management.html', context)
+    getattr(messages, level)(request, text)
+    return redirect(reverse('properties:stay_calendar') + '#bed-management')
+
+
 @role_required(Role.RECEPTIONIST)
 @require_POST
 def set_bed_status(request, pk):
@@ -310,8 +328,10 @@ def set_bed_status(request, pk):
             bed.locked_until = None
         bed.save(update_fields=['status', 'reserved_by_session', 'locked_until'])
         log_action(request, 'properties.bed_status_changed', obj=bed, property=bed.room.property, metadata={'status': bed.status})
-        messages.success(request, f'{bed.room.name} / {bed.label} set to {bed.get_status_display()}.')
-    return redirect(reverse('properties:stay_calendar') + '#bed-management')
+        notice = ('success', f'{bed.room.name} / {bed.label} set to {bed.get_status_display()}.')
+    else:
+        notice = ('error', 'Could not update that bed. Please try again.')
+    return _bed_management_response(request, notice)
 
 
 @role_required(Role.RECEPTIONIST)
@@ -320,16 +340,13 @@ def bulk_set_bed_status(request):
     bed_ids = request.POST.getlist('bed_ids')
     status = request.POST.get('status')
     if not bed_ids:
-        messages.error(request, 'Select at least one bed first.')
-        return redirect(reverse('properties:stay_calendar') + '#bed-management')
+        return _bed_management_response(request, ('error', 'Select at least one bed first.'))
     if status not in Bed.Status.values:
-        messages.error(request, 'Invalid status.')
-        return redirect(reverse('properties:stay_calendar') + '#bed-management')
+        return _bed_management_response(request, ('error', 'Invalid status.'))
 
     selected = scope_queryset(request, Bed.objects.select_related('room'), field='room__property').filter(pk__in=bed_ids)
     if not selected.exists():
-        messages.error(request, 'Select at least one bed first.')
-        return redirect(reverse('properties:stay_calendar') + '#bed-management')
+        return _bed_management_response(request, ('error', 'Select at least one bed first.'))
 
     # A guest is actually staying in an occupied bed — bulk actions can't
     # free it up by relabeling the bed; that only happens for real via
@@ -357,11 +374,8 @@ def bulk_set_bed_status(request):
     if occupied:
         occupied_label = ', '.join(f'{room} / {label}' for room, label in occupied)
         parts.append(f'{len(occupied)} occupied bed{"" if len(occupied) == 1 else "s"} skipped ({occupied_label}) — check the guest out first.')
-    if count:
-        messages.success(request, ' '.join(parts))
-    else:
-        messages.error(request, ' '.join(parts) or 'No beds were updated.')
-    return redirect(reverse('properties:stay_calendar') + '#bed-management')
+    level = 'success' if count else 'error'
+    return _bed_management_response(request, (level, ' '.join(parts) or 'No beds were updated.'))
 
 
 @role_required(*MAINTENANCE_ROLES, require_property=True)

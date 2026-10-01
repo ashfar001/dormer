@@ -1,71 +1,70 @@
 {% extends "core/base.html" %}
 {% block title %}Reception Dashboard - Dormer PMS{% endblock %}
 {% block content %}
-<section class="dash-shell" data-live-region data-poll-url="{% url 'reception:queue_status' %}">
+<section class="ui-page pg-reception pg-rx-dash" data-live-region data-poll-url="{% url 'reception:queue_status' %}">
 
   <!-- ── Header ── -->
-  <header class="dash-header">
+  <header class="ui-page-head">
     <div>
-      <p class="section-kicker">Reception Dashboard <span class="live-indicator"><i></i>Live</span></p>
+      <p class="ui-eyebrow rx-eyebrow">Reception Dashboard <span class="rx-live"><i></i>Live</span></p>
       <h1>Front Desk</h1>
+      <p class="ui-sub">Verify new check-ins, welcome arrivals and see out today's departures.</p>
     </div>
-    <div class="dash-header-actions">
-      <a class="button primary compact" href="{% url 'reception:desk_checkin_details' %}"><i data-lucide="user-round-plus"></i> Check in Guest</a>
-      <a class="button ghost compact" href="{% url 'reception:guest_register' %}"><i data-lucide="users"></i> Guest Register</a>
-      <a class="button ghost compact" href="{% url 'reception:active_stays' %}"><i data-lucide="bed-double"></i> Active Stays</a>
-      <a class="button ghost compact" href="{% url 'reception:police_verification' %}"><i data-lucide="shield-check"></i> Police Verification</a>
-      <a class="button ghost compact" href="{% url 'inventory:guest_purchase' %}" id="reception-pos"><i data-lucide="shopping-cart"></i> POS</a>
+    <div class="ui-actions">
+      <a class="ui-btn primary" href="{% url 'reception:desk_checkin_details' %}"><i data-lucide="user-round-plus"></i> Check in Guest</a>
+      <a class="ui-btn" href="{% url 'reception:guest_register' %}"><i data-lucide="users"></i> Guest Register</a>
+      <a class="ui-btn" href="{% url 'reception:active_stays' %}"><i data-lucide="bed-double"></i> Active Stays</a>
+      <a class="ui-btn" href="{% url 'reception:police_verification' %}"><i data-lucide="shield-check"></i> Police Verification</a>
+      <a class="ui-btn" href="{% url 'inventory:guest_purchase' %}" id="reception-pos"><i data-lucide="shopping-cart"></i> POS</a>
     </div>
   </header>
 
-  <!-- ── KPI Stats (trimmed to the 5 numbers a receptionist checks first) ── -->
-  <section class="stat-grid">
-    <a class="stat-tile amber" href="#queue">
-      <span class="stat-icon"><i data-lucide="clock"></i></span>
-      <span class="stat-label">Pending Verification</span>
-      <span class="stat-value" data-live-key="pending_count">{{ sessions|length }}</span>
-      <span class="stat-sub">guests waiting</span>
+  <!-- ── KPI strip (the 5 numbers a receptionist checks first) ── -->
+  <section class="ui-kpis" aria-label="Front desk at a glance">
+    <a class="ui-kpi" href="#queue">
+      <span class="ui-kpi-label"><i data-lucide="clock"></i> Pending Verification</span>
+      <span class="ui-kpi-value" data-live-key="pending_count">{{ sessions|length }}</span>
+      <span class="ui-kpi-sub">guests waiting</span>
     </a>
-    <div class="stat-tile blue">
-      <span class="stat-icon"><i data-lucide="log-in"></i></span>
-      <span class="stat-label">Arrivals Today</span>
-      <span class="stat-value">{{ today_checkins }}</span>
-      <span class="stat-sub">expected check-ins</span>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="log-in"></i> Arrivals Today</span>
+      <span class="ui-kpi-value">{{ today_checkins }}</span>
+      <span class="ui-kpi-sub">expected check-ins</span>
     </div>
-    <div class="stat-tile purple">
-      <span class="stat-icon"><i data-lucide="log-out"></i></span>
-      <span class="stat-label">Checkouts Today</span>
-      <span class="stat-value">{{ today_checkouts }}</span>
-      <span class="stat-sub">due today</span>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="log-out"></i> Checkouts Today</span>
+      <span class="ui-kpi-value">{{ today_checkouts }}</span>
+      <span class="ui-kpi-sub">due today</span>
     </div>
-    <a class="stat-tile green" href="{% url 'properties:rooms_beds' %}">
-      <span class="stat-icon"><i data-lucide="circle-check"></i></span>
-      <span class="stat-label">Available Beds</span>
-      <span class="stat-value" data-live-key="available_beds_count">{{ available_beds_count }}</span>
-      <span class="stat-sub">of {{ total_beds }} total</span>
+    <a class="ui-kpi" href="{% url 'properties:rooms_beds' %}">
+      <span class="ui-kpi-label"><i data-lucide="circle-check"></i> Available Beds</span>
+      <span class="ui-kpi-value"><span data-live-key="available_beds_count">{{ available_beds_count }}</span><small>of {{ total_beds }} total</small></span>
+      <span class="ui-kpi-sub">ready to assign</span>
     </a>
-    <div class="stat-tile gold">
-      <span class="stat-icon"><i data-lucide="bed-double"></i></span>
-      <span class="stat-label">Occupancy</span>
-      <span class="stat-value">{{ occupancy_percent }}%</span>
-      <span class="stat-sub"><span data-live-key="occupied_beds_count">{{ occupied_beds_count }}</span> occupied, <span data-live-key="cleaning_beds_count">{{ cleaning_beds_count }}</span> cleaning</span>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="bed-double"></i> Occupancy</span>
+      <span class="ui-kpi-value">{{ occupancy_percent }}%</span>
+      <span class="rx-meter" role="img" aria-label="{{ occupancy_percent }}% occupied"><span style="width:{{ occupancy_percent }}%"></span></span>
+      <span class="ui-kpi-sub"><span data-live-key="occupied_beds_count">{{ occupied_beds_count }}</span> occupied, <span data-live-key="cleaning_beds_count">{{ cleaning_beds_count }}</span> cleaning</span>
     </div>
   </section>
 
-  <!-- ── Main Grid ── -->
-  <div class="dash-grid">
+  <div class="ui-grid main-side">
 
-    <!-- ── Left Column ── -->
-    <main class="dash-main">
+    <!-- ── Main column ── -->
+    <div class="ui-stack rx-col">
 
-      <!-- ── Verification Queue ── -->
-      <article class="premium-card" id="queue">
-        <div class="card-head">
-          <h2>Verification Queue</h2>
-          <span class="count-chip"><span data-live-key="pending_count">{{ sessions|length }}</span> waiting</span>
+      <!-- Verification Queue -->
+      <article class="ui-card flush" id="queue">
+        <div class="ui-card-head">
+          <div>
+            <h2>Verification Queue</h2>
+            <p>Self check-ins waiting for ID review and bed assignment.</p>
+          </div>
+          <span class="ui-tag warn"><span data-live-key="pending_count">{{ sessions|length }}</span> waiting</span>
         </div>
-        <div class="pms-table-wrap">
-          <table class="pms-table reception-ledger">
+        <div class="ui-table-wrap">
+          <table class="ui-table reception-ledger">
             <thead>
               <tr>
                 <th>Guest</th>
@@ -75,145 +74,166 @@
                 <th>Booking</th>
                 <th>Price</th>
                 <th>Status</th>
-                <th></th>
+                <th><span class="rx-sr">Action</span></th>
               </tr>
             </thead>
             <tbody>
-          {% for session in sessions %}
-            <tr>
-              <td><span class="guest-cell"><span class="avatar">{{ session.guest.name|first|default:"G" }}</span><strong title="{{ session.guest.name|default:"Guest pending" }}">{{ session.guest.name|default:"Guest pending" }}</strong></span></td>
-              <td>
-                {% with photo=session.live_photos.first %}
-                  {% if photo %}<a class="media-thumb" href="{% url 'secure:live_photo' photo.pk %}" target="_blank">View</a>{% else %}<b class="status-badge">Pending</b>{% endif %}
-                {% endwith %}
-              </td>
-              <td>
-                {% with document=session.documents.first %}
-                  {% if document %}<a class="media-thumb" href="{% url 'secure:document' document.pk %}" target="_blank">Open</a>{% else %}<b class="status-badge danger">Missing</b>{% endif %}
-                {% endwith %}
-              </td>
-              <td class="mono-cell">{{ session.mobile_number }}</td>
-              <td>{{ session.booking_source_label }}</td>
-              <td><b class="status-badge {% if session.room_price %}good-status{% else %}danger{% endif %}">{{ session.room_price_label }}</b></td>
-              <td><b class="status-badge warn status-wrap">{{ session.verification_status }}</b></td>
-              <td><a class="button primary compact" href="{% url 'reception:checkin_detail' session.pk %}"><i data-lucide="check-circle-2"></i> Verify</a></td>
-            </tr>
-          {% empty %}
-            <tr><td colspan="8"><p class="empty">No pending check-ins. New QR submissions appear here after ID upload.</p></td></tr>
-          {% endfor %}
+            {% for session in sessions %}
+              <tr>
+                <td>
+                  <span class="rx-guest">
+                    <span class="ui-avatar">{{ session.guest.name|first|default:"G" }}</span>
+                    <strong class="ui-cell-title" title="{{ session.guest.name|default:"Guest pending" }}">{{ session.guest.name|default:"Guest pending" }}</strong>
+                  </span>
+                </td>
+                <td>
+                  {% with photo=session.live_photos.first %}
+                    {% if photo %}<a class="ui-btn sm" href="{% url 'secure:live_photo' photo.pk %}" target="_blank"><i data-lucide="camera"></i> View</a>{% else %}<span class="ui-tag">Pending</span>{% endif %}
+                  {% endwith %}
+                </td>
+                <td>
+                  {% with document=session.documents.first %}
+                    {% if document %}<a class="ui-btn sm" href="{% url 'secure:document' document.pk %}" target="_blank"><i data-lucide="id-card"></i> Open</a>{% else %}<span class="ui-tag bad">Missing</span>{% endif %}
+                  {% endwith %}
+                </td>
+                <td class="rx-mono">{{ session.mobile_number }}</td>
+                <td>{{ session.booking_source_label }}</td>
+                <td><span class="ui-tag {% if session.room_price %}good{% else %}bad{% endif %}">{{ session.room_price_label }}</span></td>
+                <td><span class="ui-tag warn rx-wrap">{{ session.verification_status }}</span></td>
+                <td><div class="row-actions"><a class="ui-btn primary sm" href="{% url 'reception:checkin_detail' session.pk %}"><i data-lucide="check-circle-2"></i> Verify</a></div></td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="8">
+                <div class="ui-empty">
+                  <i data-lucide="inbox"></i>
+                  <strong>No pending check-ins</strong>
+                  <span>New QR submissions appear here after ID upload.</span>
+                </div>
+              </td></tr>
+            {% endfor %}
             </tbody>
           </table>
         </div>
       </article>
 
-      <!-- ── Today's Activity ── -->
-      <div class="dash-activity-grid">
-
-        <!-- Today's Check-ins -->
-        <article class="premium-card">
-          <div class="card-head"><h2>Today's Arrivals</h2><span>{{ today_checkins }}</span></div>
-          {% for stay in today_checkin_stays %}
-            <div class="dash-activity-row">
-              <span class="avatar small">{{ stay.guest.name|first }}</span>
-              <div>
-                <strong>{{ stay.guest.name }}</strong>
-                <small>{{ stay.bed_label|default:"Unassigned" }}</small>
+      <!-- Today's activity -->
+      <div class="ui-grid cols-2">
+        <article class="ui-card">
+          <div class="ui-card-head">
+            <div><h2>Today's Arrivals</h2><p>Checked in today</p></div>
+            <span class="ui-count">{{ today_checkins }}</span>
+          </div>
+          <div class="ui-list">
+            {% for stay in today_checkin_stays %}
+              <div class="ui-list-row">
+                <span class="ui-avatar">{{ stay.guest.name|first }}</span>
+                <div>
+                  <span class="ui-cell-title">{{ stay.guest.name }}</span>
+                  <span class="ui-cell-sub">{{ stay.bed_label|default:"Unassigned" }}</span>
+                </div>
+                <a class="ui-icon-btn" href="{% url 'reception:stay_detail' stay.pk %}" title="View Stay" aria-label="View stay for {{ stay.guest.name }}"><i data-lucide="arrow-right"></i></a>
               </div>
-              <a class="action-btn primary" href="{% url 'reception:stay_detail' stay.pk %}" title="View Stay"><i data-lucide="arrow-right"></i></a>
-            </div>
-          {% empty %}
-            <p class="empty">No arrivals today.</p>
-          {% endfor %}
+            {% empty %}
+              <div class="ui-empty"><i data-lucide="log-in"></i><span>No arrivals today.</span></div>
+            {% endfor %}
+          </div>
         </article>
 
-        <!-- Today's Check-outs -->
-        <article class="premium-card">
-          <div class="card-head"><h2>Due for Checkout</h2><span>{{ today_checkouts }}</span></div>
-          {% for stay in today_checkout_stays %}
-            <div class="dash-activity-row">
-              <span class="avatar small">{{ stay.guest.name|first }}</span>
-              <div>
-                <strong>{{ stay.guest.name }}</strong>
-                <small>{{ stay.bed_label|default:"—" }}</small>
+        <article class="ui-card">
+          <div class="ui-card-head">
+            <div><h2>Due for Checkout</h2><p>Leaving today</p></div>
+            <span class="ui-count">{{ today_checkouts }}</span>
+          </div>
+          <div class="ui-list">
+            {% for stay in today_checkout_stays %}
+              <div class="ui-list-row">
+                <span class="ui-avatar">{{ stay.guest.name|first }}</span>
+                <div>
+                  <span class="ui-cell-title">{{ stay.guest.name }}</span>
+                  <span class="ui-cell-sub">{{ stay.bed_label|default:"—" }}</span>
+                </div>
+                <a class="ui-icon-btn" href="{% url 'reception:stay_detail' stay.pk %}" title="Checkout" aria-label="Check out {{ stay.guest.name }}"><i data-lucide="log-out"></i></a>
               </div>
-              <a class="action-btn" href="{% url 'reception:stay_detail' stay.pk %}" title="Checkout"><i data-lucide="log-out"></i></a>
-            </div>
-          {% empty %}
-            <p class="empty">No checkouts due today.</p>
-          {% endfor %}
+            {% empty %}
+              <div class="ui-empty"><i data-lucide="log-out"></i><span>No checkouts due today.</span></div>
+            {% endfor %}
+          </div>
         </article>
       </div>
 
-      <!-- ── Active Guests ── -->
-      <article class="premium-card">
-        <div class="card-head">
-          <h2>Current Guests</h2>
-          <a class="button ghost compact" href="{% url 'reception:active_stays' %}">View all <i data-lucide="arrow-right"></i></a>
+      <!-- Current Guests -->
+      <article class="ui-card flush">
+        <div class="ui-card-head">
+          <div><h2>Current Guests</h2><p>Guests in house right now</p></div>
+          <a href="{% url 'reception:active_stays' %}">View all <i data-lucide="arrow-up-right"></i></a>
         </div>
-        <div class="pms-table-wrap">
-          <table class="pms-table">
-            <thead><tr><th>Guest</th><th>Room / Bed</th><th>Check-in</th><th>Check-out</th><th>Payment</th><th></th></tr></thead>
+        <div class="ui-table-wrap">
+          <table class="ui-table">
+            <thead><tr><th>Guest</th><th>Room / Bed</th><th>Check-in</th><th>Check-out</th><th>Payment</th><th><span class="rx-sr">Action</span></th></tr></thead>
             <tbody>
               {% for stay in active_stays %}
               <tr>
-                <td><span class="guest-cell"><span class="avatar">{{ stay.guest.name|first }}</span><strong title="{{ stay.guest.name }}">{{ stay.guest.name }}</strong></span></td>
+                <td><span class="rx-guest"><span class="ui-avatar">{{ stay.guest.name|first }}</span><strong class="ui-cell-title" title="{{ stay.guest.name }}">{{ stay.guest.name }}</strong></span></td>
                 <td>{{ stay.bed_label|default:"Unassigned" }}</td>
                 <td>{{ stay.check_in_date|date:"d M" }}</td>
                 <td>{{ stay.checkout_date|date:"d M" }}</td>
-                <td><span class="guest-tag {% if stay.payment_status == 'paid' %}good{% elif stay.payment_status == 'partial' %}warn{% else %}danger{% endif %}">{{ stay.get_payment_status_display }}</span></td>
-                <td><a class="action-btn" href="{% url 'reception:stay_detail' stay.pk %}" title="Manage"><i data-lucide="settings-2"></i></a></td>
+                <td><span class="ui-tag {% if stay.payment_status == 'paid' %}good{% elif stay.payment_status == 'partial' %}warn{% else %}bad{% endif %}">{{ stay.get_payment_status_display }}</span></td>
+                <td><div class="row-actions"><a class="ui-icon-btn" href="{% url 'reception:stay_detail' stay.pk %}" title="Manage" aria-label="Manage stay for {{ stay.guest.name }}"><i data-lucide="settings-2"></i></a></div></td>
               </tr>
               {% empty %}
-              <tr><td colspan="6"><p class="empty">No active guests.</p></td></tr>
+              <tr><td colspan="6"><div class="ui-empty"><i data-lucide="users-round"></i><span>No active guests.</span></div></td></tr>
               {% endfor %}
             </tbody>
           </table>
         </div>
       </article>
+    </div>
 
-    </main>
+    <!-- ── Side column ── -->
+    <aside class="ui-stack rx-col">
 
-    <!-- ── Right Sidebar ── -->
-    <aside class="dash-sidebar">
-
-      <!-- ── Bed Map ── -->
-      <article class="premium-card">
-        <div class="card-head"><h2>Bed Map</h2></div>
-        <div class="bed-legend">
-          <span><i class="bed-dot available"></i>Available</span>
-          <span><i class="bed-dot occupied"></i>Occupied</span>
-          <span><i class="bed-dot cleaning"></i>Cleaning</span>
-          <span><i class="bed-dot maintenance"></i>Maintenance</span>
+      <!-- Bed Map -->
+      <article class="ui-card">
+        <div class="ui-card-head">
+          <div><h2>Bed Map</h2><p>Live status of every bed</p></div>
+          <a href="{% url 'properties:rooms_beds' %}">Rooms <i data-lucide="arrow-up-right"></i></a>
         </div>
-        <div class="bed-map compact-map">
+        <div class="rx-bed-legend">
+          <span><i class="rx-dot available"></i>Available</span>
+          <span><i class="rx-dot occupied"></i>Occupied</span>
+          <span><i class="rx-dot cleaning"></i>Cleaning</span>
+          <span><i class="rx-dot maintenance"></i>Maintenance</span>
+        </div>
+        <div class="rx-bed-map">
           {% for bed in beds %}
-            <span class="bed-cell {{ bed.status }}" title="{{ bed.room.name }} / {{ bed.label }}">
+            <span class="rx-bed {{ bed.status }}" title="{{ bed.room.name }} / {{ bed.label }} ({{ bed.get_status_display }})">
               <b>{{ bed.label }}</b>
               <small>{{ bed.room.name }}</small>
             </span>
           {% empty %}
-            <p class="empty">No beds configured.</p>
+            <div class="ui-empty"><i data-lucide="bed-double"></i><span>No beds configured.</span></div>
           {% endfor %}
         </div>
       </article>
 
-      <!-- ── Recent Checkouts ── -->
-      <article class="premium-card">
-        <div class="card-head"><h2>Recent Checkouts</h2></div>
-        {% for stay in recent_checkouts %}
-          <div class="dash-activity-row">
-            <span class="avatar small">{{ stay.guest.name|first }}</span>
-            <div>
-              <strong>{{ stay.guest.name }}</strong>
-              <small>{{ stay.checked_out_at|date:"d M H:i" }}</small>
+      <!-- Recent Checkouts -->
+      <article class="ui-card">
+        <div class="ui-card-head"><div><h2>Recent Checkouts</h2><p>Latest departures</p></div></div>
+        <div class="ui-list">
+          {% for stay in recent_checkouts %}
+            <div class="ui-list-row">
+              <span class="ui-avatar">{{ stay.guest.name|first }}</span>
+              <div>
+                <span class="ui-cell-title">{{ stay.guest.name }}</span>
+                <span class="ui-cell-sub">{{ stay.checked_out_at|date:"d M H:i" }}</span>
+              </div>
+              <span class="ui-tag">Checked Out</span>
             </div>
-            <span class="guest-tag danger">Checked Out</span>
-          </div>
-        {% empty %}
-          <p class="empty">No recent checkouts.</p>
-        {% endfor %}
+          {% empty %}
+            <div class="ui-empty"><i data-lucide="history"></i><span>No recent checkouts.</span></div>
+          {% endfor %}
+        </div>
       </article>
-
     </aside>
   </div>
 

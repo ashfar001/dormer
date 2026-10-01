@@ -1,41 +1,58 @@
 {% load static %}
-<header class="app-topbar">
-  <button class="mobile-menu icon-button" type="button" data-mobile-sidebar aria-label="Open menu">
+<header class="app-topbar tb">
+  <button class="tb-icon mobile-menu" type="button" data-mobile-sidebar aria-label="Open menu">
     <i data-lucide="menu"></i>
   </button>
-  <div class="company-chip">
-    <img src="{% static 'resources/logo.png' %}" alt="The Dormer Community">
-    <div>
-      <span>Current property</span>
+
+  <div class="tb-context">
+    <span class="tb-context-icon"><i data-lucide="building-2"></i></span>
+    <span class="tb-context-body">
+      <small>{{ current_date|date:"D, j M Y" }}</small>
       <strong>{{ current_property.name|default:"All properties" }}</strong>
-    </div>
+    </span>
   </div>
+
   {% if 'reception' in visible_nav %}
-  <form class="global-search" action="{% url 'reception:guest_register' %}" method="get">
+  <form class="tb-search" action="{% url 'reception:guest_register' %}" method="get" role="search">
     <i data-lucide="search"></i>
-    <input name="q" placeholder="Search guests, mobile, ID number, room/bed, booking ID..." autocomplete="off">
+    <input name="q" type="search" placeholder="Search guest, ticket, phone, room or booking…" autocomplete="off" aria-label="Search guests" data-global-search>
+    <kbd aria-hidden="true">/</kbd>
   </form>
   {% endif %}
-  <div class="top-actions">
+
+  <div class="tb-actions">
     {% if 'reception' in visible_nav %}
-    <a class="mini-button primary" href="{% url 'reception:desk_qr' %}"><i data-lucide="qr-code"></i> Desk QR</a>
-    <a class="mini-button has-count" href="{% url 'reception:dashboard' %}"><i data-lucide="clipboard-check"></i> Queue{% if pending_reception_count %}<span>{{ pending_reception_count }}</span>{% endif %}</a>
-    {% endif %}
-    <span class="date-chip"><i data-lucide="calendar"></i><b>{{ current_date|date:"M d, Y" }}</b><small>{{ current_date|date:"l" }}</small></span>
-    {% if 'reception' in visible_nav %}
-    <a class="icon-button notification" href="{% url 'reception:dashboard' %}" aria-label="Pending verifications">
-      <i data-lucide="bell"></i>
-      {% if pending_reception_count %}<span>{{ pending_reception_count }}</span>{% endif %}
-    </a>
+      <a class="tb-btn primary" href="{% url 'reception:desk_qr' %}"><i data-lucide="qr-code"></i><span>Desk QR</span></a>
+      <a class="tb-btn" href="{% url 'reception:dashboard' %}"><i data-lucide="clipboard-check"></i><span>Queue</span>{% if pending_reception_count %}<em class="tb-count">{{ pending_reception_count }}</em>{% endif %}</a>
+      <span class="tb-divider" aria-hidden="true"></span>
+      <a class="tb-icon" href="{% url 'reception:dashboard' %}" aria-label="{{ pending_reception_count|default:'No' }} pending verification{{ pending_reception_count|pluralize }}" title="Pending verifications">
+        <i data-lucide="bell"></i>{% if pending_reception_count %}<em class="tb-dot"></em>{% endif %}
+      </a>
     {% else %}
-    <a class="icon-button notification" href="{% url 'attendance:my_attendance' %}" aria-label="Attendance and leave">
-      <i data-lucide="bell"></i>
-    </a>
+      <a class="tb-icon" href="{% url 'attendance:my_attendance' %}" aria-label="Attendance and leave" title="Attendance and leave"><i data-lucide="bell"></i></a>
     {% endif %}
-    <span class="profile-chip"><i data-lucide="user-round"></i><b>{{ request.user.username }}</b><small>{{ request.user.staff_profile.get_role_display|default:"Super Admin" }}</small></span>
-    <form action="{% url 'logout' %}" method="post">
-      {% csrf_token %}
-      <button class="icon-button" type="submit" aria-label="Logout"><i data-lucide="log-out"></i></button>
-    </form>
+
+    <details class="tb-user">
+      <summary aria-label="Account menu">
+        <span class="tb-avatar" aria-hidden="true">{{ request.user.first_name|default:request.user.get_username|first|upper }}</span>
+        <span class="tb-user-body">
+          <strong>{{ request.user.get_full_name|default:request.user.get_username }}</strong>
+          <small>{{ request.user.staff_profile.get_role_display|default:"Super Admin" }}</small>
+        </span>
+        <i data-lucide="chevron-down"></i>
+      </summary>
+      <div class="tb-menu" role="menu">
+        <div class="tb-menu-head">
+          <strong>{{ request.user.get_full_name|default:request.user.get_username }}</strong>
+          <small>{{ request.user.email|default:request.user.staff_profile.get_role_display }}</small>
+        </div>
+        <a role="menuitem" href="{% url 'attendance:my_attendance' %}"><i data-lucide="map-pin-check"></i> My attendance</a>
+        {% if user_is_admin_role %}<a role="menuitem" href="{% url 'core:settings' %}"><i data-lucide="settings"></i> Settings</a>{% endif %}
+        <form action="{% url 'logout' %}" method="post">
+          {% csrf_token %}
+          <button role="menuitem" type="submit"><i data-lucide="log-out"></i> Log out</button>
+        </form>
+      </div>
+    </details>
   </div>
 </header>

@@ -1,70 +1,106 @@
 {% extends "core/base.html" %}
 {% block title %}Attendance Records - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Management</p>
-    <h1>Attendance Records</h1>
-    <p>Clock-in/out history for assigned staff.</p>
-  </div>
-  <div class="header-actions">
-    <a class="button primary compact" href="{% url 'attendance:records_export' %}?date_from={{ date_from }}&date_to={{ date_to }}"><i data-lucide="file-down"></i> Export Excel</a>
-  </div>
-</section>
+<div class="ui-page pg-att pg-att-records">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Management</p>
+      <h1>Attendance Records</h1>
+      <p class="ui-sub">Clock-in/out history for assigned staff.</p>
+    </div>
+    <div class="ui-actions">
+      <a class="ui-btn" href="{% url 'attendance:records_export' %}?date_from={{ date_from }}&date_to={{ date_to }}"><i data-lucide="file-down"></i> Export Excel</a>
+    </div>
+  </header>
 
-{% include "attendance/_tabs.html" with active_tab="records" %}
+  {% include "attendance/_tabs.html" with active_tab="records" %}
 
-<section class="ops-grid">
-  <article class="panel">
-    <div class="panel-head"><div><h2>Records</h2></div></div>
-    <form method="get" class="ds-field-row" style="max-width:28rem">
-      <div class="ds-field">
-        <label for="record-date-from">From</label>
-        <input type="date" id="record-date-from" name="date_from" value="{{ date_from }}" onchange="this.form.requestSubmit()">
-      </div>
-      <div class="ds-field">
-        <label for="record-date-to">To</label>
-        <input type="date" id="record-date-to" name="date_to" value="{{ date_to }}" onchange="this.form.requestSubmit()">
-      </div>
-    </form>
+  <form method="get" class="ui-toolbar pg-att-range" aria-label="Date range">
+    <label class="pg-att-date">
+      <span>From</span>
+      <input type="date" id="record-date-from" name="date_from" value="{{ date_from }}" onchange="this.form.requestSubmit()">
+    </label>
+    <label class="pg-att-date">
+      <span>To</span>
+      <input type="date" id="record-date-to" name="date_to" value="{{ date_to }}" onchange="this.form.requestSubmit()">
+    </label>
+    {% if date_from or date_to %}
+      <a class="ui-btn subtle" href="{% url 'attendance:records' %}"><i data-lucide="x"></i> Clear</a>
+    {% else %}
+      <span class="ui-help">Pick a range to see total hours and daily coverage.</span>
+    {% endif %}
+  </form>
 
-    {% if summary.daily_rows %}
-      <div class="kpi-grid" style="margin:16px 0 0;">
-        <article class="kpi-card good"><small>Total Hours</small><strong>{{ summary.total_hours }}h</strong><span>in this range</span></article>
-        <article class="kpi-card"><small>Days Covered</small><strong>{{ summary.days_covered }}</strong><span>with at least one punch</span></article>
+  {% if summary.daily_rows %}
+    <section class="ui-kpis" aria-label="Range summary">
+      <div class="ui-kpi">
+        <span class="ui-kpi-label"><i data-lucide="clock"></i> Total Hours</span>
+        <span class="ui-kpi-value">{{ summary.total_hours }}h</span>
+        <span class="ui-kpi-sub">in this range</span>
       </div>
-      <div class="pms-table-wrap" style="margin-top:16px;">
-        <table class="pms-table">
-          <thead><tr><th>Date</th><th>Total Hours</th><th>Staff Clocked In</th></tr></thead>
+      <div class="ui-kpi">
+        <span class="ui-kpi-label"><i data-lucide="calendar-days"></i> Days Covered</span>
+        <span class="ui-kpi-value">{{ summary.days_covered }}</span>
+        <span class="ui-kpi-sub">with at least one punch</span>
+      </div>
+    </section>
+
+    <section class="ui-card flush">
+      <div class="ui-card-head">
+        <div>
+          <h2>Daily coverage</h2>
+          <p>Hours and headcount per day in this range</p>
+        </div>
+      </div>
+      <div class="ui-table-wrap pg-att-daily">
+        <table class="ui-table">
+          <thead><tr><th>Date</th><th class="num">Total Hours</th><th class="num">Staff Clocked In</th></tr></thead>
           <tbody>
           {% for row in summary.daily_rows %}
-            <tr><td>{{ row.date|date:"d M Y" }}</td><td>{{ row.hours }}</td><td>{{ row.staff_count }}</td></tr>
+            <tr><td>{{ row.date|date:"d M Y" }}</td><td class="num">{{ row.hours }}</td><td class="num">{{ row.staff_count }}</td></tr>
           {% endfor %}
           </tbody>
         </table>
       </div>
-    {% endif %}
+    </section>
+  {% endif %}
 
-    <div class="pms-table-wrap" style="margin-top:16px;">
-      <table class="pms-table attendance-records-ledger">
-        <thead><tr><th>Date</th><th>Staff</th><th>Property</th><th>Clock In</th><th>Clock Out</th><th>Hours</th><th>Action</th></tr></thead>
+  <section class="ui-card flush">
+    <div class="ui-card-head">
+      <div>
+        <h2>Records</h2>
+        <p>Most recent first</p>
+      </div>
+    </div>
+    <div class="ui-table-wrap">
+      <table class="ui-table attendance-records-ledger">
+        <thead><tr><th>Date</th><th>Staff</th><th>Property</th><th>Clock In</th><th>Clock Out</th><th class="num">Hours</th><th class="pg-att-actions-col">Action</th></tr></thead>
         <tbody>
         {% for record in records %}
           <tr>
-            <td>{{ record.date|date:"d M Y" }}{% if record.flagged_at %} <b class="status-badge danger-status" title="Open more than {{ record.FLAG_AFTER_HOURS }}h without a clock-out"><i data-lucide="flag"></i> Flagged</b>{% endif %}</td>
+            <td class="pg-att-nowrap">
+              <span class="ui-cell-title">{{ record.date|date:"d M Y" }}</span>
+              {% if record.flagged_at %}<b class="ui-tag bad status-badge danger-status" title="Open more than {{ record.FLAG_AFTER_HOURS }}h without a clock-out"><i data-lucide="flag"></i> Flagged</b>{% endif %}
+            </td>
             <td>{{ record.staff.user.username }}</td>
             <td>{{ record.property.name }}</td>
-            <td>{{ record.clock_in_at|time:"h:i A"|default:"-" }}</td>
-            <td>{{ record.clock_out_at|time:"h:i A"|default:"-" }}</td>
-            <td>{% if record.hours_worked %}{{ record.hours_worked|floatformat:1 }}{% else %}-{% endif %}</td>
-            <td class="table-actions"><a class="review-button" href="{% url 'attendance:edit_record' record.pk %}">Edit</a></td>
+            <td class="pg-att-nowrap">{{ record.clock_in_at|time:"h:i A"|default:"-" }}</td>
+            <td class="pg-att-nowrap">{% if record.clock_out_at %}{{ record.clock_out_at|time:"h:i A" }}{% elif record.clock_in_at %}<span class="ui-tag warn">Open</span>{% else %}-{% endif %}</td>
+            <td class="num">{% if record.hours_worked %}{{ record.hours_worked|floatformat:1 }}{% else %}-{% endif %}</td>
+            <td class="table-actions"><div class="row-actions"><a class="ui-btn sm review-button" href="{% url 'attendance:edit_record' record.pk %}"><i data-lucide="pencil"></i> Edit</a></div></td>
           </tr>
         {% empty %}
-          <tr><td colspan="7"><p class="empty">No attendance records found.</p></td></tr>
+          <tr><td colspan="7">
+            <div class="ui-empty">
+              <i data-lucide="calendar-clock"></i>
+              <strong>No attendance records found</strong>
+              <span>Try a different date range.</span>
+            </div>
+          </td></tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
-  </article>
-</section>
+  </section>
+</div>
 {% endblock %}

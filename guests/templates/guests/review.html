@@ -2,20 +2,26 @@
 {% load static %}
 {% block title %}Review Your Details - Dormer Community{% endblock %}
 {% block content %}
-<section class="ci-screen">
+<section class="ci-screen gf">
   <div class="ci-card">
-    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+    <header class="gf-brand">
+      <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+      <span class="ui-tag primary"><i data-lucide="lock-keyhole"></i> Secure check-in</span>
+    </header>
 
-    <nav class="ci-steps" aria-label="Check-in progress">
-      <span class="ci-step done"><i data-lucide="check"></i>Mobile</span>
-      <span class="ci-step done"><i data-lucide="check"></i>OTP</span>
-      <span class="ci-step done"><i data-lucide="check"></i>Details</span>
-      <span class="ci-step done"><i data-lucide="check"></i>Passport</span>
-      <span class="ci-step done"><i data-lucide="check"></i>Visa</span>
-      <span class="ci-step done"><i data-lucide="check"></i>Address</span>
-      <span class="ci-step done"><i data-lucide="check"></i>Documents</span>
-      <span class="ci-step active">Review</span>
-    </nav>
+    <div class="gf-progress">
+      <p class="gf-step-count">Step 8 of 8 &middot; Review</p>
+      <nav class="ci-steps" aria-label="Check-in progress">
+        <span class="ci-step done"><i data-lucide="check"></i>Mobile</span>
+        <span class="ci-step done"><i data-lucide="check"></i>OTP</span>
+        <span class="ci-step done"><i data-lucide="check"></i>Details</span>
+        <span class="ci-step done"><i data-lucide="check"></i>Passport</span>
+        <span class="ci-step done"><i data-lucide="check"></i>Visa</span>
+        <span class="ci-step done"><i data-lucide="check"></i>Address</span>
+        <span class="ci-step done"><i data-lucide="check"></i>Documents</span>
+        <span class="ci-step active" aria-current="step">Review</span>
+      </nav>
+    </div>
 
     <div class="ci-body">
       <p class="ci-kicker">{{ session.property.name }}</p>
@@ -27,7 +33,7 @@
       {% endif %}
 
       <div class="ci-review-section">
-        <div class="ci-review-head"><h3>Identity</h3><a href="{% url 'guests:details' %}">Edit</a></div>
+        <div class="ci-review-head"><h3><i data-lucide="user-round"></i> Identity</h3><a class="gf-edit" href="{% url 'guests:details' %}"><i data-lucide="pencil"></i> Edit</a></div>
         <dl class="ci-review-list">
           <dt>Name</dt><dd>{{ session.guest.name }}</dd>
           <dt>Date of birth</dt><dd>{{ session.guest.date_of_birth|default:"—" }}</dd>
@@ -37,7 +43,7 @@
       </div>
 
       <div class="ci-review-section">
-        <div class="ci-review-head"><h3>Passport</h3><a href="{% url 'guests:travel_passport' %}">Edit</a></div>
+        <div class="ci-review-head"><h3><i data-lucide="book-user"></i> Passport</h3><a class="gf-edit" href="{% url 'guests:travel_passport' %}"><i data-lucide="pencil"></i> Edit</a></div>
         <dl class="ci-review-list">
           <dt>Passport number</dt><dd>{{ travel_detail.passport_number|default:"—" }}</dd>
           <dt>Place of issue</dt><dd>{{ travel_detail.passport_place_of_issue|default:"—" }}</dd>
@@ -47,7 +53,7 @@
       </div>
 
       <div class="ci-review-section">
-        <div class="ci-review-head"><h3>Visa</h3><a href="{% url 'guests:travel_visa' %}">Edit</a></div>
+        <div class="ci-review-head"><h3><i data-lucide="stamp"></i> Visa</h3><a class="gf-edit" href="{% url 'guests:travel_visa' %}"><i data-lucide="pencil"></i> Edit</a></div>
         <dl class="ci-review-list">
           <dt>Visa number</dt><dd>{{ travel_detail.visa_number|default:"—" }}</dd>
           <dt>Type</dt><dd>{{ travel_detail.visa_type|default:"—" }}</dd>
@@ -56,7 +62,7 @@
       </div>
 
       <div class="ci-review-section">
-        <div class="ci-review-head"><h3>Travel</h3><a href="{% url 'guests:travel_address' %}">Edit</a></div>
+        <div class="ci-review-head"><h3><i data-lucide="plane"></i> Travel</h3><a class="gf-edit" href="{% url 'guests:travel_address' %}"><i data-lucide="pencil"></i> Edit</a></div>
         <dl class="ci-review-list">
           <dt>Arrived from</dt><dd>{{ travel_detail.arrived_from|default:"—" }}</dd>
           <dt>Arrival in India</dt><dd>{{ travel_detail.date_of_arrival_in_india|default:"—" }}</dd>
@@ -65,7 +71,7 @@
       </div>
 
       <div class="ci-review-section">
-        <div class="ci-review-head"><h3>Documents</h3><a href="{% url 'guests:id_upload' %}">Edit</a></div>
+        <div class="ci-review-head"><h3><i data-lucide="file-text"></i> Documents</h3><a class="gf-edit" href="{% url 'guests:id_upload' %}"><i data-lucide="pencil"></i> Edit</a></div>
         <dl class="ci-review-list">
           {% for document in documents %}
             <dt>{{ document.get_document_type_display }}</dt><dd>{{ document.original_filename }}</dd>

@@ -1,58 +1,76 @@
 {% extends "core/base.html" %}
 {% block title %}Staff Payouts - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Management</p>
-    <h1>Staff Payouts</h1>
-    <p>Record salary/wage disbursements. There's no rate model, so this is a paid-amount ledger, not an auto-calculated payroll.</p>
-  </div>
-  <div class="header-actions">
-    <a class="button primary compact" href="{% url 'attendance:payouts_export' %}"><i data-lucide="file-down"></i> Export Excel</a>
-  </div>
-</section>
-
-{% include "attendance/_tabs.html" with active_tab="payouts" %}
-
-<section class="ops-grid">
-  <article class="panel">
-    <div class="panel-head"><div><h2>Payouts</h2></div></div>
-    <div class="pms-table-wrap">
-      <table class="pms-table settings-ledger">
-        <thead><tr><th>Staff</th><th>Period</th><th>Amount</th><th>Paid On</th><th>Note</th><th>Action</th></tr></thead>
-        <tbody>
-        {% for payout in payouts %}
-          <tr>
-            <td><strong>{{ payout.staff.user.username }}</strong><p class="muted">{{ payout.property.name }}</p></td>
-            <td>{{ payout.period_start|date:"d M" }} – {{ payout.period_end|date:"d M Y" }}</td>
-            <td>&#8377;{{ payout.amount|floatformat:0 }}</td>
-            <td>{{ payout.paid_on|date:"d M Y" }}</td>
-            <td class="truncate-cell">{{ payout.note|default:"-" }}</td>
-            <td class="table-actions">
-              <form method="post" action="{% url 'attendance:delete_payout' payout.pk %}" style="display:contents" data-confirm="Delete this payout of ₹{{ payout.amount }} for {{ payout.staff.user.username }}?">
-                {% csrf_token %}
-                <button class="button ghost compact" type="submit">Delete</button>
-              </form>
-            </td>
-          </tr>
-        {% empty %}
-          <tr><td colspan="6"><p class="empty">No payouts recorded yet.</p></td></tr>
-        {% endfor %}
-        </tbody>
-      </table>
+<div class="ui-page pg-att pg-att-payouts">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Management</p>
+      <h1>Staff Payouts</h1>
+      <p class="ui-sub">Record salary/wage disbursements. There's no rate model, so this is a paid-amount ledger, not an auto-calculated payroll.</p>
     </div>
-    {% include "core/partials/pagination.html" with page_obj=payouts %}
-  </article>
+    <div class="ui-actions">
+      <a class="ui-btn" href="{% url 'attendance:payouts_export' %}"><i data-lucide="file-down"></i> Export Excel</a>
+    </div>
+  </header>
 
-  <aside class="ops-right">
-    <article class="panel">
-      <div class="panel-head"><div><h2>Record a Payout</h2></div></div>
-      <form method="post" action="{% url 'attendance:add_payout' %}" class="ds-form" style="padding:0 20px 20px;">
+  {% include "attendance/_tabs.html" with active_tab="payouts" %}
+
+  <div class="ui-grid main-side">
+    <section class="ui-card flush">
+      <div class="ui-card-head">
+        <div>
+          <h2>Payouts</h2>
+          <p>Latest payment first</p>
+        </div>
+      </div>
+      <div class="ui-table-wrap">
+        <table class="ui-table settings-ledger">
+          <thead><tr><th>Staff</th><th>Period</th><th class="num">Amount</th><th>Paid On</th><th>Note</th><th class="pg-att-actions-col">Action</th></tr></thead>
+          <tbody>
+          {% for payout in payouts %}
+            <tr>
+              <td><span class="ui-cell-title">{{ payout.staff.user.username }}</span><span class="ui-cell-sub">{{ payout.property.name }}</span></td>
+              <td class="pg-att-nowrap">{{ payout.period_start|date:"d M" }} – {{ payout.period_end|date:"d M Y" }}</td>
+              <td class="num pg-att-nowrap">&#8377;{{ payout.amount|floatformat:0 }}</td>
+              <td class="pg-att-nowrap">{{ payout.paid_on|date:"d M Y" }}</td>
+              <td class="truncate-cell pg-att-truncate" title="{{ payout.note }}">{{ payout.note|default:"-" }}</td>
+              <td class="table-actions">
+                <div class="row-actions">
+                  <form method="post" action="{% url 'attendance:delete_payout' payout.pk %}" style="display:contents" data-confirm="Delete this payout of ₹{{ payout.amount }} for {{ payout.staff.user.username }}?">
+                    {% csrf_token %}
+                    <button class="ui-btn sm danger" type="submit"><i data-lucide="trash-2"></i> Delete</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6">
+              <div class="ui-empty">
+                <i data-lucide="banknote"></i>
+                <strong>No payouts recorded yet</strong>
+                <span>Use the form to log the first one.</span>
+              </div>
+            </td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="pg-att-pager">{% include "core/partials/pagination.html" with page_obj=payouts %}</div>
+    </section>
+
+    <aside class="ui-card pg-att-side-form">
+      <div class="ui-card-head">
+        <div>
+          <h2>Record a Payout</h2>
+          <p>Logged against the staff member's property.</p>
+        </div>
+      </div>
+      <form method="post" action="{% url 'attendance:add_payout' %}" class="ui-form ds-form">
         {% csrf_token %}
         {% include "core/partials/form_fields.html" %}
-        <button class="button primary" type="submit"><i data-lucide="wallet"></i> Record payout</button>
+        <button class="ui-btn primary block" type="submit"><i data-lucide="wallet"></i> Record payout</button>
       </form>
-    </article>
-  </aside>
-</section>
+    </aside>
+  </div>
+</div>
 {% endblock %}

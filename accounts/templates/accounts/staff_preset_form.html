@@ -1,12 +1,23 @@
 {% extends "core/base.html" %}
 {% block title %}{{ title }} - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header"><div><p class="section-kicker">Management</p><h1>{{ title }}</h1></div></section>
-<section class="premium-card form-card-narrow">
-  <form method="post" class="ds-form">
-    {% csrf_token %}
-    {% include "core/partials/form_fields.html" %}
-    <button class="button primary" type="submit"><i data-lucide="layout-template"></i> Save</button>
-  </form>
-</section>
+<div class="ui-page ca-page ca-form-page">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'accounts:staff_presets' %}"><i data-lucide="arrow-left"></i> Staff presets</a>
+      <p class="ui-eyebrow">Management</p>
+      <h1>{{ title }}</h1>
+    </div>
+  </header>
+  <section class="ui-card ca-form-card">
+    <form method="post" class="ui-form">
+      {% csrf_token %}
+      {% include "core/partials/form_fields.html" %}
+      <div class="ui-form-actions">
+        <a class="ui-btn subtle" href="{% url 'accounts:staff_presets' %}">Cancel</a>
+        <button class="ui-btn primary" type="submit"><i data-lucide="layout-template"></i> Save</button>
+      </div>
+    </form>
+  </section>
+</div>
 {% endblock %}

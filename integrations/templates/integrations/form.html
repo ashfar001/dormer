@@ -1,17 +1,24 @@
 {% extends "core/base.html" %}
 {% block title %}{{ title }} - The Dormer Community{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Integrations</p>
-    <h1>{{ title }}</h1>
-  </div>
-</section>
-<section class="premium-card form-card-narrow">
-  <form method="post" class="ds-form">
-    {% csrf_token %}
-    {% include "core/partials/form_fields.html" %}
-    <button class="button primary" type="submit"><i data-lucide="save"></i> Save</button>
-  </form>
-</section>
+<div class="ui-page pg-form pg-integration-form">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'integrations:dashboard' %}"><i data-lucide="arrow-left"></i> Back to integrations</a>
+      <p class="ui-eyebrow">Integrations</p>
+      <h1>{{ title }}</h1>
+      
+    </div>
+  </header>
+  <section class="ui-card pg-form-card">
+    <form method="post" class="ds-form ui-form">
+      {% csrf_token %}
+      {% include "core/partials/form_fields.html" %}
+      <div class="ui-form-actions">
+        <a class="ui-btn subtle" href="{% url 'integrations:dashboard' %}">Cancel</a>
+        <button class="ui-btn primary" type="submit"><i data-lucide="save"></i> Save</button>
+      </div>
+    </form>
+  </section>
+</div>
 {% endblock %}

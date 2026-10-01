@@ -1,0 +1,153 @@
+/* Page styles for the core-admin area — owned by that area's redesign. Build on theme.css tokens (--ui-*) and ui-* classes.
+   Pages: settings (all tabs), staff, audit logs, housekeeping, maintenance, my profile, staff/preset forms,
+   login, no-property, privacy/terms, 403/404/500. Shared partials: page_header, form_fields, pagination, settings_tabs.
+   Every selector is scoped under a ca-* class so nothing leaks into other pages. */
+
+/* ───────── Shared partials (used app-wide) ───────── */
+
+/* page_header.html */
+.ca-page-head { margin-bottom: 20px; }
+.ui-page > .ca-page-head { margin-bottom: 0; }
+
+/* settings_tabs.html: one scrollable row of segmented tabs */
+.ui-tabs.ca-settings-tabs {
+  display: flex; flex-wrap: nowrap; max-width: 100%; margin: 0; overflow-x: auto;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.ui-tabs.ca-settings-tabs::-webkit-scrollbar { display: none; }
+.ui-tabs.ca-settings-tabs a { flex: none; }
+.ui-tabs.ca-settings-tabs .lucide { width: 14px; height: 14px; }
+.ui-tabs.ca-settings-tabs a.active .lucide { color: var(--ui-primary); }
+:not(.ui-page) > .ui-tabs.ca-settings-tabs { margin-bottom: 18px; }
+.ui-page > .ui-tabs.ca-settings-tabs { justify-self: start; }
+
+/* pagination.html */
+.pms-pagination.ca-pagination {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 0; padding: 12px 20px; border-top: 1px solid var(--ui-hairline);
+}
+:not(.ui-card) > .pms-pagination.ca-pagination { padding: 12px 0 0; border-top: 0; }
+.ca-pagination .pms-pagination-status { color: var(--ui-muted); font-size: 12px; font-weight: 700; }
+.ca-pagination .is-disabled { opacity: .45; pointer-events: none; }
+
+/* form_fields.html */
+.ui-field.ca-field-check { gap: 4px; }
+.ui-field.ca-field-check .ui-check { color: var(--ui-text); }
+.ui-field.ca-field-check .ui-check input { flex: none; margin: 0; }
+.ui-field.ca-field-choices ul,
+.ui-field.ca-field-choices > div { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ui-field.ca-field-choices :is(li, div) > label { display: inline-flex; align-items: center; gap: 8px; color: var(--ui-text); font-size: 13px; font-weight: 600; cursor: pointer; }
+.ui-field.ca-field-choices input[type="checkbox"],
+.ui-field.ca-field-choices input[type="radio"] { width: 16px; height: 16px; margin: 0; accent-color: var(--ui-primary); }
+.ui-field.has-error :where(input, select, textarea) { border-color: #f3b4b4; }
+.ui-field .ui-help ul { margin: 4px 0 0; padding-left: 18px; }
+.ui-field + .ui-alert.bad, .ui-form > .ui-alert.bad { margin: 0; }
+
+/* ───────── Area helpers ───────── */
+.ca-page .ca-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; color: var(--ui-text-2); word-break: break-all; }
+.ca-page .ca-nowrap { white-space: nowrap; }
+.ca-page .ca-truncate { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ca-page .ca-th-actions { text-align: right; }
+.ca-page .ca-time { color: var(--ui-muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.ca-page .ca-wrap { white-space: normal; overflow-wrap: anywhere; }
+.ca-page .ui-avatar .lucide { width: 16px; height: 16px; }
+.ca-page .ca-avatar-warn { background: var(--ui-warn-bg); color: var(--ui-warn); }
+.ca-page .ca-avatar-good { background: var(--ui-good-bg); color: var(--ui-good); }
+.ca-page .ca-feed .ui-empty { padding: 20px 8px; }
+.ca-page .ca-empty-tight { padding: 12px 4px; }
+.ca-page .ca-empty-tight p { max-width: 36ch; }
+.ca-page .ui-table td .ui-empty { padding: 24px 8px; }
+.ca-page .ui-card.flush > .ui-card-head { align-items: center; }
+.ca-page .ca-head-wrap { flex-wrap: wrap; }
+.ca-page .ca-person { display: inline-flex; align-items: center; gap: 10px; }
+.ca-page .ca-person .ui-avatar { width: 32px; height: 32px; font-size: 12px; }
+
+/* Key/value settings rows */
+.ca-kv { display: grid; margin: 0; }
+.ca-kv > div {
+  display: grid; grid-template-columns: minmax(160px, 240px) minmax(0, 1fr); align-items: center; gap: 16px;
+  padding: 12px 0; border-bottom: 1px solid var(--ui-hairline);
+}
+.ca-kv > div:first-child { padding-top: 0; }
+.ca-kv > div:last-child { padding-bottom: 0; border-bottom: 0; }
+.ca-kv dt { color: var(--ui-text-2); font-size: 13px; font-weight: 700; }
+.ca-kv dd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; color: var(--ui-text); font-size: 13.5px; }
+.ca-kv .ca-kv-note { color: var(--ui-muted); font-size: 12.5px; }
+
+/* Settings */
+.ca-settings .ca-kpis-inline { max-width: 280px; }
+.ca-settings .ca-narrow-form { max-width: 440px; }
+.ca-settings .ca-form-actions-start { justify-content: flex-start; }
+.ca-settings .ca-role-row { grid-template-columns: auto minmax(0, 1fr); }
+.ca-settings .ca-role-row > span:empty { display: none; }
+.ca-settings .ca-role-row .ui-cell-sub { font-size: 12.5px; line-height: 1.45; }
+
+/* Audit logs */
+.ca-audit .ca-audit-filters .ui-input { width: auto; flex: 1 1 150px; min-height: 38px; height: 38px; padding: 0 10px; font-size: 13px; }
+.ca-audit .ca-audit-filters input[type="date"].ui-input { flex: 0 1 150px; }
+.ca-audit .ca-action-tag { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; }
+
+/* Maintenance */
+.ca-maintenance .ca-priority-tabs { flex-wrap: wrap; }
+.ca-maintenance .ca-issue { min-width: 180px; max-width: 320px; white-space: normal; }
+.ca-maintenance .ca-side { gap: 16px; }
+
+/* My profile */
+.ca-profile .ca-profile-id { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 16px 20px; }
+.ca-profile .ca-profile-name { min-width: 140px; }
+.ca-profile .ca-profile-name .ui-cell-title { font-size: 16px; }
+.ca-profile .ca-profile-facts { flex: 1 1 280px; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-left: 20px; border-left: 1px solid var(--ui-hairline); }
+.ca-profile .ui-grid.cols-2 { align-items: start; }
+
+/* Staff / preset forms */
+.ca-form-page .ca-form-card { width: 100%; max-width: 640px; }
+.ca-form-page .ca-preset-picker { padding-bottom: 16px; border-bottom: 1px solid var(--ui-hairline); }
+
+/* ───────── Centered public pages: login, errors, no-property, legal ───────── */
+.ca-center {
+  display: grid; place-items: center; align-content: center; gap: 16px;
+  min-height: calc(100vh - 140px); padding: 32px 16px; color: var(--ui-text);
+}
+.public-content .ca-center { min-height: 100vh; background: var(--ui-bg); }
+.ca-center .ui-card :where(h1, p) { margin: 0; }
+.ca-center-card { width: min(440px, 100%); padding: 32px 28px; gap: 20px; }
+.ca-center-copy { display: grid; gap: 6px; text-align: center; }
+.ca-center-copy .ui-eyebrow { margin-bottom: 0; }
+.ca-center-copy h1 { color: var(--ui-text); font-size: 24px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; }
+.ca-center-copy .ui-sub { margin-top: 0; line-height: 1.5; }
+.ca-center-actions { justify-content: center; }
+.ca-center-foot { margin: 0; color: var(--ui-muted); font-size: 12px; }
+.ca-center-foot a { color: var(--ui-text-2); font-weight: 600; text-decoration: none; }
+.ca-center-foot a:hover { color: var(--ui-primary); }
+
+.ca-login .ca-login-logo { display: block; width: 168px; height: auto; margin: 0 auto; object-fit: contain; }
+.ca-login .ui-form { gap: 14px; }
+.ca-login .ui-form .ui-btn.block { margin-top: 4px; }
+
+.ca-status-icon {
+  display: grid; place-items: center; justify-self: center; width: 56px; height: 56px; border-radius: 16px;
+  background: var(--ui-primary-soft); color: var(--ui-primary);
+}
+.ca-status-icon .lucide { width: 26px; height: 26px; }
+.ca-status-icon.bad { background: var(--ui-bad-bg); color: var(--ui-bad); }
+.ca-status-icon.warn { background: var(--ui-warn-bg); color: var(--ui-warn); }
+
+.ca-legal { align-content: start; }
+.ca-legal-card { width: min(720px, 100%); padding: 28px; gap: 14px; }
+.ca-legal-card header { display: grid; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--ui-hairline); }
+.ca-legal-card h1 { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
+.ca-legal-card p { color: var(--ui-text-2); font-size: 14.5px; line-height: 1.65; }
+.ca-legal-card .ui-eyebrow { margin-bottom: 0; }
+
+/* ───────── Responsive ───────── */
+@media (max-width: 720px) {
+  .ca-kv > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .ca-page .ca-truncate { max-width: 180px; }
+  .ca-profile .ca-profile-facts { padding-left: 0; border-left: 0; }
+  .ca-audit .ca-audit-filters > * { flex: 1 1 100%; }
+  .ca-audit .ca-audit-filters input[type="date"].ui-input { flex: 1 1 calc(50% - 4px); }
+  .ca-audit .ca-audit-filters .ui-btn { width: 100%; }
+  .ca-center-card { padding: 24px 20px; }
+  .ca-legal-card { padding: 20px; }
+  .pms-pagination.ca-pagination { padding: 12px 16px; }
+}

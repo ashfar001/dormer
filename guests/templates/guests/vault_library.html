@@ -1,24 +1,31 @@
 {% extends "core/base.html" %}
 {% block title %}Guest Files - Settings{% endblock %}
 {% block content %}
-<section class="screen-header">
+<div class="ui-page pg-vault">
+<header class="ui-page-head">
   <div>
-    <p class="section-kicker">Configuration</p>
+    <p class="ui-eyebrow">Configuration</p>
     <h1>Guest Files</h1>
-    <p>Secure document vault — verified session active for {{ verified_until_minutes }} minutes. Every view, download, and ZIP export is recorded in the audit log.</p>
+    <p class="ui-sub">Secure document vault — verified session active for {{ verified_until_minutes }} minutes. Every view, download, and ZIP export is recorded in the audit log.</p>
   </div>
-</section>
+  <div class="ui-actions">
+    <span class="ui-tag good"><i data-lucide="shield-check"></i> Verified session</span>
+    <a class="ui-btn" href="{% url 'vault:vault_zip' %}?{{ zip_query_string }}"><i data-lucide="folder-down"></i> Download ZIP</a>
+  </div>
+</header>
 
 {% include "core/partials/settings_tabs.html" with active_tab="guest_files" %}
 
-<section class="premium-card">
-  <form method="get" class="inventory-search vault-filter-bar">
-    <i data-lucide="search" class="lucide"></i>
-    <input name="q" value="{{ query }}" placeholder="Search guest name, mobile, filename, nationality…">
-    <input type="date" name="date" value="{{ date }}" aria-label="Exact date" title="Exact date">
-    <input type="date" name="date_from" value="{{ date_from }}" aria-label="From date" title="From date">
-    <input type="date" name="date_to" value="{{ date_to }}" aria-label="To date" title="To date">
-    <input type="month" name="month" value="{{ month }}" aria-label="Month" title="Month">
+<section class="ui-card vault-filter-card">
+  <form method="get" class="ui-toolbar vault-filter-bar">
+    <label class="ui-search">
+      <i data-lucide="search" class="lucide"></i>
+      <input name="q" value="{{ query }}" placeholder="Search guest name, mobile, filename, nationality…" aria-label="Search guest files">
+    </label>
+    <label class="vault-filter-field"><span>Date</span><input type="date" name="date" value="{{ date }}" aria-label="Exact date" title="Exact date"></label>
+    <label class="vault-filter-field"><span>From</span><input type="date" name="date_from" value="{{ date_from }}" aria-label="From date" title="From date"></label>
+    <label class="vault-filter-field"><span>To</span><input type="date" name="date_to" value="{{ date_to }}" aria-label="To date" title="To date"></label>
+    <label class="vault-filter-field"><span>Month</span><input type="month" name="month" value="{{ month }}" aria-label="Month" title="Month"></label>
     <select name="doc_type" aria-label="Category filter">
       <option value="">All categories</option>
       {% for value, label, icon, folder in document_types %}
@@ -34,37 +41,37 @@
       <option value="newest" {% if sort == 'newest' %}selected{% endif %}>Newest first</option>
       <option value="oldest" {% if sort == 'oldest' %}selected{% endif %}>Oldest first</option>
     </select>
-    <button class="button primary compact" type="submit"><i data-lucide="filter"></i> Search</button>
+    <button class="ui-btn primary" type="submit"><i data-lucide="filter"></i> Search</button>
   </form>
   <div class="vault-toolbar">
-    <span class="vault-total-count">{{ total_files }} file{{ total_files|pluralize }} matching current filters</span>
-    <a class="button ghost compact" href="{% url 'vault:vault_zip' %}?{{ zip_query_string }}"><i data-lucide="folder-down"></i> Download ZIP</a>
+    <span class="vault-total-count"><span class="ui-count">{{ total_files }}</span> file{{ total_files|pluralize }} matching current filters</span>
+    <span class="ui-help">Tick files to download a custom ZIP.</span>
   </div>
 </section>
 
-<form method="post" action="{% url 'vault:vault_zip' %}" id="vaultSelectForm">
+<form method="post" action="{% url 'vault:vault_zip' %}" id="vaultSelectForm" class="ui-stack">
   {% csrf_token %}
   <div class="vault-selection-bar" id="vaultSelectedBar" style="display:none;">
     <span><strong id="vaultSelectedCount">0</strong> file(s) selected</span>
     <div class="vault-selection-actions">
-      <button type="button" class="button ghost compact" id="vaultSelectAll">Select All</button>
-      <button type="button" class="button ghost compact" id="vaultClearSelection">Clear Selection</button>
-      <button type="submit" class="button primary compact"><i data-lucide="folder-down"></i> Download Selected ZIP</button>
+      <button type="button" class="ui-btn sm" id="vaultSelectAll">Select All</button>
+      <button type="button" class="ui-btn sm" id="vaultClearSelection">Clear Selection</button>
+      <button type="submit" class="ui-btn sm primary"><i data-lucide="folder-down"></i> Download Selected ZIP</button>
     </div>
   </div>
 
   {% for category in categories %}
     {% if category.count %}
-      <section class="vault-category">
-        <div class="vault-category-head">
+      <section class="ui-card vault-category">
+        <div class="ui-card-head vault-category-head">
           <h2><i data-lucide="{{ category.icon }}"></i> {{ category.label|upper }}</h2>
-          <span class="status-badge">{{ category.count }} file{{ category.count|pluralize }}</span>
+          <span class="ui-tag">{{ category.count }} file{{ category.count|pluralize }}</span>
         </div>
         <div class="vault-file-grid">
           {% for file in category.files %}
             <article class="vault-file-card">
-              <label class="vault-file-select">
-                <input type="checkbox" name="files" value="{{ file.file_id }}" class="vault-file-checkbox">
+              <label class="vault-file-select" title="Select file">
+                <input type="checkbox" name="files" value="{{ file.file_id }}" class="vault-file-checkbox" aria-label="Select {{ file.filename }}">
               </label>
               {% if file.is_image %}
                 <a href="{{ file.view_url }}" target="_blank" class="vault-file-thumb" data-lightbox data-full="{{ file.view_url }}">
@@ -85,14 +92,14 @@
                 <b class="vault-file-name" title="{{ file.filename }}">{{ file.filename }}</b>
                 <span class="vault-file-guest">
                   {{ file.guest_name }}
-                  {% if file.is_foreign %}<b class="status-badge warn">Foreign Guest</b>{% endif %}
+                  {% if file.is_foreign %}<b class="ui-tag warn">Foreign Guest</b>{% endif %}
                 </span>
                 <span class="vault-file-sub">{{ file.supporting_line }}</span>
                 <time>Uploaded {{ file.created_at|date:"d M Y, H:i" }}</time>
               </div>
               <div class="vault-file-actions">
-                <a class="document-link" href="{{ file.view_url }}" target="_blank"><i data-lucide="eye"></i> View</a>
-                <a class="document-link" href="{{ file.download_url }}"><i data-lucide="download"></i> Download</a>
+                <a class="ui-btn sm document-link" href="{{ file.view_url }}" target="_blank"><i data-lucide="eye"></i> View</a>
+                <a class="ui-btn sm document-link" href="{{ file.download_url }}"><i data-lucide="download"></i> Download</a>
               </div>
             </article>
           {% endfor %}
@@ -102,16 +109,31 @@
   {% endfor %}
 
   {% if not total_files %}
-    <p class="empty">No guest files match the current search and filters.</p>
+    <div class="ui-card">
+      <div class="ui-empty empty">
+        <i data-lucide="folder-search"></i>
+        <strong>No files found</strong>
+        <span>No guest files match the current search and filters.</span>
+      </div>
+    </div>
   {% endif %}
 </form>
 
-<dialog class="modal vault-lightbox" id="vaultLightbox">
-  <button type="button" class="icon-button vault-lightbox-close" id="vaultLightboxClose"><i data-lucide="x"></i></button>
-  <button type="button" class="icon-button vault-lightbox-nav vault-lightbox-prev" id="vaultLightboxPrev"><i data-lucide="chevron-left"></i></button>
-  <img id="vaultLightboxImage" alt="Document preview">
-  <button type="button" class="icon-button vault-lightbox-nav vault-lightbox-next" id="vaultLightboxNext"><i data-lucide="chevron-right"></i></button>
+<dialog class="ui-modal wide vault-lightbox" id="vaultLightbox" aria-label="Document preview">
+  <div class="ui-modal-head">
+    <div>
+      <h2>Document preview</h2>
+      <p>Use the arrows to browse images in this view.</p>
+    </div>
+    <button type="button" class="ui-icon-btn vault-lightbox-close" id="vaultLightboxClose" aria-label="Close preview"><i data-lucide="x"></i></button>
+  </div>
+  <div class="ui-modal-body vault-lightbox-body">
+    <button type="button" class="ui-icon-btn vault-lightbox-nav vault-lightbox-prev" id="vaultLightboxPrev" aria-label="Previous image"><i data-lucide="chevron-left"></i></button>
+    <img id="vaultLightboxImage" alt="Document preview">
+    <button type="button" class="ui-icon-btn vault-lightbox-nav vault-lightbox-next" id="vaultLightboxNext" aria-label="Next image"><i data-lucide="chevron-right"></i></button>
+  </div>
 </dialog>
+</div>
 
 <script>
 document.addEventListener('DOMContentLoaded', function () {

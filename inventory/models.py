@@ -197,7 +197,7 @@ class GuestPurchase(models.Model):
         CASH = 'cash', 'Cash'
         UPI = 'upi', 'UPI'
         CARD = 'card', 'Card'
-        ROOM_BILL = 'room_bill', 'Add to room bill'
+        ROOM_BILL = 'room_bill', 'Open bill (pay later)'
 
     class PaymentStatus(models.TextChoices):
         COLLECTED = 'collected', 'Collected'
@@ -213,7 +213,13 @@ class GuestPurchase(models.Model):
     total = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     payment_method = models.CharField(max_length=20, choices=PaymentMethod.choices, default=PaymentMethod.CASH)
     payment_status = models.CharField(max_length=16, choices=PaymentStatus.choices, default=PaymentStatus.COLLECTED)
+    # A PENDING purchase is the guest's open bill (tab): later purchases are
+    # appended to it until it's settled at the POS or swept up by checkout.
+    stay = models.ForeignKey('guests.GuestStay', on_delete=models.SET_NULL, null=True, blank=True, related_name='pos_bills')
+    settled_at = models.DateTimeField(null=True, blank=True)
+    settled_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='settled_pos_bills')
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ['-created_at']
@@ -228,11 +234,28 @@ class GuestPurchase(models.Model):
         # without needing a database sequence.
         return f'DMR-SALE-{timezone.now():%Y%m%d%H%M%S}-{uuid.uuid4().hex[:4].upper()}'
 
+    @property_decorator
+    def is_open(self):
+        return self.payment_status == self.PaymentStatus.PENDING
+
     def recalculate(self):
         subtotal = sum((item.total_price for item in self.items.all()), Decimal('0'))
         self.subtotal = subtotal
         self.total = max(subtotal - self.discount, Decimal('0'))
-        self.save(update_fields=['subtotal', 'total'])
+        self.save(update_fields=['subtotal', 'total', 'updated_at'])
+
+    def item_rounds(self):
+        """Group line items by the minute they were added — one group per
+        purchase round on an open bill."""
+        rounds = []
+        for item in self.items.all():
+            key = timezone.localtime(item.added_at).replace(second=0, microsecond=0)
+            if rounds and rounds[-1]['time'] == key:
+                rounds[-1]['items'].append(item)
+                rounds[-1]['total'] += item.total_price
+            else:
+                rounds.append({'time': key, 'items': [item], 'total': item.total_price})
+        return rounds
 
 
 class GuestPurchaseItem(models.Model):
@@ -241,9 +264,11 @@ class GuestPurchaseItem(models.Model):
     quantity = models.DecimalField(max_digits=10, decimal_places=2)
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
     total_price = models.DecimalField(max_digits=10, decimal_places=2)
+    added_at = models.DateTimeField(default=timezone.now)
+    added_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
 
     class Meta:
-        ordering = ['id']
+        ordering = ['added_at', 'id']
 
     def clean(self):
         if self.quantity <= 0:

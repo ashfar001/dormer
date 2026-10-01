@@ -1,24 +1,25 @@
 {% extends "core/base.html" %}
 {% block title %}Verify Identity - Guest Files{% endblock %}
 {% block content %}
-<section class="login-screen">
-  <div class="login-card">
-    <div class="login-copy">
-      <p class="section-kicker">Security Checkpoint</p>
-      <h1><i data-lucide="shield-alert"></i> Confirm it's you</h1>
-      <p>Guest Files contains sensitive ID, passport, and visa documents. Re-enter your password to continue.</p>
+<div class="ui-page pg-vault-reauth">
+  <section class="ui-card pg-vault-reauth-card">
+    <div class="pg-vault-reauth-icon"><i data-lucide="shield-alert"></i></div>
+    <div>
+      <p class="ui-eyebrow">Security Checkpoint</p>
+      <h1>Confirm it's you</h1>
+      <p class="ui-sub">Guest Files contains sensitive ID, passport, and visa documents. Re-enter your password to continue.</p>
     </div>
     {% if locked_out %}
-      <p class="message error">Too many failed attempts. Guest Files is locked for {{ lockout_minutes }} minutes.</p>
+      <p class="ui-alert bad message error"><i data-lucide="lock"></i> <span>Too many failed attempts. Guest Files is locked for {{ lockout_minutes }} minutes.</span></p>
     {% else %}
-      <form method="post" class="ds-form">
+      <form method="post" class="ds-form ui-form">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ next }}">
         {% include "core/partials/form_fields.html" %}
-        <button class="button primary" type="submit"><i data-lucide="lock-keyhole"></i> Verify &amp; Continue</button>
+        <button class="ui-btn primary lg block" type="submit"><i data-lucide="lock-keyhole"></i> Verify &amp; Continue</button>
       </form>
     {% endif %}
-    <p class="empty"><a href="{% url 'core:settings' %}">Back to Settings</a></p>
-  </div>
-</section>
+    <p class="pg-vault-reauth-foot"><a class="ui-back" href="{% url 'core:settings' %}"><i data-lucide="arrow-left"></i> Back to Settings</a></p>
+  </section>
+</div>
 {% endblock %}

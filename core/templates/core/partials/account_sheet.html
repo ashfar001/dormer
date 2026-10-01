@@ -2,6 +2,8 @@
 Bottom sheet behind the Profile tab. There is no standalone profile route,
 so this surfaces the identity, property and session actions that a staff
 member would otherwise have to hunt for in the desktop sidebar.
+Open/close is handled by core/js/staff-mobile.js ([data-account-sheet]
+toggles, [data-account-backdrop] and Escape close).
 {% endcomment %}
 <div class="sheet-backdrop" data-account-backdrop hidden></div>
 <section class="account-sheet" id="accountSheet" role="dialog" aria-modal="true" aria-label="Your account" hidden>
@@ -13,6 +15,9 @@ member would otherwise have to hunt for in the desktop sidebar.
       <strong>{{ request.user.username }}</strong>
       <p>{{ request.user.staff_profile.get_role_display }}</p>
     </div>
+    <button class="account-close ui-icon-btn" type="button" data-account-sheet aria-label="Close account menu">
+      <i data-lucide="x"></i>
+    </button>
   </div>
 
   <dl class="account-facts">

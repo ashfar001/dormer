@@ -1,31 +1,37 @@
 {% extends "core/base.html" %}
 {% block title %}Payment {{ payment.pk }} - Dormer PMS{% endblock %}
 {% block content %}
-<section class="inventory-center convenience-inventory">
-  <header class="inventory-header no-print">
+<div class="ui-page pg-fin pg-fin-receipt">
+  <header class="ui-page-head no-print">
     <div>
-      <p class="section-kicker">Payment Receipt</p>
-      <h1>Payment #{{ payment.pk }}</h1>
-      <p>{{ payment.property.name }} / {{ payment.paid_at|date:"d M Y H:i" }} / Collected by: {{ payment.collected_by.get_username|default:"System" }}</p>
+      <a class="ui-back" href="{% url 'finance:payment_list' %}"><i data-lucide="arrow-left"></i> Back to payments</a>
+      <p class="ui-eyebrow">Payment Receipt</p>
+      <h1>Payment #{{ payment.pk }} <span class="ui-tag {% if payment.status_css_class == 'good-status' %}good{% elif payment.status_css_class == 'danger-status' %}bad{% elif payment.status_css_class == 'warn' %}warn{% endif %} fin-title-tag">{{ payment.get_status_display }}</span></h1>
+      <p class="ui-sub">{{ payment.property.name }} / {{ payment.paid_at|date:"d M Y H:i" }} / Collected by: {{ payment.collected_by.get_username|default:"System" }}</p>
     </div>
-    <div class="header-actions">
-      <button class="button primary compact" type="button" onclick="window.print()"><i data-lucide="printer"></i> Print Receipt</button>
-      <a class="button ghost compact" href="{% url 'finance:payment_list' %}">Back to payments</a>
+    <div class="ui-actions">
+      <button class="ui-btn primary" type="button" onclick="window.print()"><i data-lucide="printer"></i> Print Receipt</button>
     </div>
   </header>
 
-  {% if payment.status == 'void' %}
-    <p class="ds-field-error no-print">This payment was voided{% if payment.void_reason %}: {{ payment.void_reason }}{% endif %}.</p>
-  {% elif payment.status == 'collected' %}
-    <form method="post" action="{% url 'finance:payment_void' payment.pk %}" class="no-print form-card" data-confirm="Void this payment? This cannot be undone.">
-      {% csrf_token %}
-      {{ void_form.reason.label_tag }}
-      {{ void_form.reason }}
-      <button class="button danger-button compact" type="submit">Void payment</button>
-    </form>
-  {% endif %}
+  <div class="fin-receipt-layout">
+    {% if payment.status == 'void' %}
+      <p class="ui-alert bad no-print"><i data-lucide="ban"></i><span>This payment was voided{% if payment.void_reason %}: {{ payment.void_reason }}{% endif %}.</span></p>
+    {% elif payment.status == 'collected' %}
+      <form method="post" action="{% url 'finance:payment_void' payment.pk %}" class="ui-card ui-form no-print fin-void" data-confirm="Void this payment? This cannot be undone.">
+        {% csrf_token %}
+        <div class="ui-card-head"><div><h2>Void this payment</h2><p>Give a reason. This cannot be undone.</p></div></div>
+        <div class="ui-field">
+          <label for="{{ void_form.reason.id_for_label }}">{{ void_form.reason.label }}</label>
+          {{ void_form.reason }}
+        </div>
+        <div class="ui-form-actions">
+          <button class="ui-btn danger" type="submit"><i data-lucide="ban"></i> Void payment</button>
+        </div>
+      </form>
+    {% endif %}
 
-  <section class="invoice" id="receiptCard">
+    <section class="invoice" id="receiptCard">
     <div class="invoice-header">
       <div class="invoice-brand">
         <h2 class="invoice-company">{{ payment.property.name }}</h2>
@@ -64,5 +70,6 @@
       <p class="invoice-footer-note">This is a computer-generated receipt. No signature required.</p>
     </div>
   </section>
-</section>
+  </div>
+</div>
 {% endblock %}

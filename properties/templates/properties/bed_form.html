@@ -1,18 +1,38 @@
 {% extends "core/base.html" %}
 {% block title %}{{ title }} - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header"><div><p class="section-kicker">Rooms &amp; Beds</p><h1>{{ title }}</h1></div></section>
-<section class="premium-card form-card-narrow">
-  <form method="post" class="ds-form">
-    {% csrf_token %}
-    {% include "core/partials/form_fields.html" %}
-    <button class="button primary" type="submit"><i data-lucide="bed"></i> Save bed</button>
-  </form>
-  {% if bed %}
-    <form method="post" action="{% url 'properties:delete_bed' bed.pk %}" data-confirm="Delete bed {{ bed.room.name }} / {{ bed.label }}? This can't be undone." style="margin-top:20px; padding-top:20px; border-top:1px solid var(--ds-border, #e2e8f0);">
+<div class="ui-page pg-form pg-prop-form">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'properties:stay_calendar' %}#bed-management"><i data-lucide="arrow-left"></i> Back to rooms &amp; beds</a>
+      <p class="ui-eyebrow">Rooms &amp; Beds</p>
+      <h1>{{ title }}</h1>
+      <p class="ui-sub">Room {{ room.name }}</p>
+    </div>
+  </header>
+  <section class="ui-card pg-form-card">
+    <form method="post" class="ds-form ui-form">
       {% csrf_token %}
-      <button class="button danger-button" type="submit"><i data-lucide="trash-2"></i> Delete this bed</button>
+      {% include "core/partials/form_fields.html" %}
+      <div class="ui-form-actions">
+        <a class="ui-btn subtle" href="{% url 'properties:stay_calendar' %}#bed-management">Cancel</a>
+        <button class="ui-btn primary" type="submit"><i data-lucide="bed"></i> Save bed</button>
+      </div>
     </form>
+  </section>
+  {% if bed %}
+    <section class="ui-card pg-danger-zone">
+      <div class="ui-card-head">
+        <div>
+          <h2>Delete this bed</h2>
+          <p>Removes {{ bed.room.name }} / {{ bed.label }} permanently.</p>
+        </div>
+      </div>
+      <form method="post" action="{% url 'properties:delete_bed' bed.pk %}" data-confirm="Delete bed {{ bed.room.name }} / {{ bed.label }}? This can't be undone.">
+        {% csrf_token %}
+        <button class="ui-btn danger" type="submit"><i data-lucide="trash-2"></i> Delete this bed</button>
+      </form>
+    </section>
   {% endif %}
-</section>
+</div>
 {% endblock %}

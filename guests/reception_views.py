@@ -23,7 +23,7 @@ from finance.models import Payment
 from inventory.models import GuestPurchase
 from properties.models import Bed, Property, Room
 
-from .billing import build_folio
+from .billing import build_folio, stay_payments, stay_purchases
 from .c_form import validate_c_form_completeness
 from .countries import PURPOSE_OF_VISIT_C_FORM_CHOICES
 from .forms import (
@@ -41,7 +41,7 @@ from .forms import (
     TravelVisaForm,
 )
 from .image_utils import compress_image_field
-from .models import DeskUploadLink, Guest, GuestCheckinSession, GuestDocument, GuestFlag, GuestLivePhoto, GuestStay, GuestTravelDetail, document_type_for_id_type
+from .models import DeskUploadLink, Guest, GuestCheckinSession, GuestDocument, GuestFlag, GuestLivePhoto, GuestStay, GuestTravelDetail, document_type_for_id_type, ticket_q
 from .services import approve_checkin, change_room, checkout_stay, extend_stay, reject_checkin, throttled_expire_pending_sessions
 # Reused as-is from the guest-facing (QR) upload step — see its docstring in
 # guests/views.py. Desk check-in documents (passport/visa page images) must
@@ -105,7 +105,7 @@ def start_desk_checkin(request):
     guests = Guest.objects.none()
     reserved_bookings = Booking.objects.none()
     if query:
-        guest_filter = Q(name__icontains=query) | Q(mobile_number__icontains=query) | Q(id_number__icontains=query)
+        guest_filter = Q(name__icontains=query) | ticket_q(query) | Q(mobile_number__icontains=query) | Q(id_number__icontains=query)
         guests = _scoped_guests(request).filter(guest_filter).annotate(
             stay_count=Count('stays', distinct=True),
         ).order_by('name')[:20]
@@ -659,6 +659,8 @@ def approve(request, pk):
                 form.cleaned_data['booking_source_other'],
                 form.cleaned_data['room_price'],
                 extra_bed_ids=[bed.pk for bed in form.cleaned_data.get('extra_beds', [])],
+                amount_paid=form.cleaned_data.get('amount_paid'),
+                payment_method=form.cleaned_data.get('payment_method'),
             )
             messages.success(request, 'Check-in approved and bed assigned.')
             return redirect('reception:dashboard')
@@ -709,6 +711,7 @@ def guest_register(request):
     if query:
         guests = guests.filter(
             Q(name__icontains=query)
+            | ticket_q(query)
             | Q(mobile_number__icontains=query)
             | Q(id_number__icontains=query)
             | Q(nationality__icontains=query)
@@ -973,7 +976,7 @@ def stay_detail(request, pk):
     note_form = StayNoteForm()
 
     # Financial data
-    purchases_qs = GuestPurchase.objects.filter(guest=stay.guest).order_by('-created_at')
+    purchases_qs = stay_purchases(stay).order_by('-created_at')
     purchase_totals = purchases_qs.aggregate(total=Sum('total'))['total'] or 0
     purchases = purchases_qs[:20]
     room_charge_total = stay.room_charge_total
@@ -1010,9 +1013,7 @@ def stay_detail(request, pk):
     ).order_by('-captured_at')[:10]
 
     # Payments
-    payments = Payment.objects.filter(
-        Q(stay=stay) | Q(guest=stay.guest, property=stay.property),
-    ).order_by('-paid_at')[:20]
+    payments = stay_payments(stay).order_by('-paid_at')[:20]
 
     # Notes & room changes
     notes = stay.stay_notes.select_related('created_by')[:20]
@@ -1234,6 +1235,7 @@ def police_verification(request):
     if query:
         stays = stays.filter(
             Q(guest__name__icontains=query)
+            | ticket_q(query, prefix='guest__')
             | Q(guest__mobile_number__icontains=query)
             | Q(guest__id_number__icontains=query)
             | Q(guest__nationality__icontains=query)

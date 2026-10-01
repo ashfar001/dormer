@@ -1,88 +1,132 @@
 {% extends "core/base.html" %}
 {% block title %}{{ guest.name }} - Guest Profile{% endblock %}
 {% block content %}
-<section class="guest-profile-shell">
-  <header class="guest-profile-header">
-    <a class="back-link" href="{% url 'reception:guest_register' %}"><i data-lucide="arrow-left"></i> Guests</a>
+<section class="ui-page pg-reception pg-rx-profile">
+  <header class="ui-page-head">
     <div>
-      <h1>{{ guest.name }}{% if guest.requires_c_form %} <span class="guest-tag info" title="Foreign guest — Form III required">🌐 Foreign Guest</span>{% endif %}</h1>
-      <p>{{ guest.mobile_number }} / {{ guest.nationality }} / {{ guest.id_type }} {{ guest.id_number }}</p>
+      <a class="ui-back" href="{% url 'reception:guest_register' %}"><i data-lucide="arrow-left"></i> Guests</a>
+      <p class="ui-eyebrow">Guest profile</p>
+      <h1 class="rx-title">{{ guest.name }}{% if guest.requires_c_form %} <span class="ui-tag info" title="Foreign guest — Form III required"><i data-lucide="globe"></i> Foreign Guest</span>{% endif %}</h1>
+      <p class="ui-sub">{{ guest.mobile_number }} / {{ guest.nationality }} / {{ guest.id_type }} {{ guest.id_number }}</p>
+    </div>
+    <div class="ui-actions">
+      <a class="ui-btn" href="{% url 'inventory:guest_purchase' %}?guest={{ guest.pk }}"><i data-lucide="shopping-bag"></i> POS</a>
+      {% if current_stay %}<a class="ui-btn primary" href="{% url 'reception:stay_detail' current_stay.pk %}"><i data-lucide="bed-double"></i> Open stay</a>{% endif %}
     </div>
   </header>
 
-  <section class="guest-profile-grid">
-    <aside class="guest-identity-panel">
-      <span class="guest-profile-photo">{{ guest.name|first|upper }}</span>
-      <h2>{{ guest.name }}</h2>
-      <p>{{ guest.nationality }}</p>
-      <dl>
+  <section class="ui-kpis" aria-label="Guest summary">
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="repeat"></i> Total Visits</span>
+      <span class="ui-kpi-value">{{ total_visits }}</span>
+      <span class="ui-kpi-sub">{{ total_nights }} nights total</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="indian-rupee"></i> Total Spend</span>
+      <span class="ui-kpi-value">₹{{ total_revenue }}</span>
+      <span class="ui-kpi-sub">₹{{ room_revenue }} room · ₹{{ purchase_revenue }} POS</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="wallet"></i> Open Balances</span>
+      <span class="ui-kpi-value">{{ outstanding_stays }}</span>
+      <span class="ui-kpi-sub">unpaid or partial stays</span>
+    </div>
+    <a class="ui-kpi" href="{% url 'inventory:guest_purchase' %}?guest={{ guest.pk }}">
+      <span class="ui-kpi-label"><i data-lucide="shopping-cart"></i> POS Open Bill</span>
+      <span class="ui-kpi-value">₹{{ pending_purchase_total }}</span>
+      <span class="ui-kpi-sub">{% if pending_purchase_total %}Settle or add items at POS{% else %}Open POS for this guest{% endif %}</span>
+    </a>
+  </section>
+
+  <div class="rx-profile-grid">
+    <!-- ── Identity ── -->
+    <aside class="ui-card rx-identity">
+      <div class="rx-identity-top">
+        <span class="ui-avatar lg">{{ guest.name|first|upper }}</span>
+        <div>
+          <h2>{{ guest.name }}</h2>
+          <p class="ui-muted">{{ guest.nationality }}</p>
+        </div>
+      </div>
+      <div class="rx-ticket-row">
+        <span class="ui-label">Guest ticket</span>
+        <span class="guest-ticket" title="Guest ticket">{{ guest.ticket_code }}</span>
+      </div>
+      <hr class="ui-divider">
+      <dl class="ui-dl rx-dl-stack">
         <div><dt>Contact</dt><dd>{{ guest.mobile_number }}</dd></div>
         <div><dt>Guest ID</dt><dd>{{ guest.id_number }}</dd></div>
         <div><dt>ID Type</dt><dd>{{ guest.id_type }}</dd></div>
         <div><dt>Address</dt><dd>{{ guest.address }}</dd></div>
       </dl>
-      <div class="guest-tags">
-        {% for flag in guest.flags.all %}
-          {% if flag.is_active %}<span class="guest-tag danger">{{ flag.get_flag_type_display }}</span>{% endif %}
-        {% empty %}
-          <span class="guest-tag good">No active flags</span>
-        {% endfor %}
+      <hr class="ui-divider">
+      <div>
+        <span class="ui-label">Flags</span>
+        <div class="ui-row rx-mt">
+          {% for flag in guest.flags.all %}
+            {% if flag.is_active %}<span class="ui-tag bad"><i data-lucide="flag"></i> {{ flag.get_flag_type_display }}</span>{% endif %}
+          {% empty %}
+            <span class="ui-tag good"><i data-lucide="circle-check"></i> No active flags</span>
+          {% endfor %}
+        </div>
       </div>
     </aside>
 
-    <main class="guest-profile-main">
-      <section class="stat-grid">
-        <div class="stat-tile no-icon"><span class="stat-label">Total Visits</span><span class="stat-value">{{ total_visits }}</span><span class="stat-sub">{{ total_nights }} nights total</span></div>
-        <div class="stat-tile green no-icon"><span class="stat-label">Total Spend</span><span class="stat-value">₹{{ total_revenue }}</span><span class="stat-sub">₹{{ room_revenue }} room · ₹{{ purchase_revenue }} POS</span></div>
-        <div class="stat-tile {% if outstanding_stays %}amber{% else %}green{% endif %} no-icon"><span class="stat-label">Open Balances</span><span class="stat-value">{{ outstanding_stays }}</span><span class="stat-sub">unpaid or partial stays</span></div>
-      </section>
-
-      <article class="guest-profile-card">
-        <div class="profile-card-head"><h2>Current Stay</h2>{% if current_stay %}<a href="{% url 'reception:stay_detail' current_stay.pk %}">Open stay</a>{% endif %}</div>
+    <!-- ── Main ── -->
+    <div class="ui-stack rx-profile-main">
+      <article class="ui-card">
+        <div class="ui-card-head">
+          <div><h2>Current Stay</h2><p>Where this guest is staying now</p></div>
+          {% if current_stay %}<a href="{% url 'reception:stay_detail' current_stay.pk %}">Open stay <i data-lucide="arrow-up-right"></i></a>{% endif %}
+        </div>
         {% if current_stay %}
-          <div class="current-stay-grid">
-            <div><span>Room Number</span><b>{{ current_stay.bed_label|default:"Unassigned" }}</b></div>
-            <div><span>Check In</span><b>{{ current_stay.check_in_date|date:"d M Y" }}</b></div>
-            <div><span>Check Out</span><b>{{ current_stay.checkout_date|date:"d M Y" }}</b></div>
-            <div><span>Occupancy</span><b>{{ current_stay.get_status_display }}</b></div>
-          </div>
+          <dl class="ui-dl">
+            <div><dt>Room Number</dt><dd>{{ current_stay.bed_label|default:"Unassigned" }}</dd></div>
+            <div><dt>Check In</dt><dd>{{ current_stay.check_in_date|date:"d M Y" }}</dd></div>
+            <div><dt>Check Out</dt><dd>{{ current_stay.checkout_date|date:"d M Y" }}</dd></div>
+            <div><dt>Occupancy</dt><dd><span class="ui-tag primary">{{ current_stay.get_status_display }}</span></dd></div>
+          </dl>
         {% else %}
-          <p class="command-empty">No active stay for this guest.</p>
+          <div class="ui-empty rx-empty-sm"><i data-lucide="bed-single"></i><span>No active stay for this guest.</span></div>
         {% endif %}
       </article>
 
-      <article class="guest-profile-card">
-        <div class="profile-card-head"><h2>Verification Status</h2></div>
-        <div class="verification-grid">
-          <span class="{% if documents %}good{% else %}warn{% endif %}"><i data-lucide="id-card"></i>ID Verified</span>
-          <span class="{% if live_photos %}good{% else %}warn{% endif %}"><i data-lucide="camera"></i>Photo Verified</span>
-          <span class="{% if sessions.first.otp_verified %}good{% else %}warn{% endif %}"><i data-lucide="smartphone"></i>OTP Verified</span>
+      <article class="ui-card">
+        <div class="ui-card-head"><div><h2>Verification Status</h2><p>Identity checks on file</p></div></div>
+        <div class="rx-verify">
+          <span class="ui-tag {% if documents %}good{% else %}warn{% endif %}"><i data-lucide="id-card"></i> ID Verified{% if not documents %} — pending{% endif %}</span>
+          <span class="ui-tag {% if live_photos %}good{% else %}warn{% endif %}"><i data-lucide="camera"></i> Photo Verified{% if not live_photos %} — pending{% endif %}</span>
+          <span class="ui-tag {% if sessions.first.otp_verified %}good{% else %}warn{% endif %}"><i data-lucide="smartphone"></i> OTP Verified{% if not sessions.first.otp_verified %} — pending{% endif %}</span>
         </div>
       </article>
 
       {% if guest.is_foreign_national %}
-      <article class="guest-profile-card">
-        <div class="profile-card-head"><h2>International Guest / Form III</h2></div>
+      <article class="ui-card">
+        <div class="ui-card-head"><div><h2>International Guest / Form III</h2><p>FRRO arrival report</p></div></div>
         {% if c_form_status == 'not_required' %}
-          <p class="command-empty">Not required — visa-exempt nationality ({{ guest.nationality }}).</p>
+          <p class="ui-muted">Not required — visa-exempt nationality ({{ guest.nationality }}).</p>
         {% elif c_form_status == 'complete' %}
-          <p><span class="guest-tag good">Complete</span></p>
-          <div class="stay-action-bar">
-            <a class="button ghost compact" href="{% url 'reception:c_form_pdf' c_form_stay.pk %}" target="_blank"><i data-lucide="file-text"></i> View Form III</a>
-            <a class="button ghost compact" href="{% url 'reception:c_form_pdf' c_form_stay.pk %}?download=1"><i data-lucide="download"></i> Download Form III</a>
+          <div class="ui-between rx-wrap-row">
+            <span class="ui-tag good"><i data-lucide="circle-check"></i> Complete</span>
+            <div class="ui-actions">
+              <a class="ui-btn sm" href="{% url 'reception:c_form_pdf' c_form_stay.pk %}" target="_blank"><i data-lucide="file-text"></i> View Form III</a>
+              <a class="ui-btn sm" href="{% url 'reception:c_form_pdf' c_form_stay.pk %}?download=1"><i data-lucide="download"></i> Download Form III</a>
+            </div>
           </div>
         {% else %}
-          <p><span class="guest-tag danger">Incomplete</span></p>
-          <p class="command-empty">Missing: {{ c_form_missing|join:", " }}</p>
+          <div class="ui-alert bad">
+            <i data-lucide="triangle-alert"></i>
+            <div><span class="ui-tag bad">Incomplete</span><p class="rx-mt">Missing: {{ c_form_missing|join:", " }}</p></div>
+          </div>
           {% if c_form_session and c_form_session.status != 'approved' and c_form_session.status != 'rejected' %}
-            <a class="button ghost compact" href="{% url 'reception:checkin_detail' c_form_session.pk %}"><i data-lucide="clipboard-list"></i> Complete Form III</a>
+            <div><a class="ui-btn" href="{% url 'reception:checkin_detail' c_form_session.pk %}"><i data-lucide="clipboard-list"></i> Complete Form III</a></div>
           {% endif %}
         {% endif %}
       </article>
       {% endif %}
 
-      <article class="guest-profile-card ds-tabs" id="documents">
-        <div class="profile-card-head"><h2>History</h2></div>
+      <article class="ui-card flush ds-tabs rx-history" id="documents">
+        <div class="ui-card-head"><div><h2>History</h2><p>Stays, payments and ID documents</p></div></div>
         <input type="radio" name="guest-history" id="gh-tab-stays" class="ds-tab-input" checked>
         <input type="radio" name="guest-history" id="gh-tab-payments" class="ds-tab-input">
         <input type="radio" name="guest-history" id="gh-tab-documents" class="ds-tab-input">
@@ -93,19 +137,19 @@
         </nav>
 
         <section class="ds-tab-panel">
-          <div class="pms-table-wrap">
-            <table class="pms-table">
-              <thead><tr><th>Room</th><th>Check-In</th><th>Check-Out</th><th>Amount Paid</th></tr></thead>
+          <div class="ui-table-wrap">
+            <table class="ui-table">
+              <thead><tr><th>Room</th><th>Check-In</th><th>Check-Out</th><th class="num">Amount Paid</th></tr></thead>
               <tbody>
                 {% for stay in stays %}
                 <tr>
                   <td>{{ stay.bed_label|default:"Unassigned" }}</td>
                   <td>{{ stay.check_in_date|date:"d M Y" }}</td>
                   <td>{{ stay.checkout_date|date:"d M Y" }}</td>
-                  <td class="number-cell">₹{% for payment in stay.payments.all %}{{ payment.amount }}{% empty %}0{% endfor %}</td>
+                  <td class="num">₹{% for payment in stay.payments.all %}{{ payment.amount }}{% empty %}0{% endfor %}</td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="4"><p class="empty">No previous stays.</p></td></tr>
+                <tr><td colspan="4"><div class="ui-empty"><i data-lucide="history"></i><span>No previous stays.</span></div></td></tr>
                 {% endfor %}
               </tbody>
             </table>
@@ -113,19 +157,19 @@
         </section>
 
         <section class="ds-tab-panel">
-          <div class="pms-table-wrap">
-            <table class="pms-table">
-              <thead><tr><th>Invoice</th><th>Amount</th><th>Status</th><th>Method</th></tr></thead>
+          <div class="ui-table-wrap">
+            <table class="ui-table">
+              <thead><tr><th>Invoice</th><th class="num">Amount</th><th>Status</th><th>Method</th></tr></thead>
               <tbody>
                 {% for payment in payments %}
                 <tr>
-                  <td class="mono-cell">INV-{{ payment.pk|stringformat:"05d" }}</td>
-                  <td class="number-cell">₹{{ payment.amount }}</td>
-                  <td><span class="guest-tag {% if payment.status == 'collected' %}good{% else %}danger{% endif %}">{{ payment.get_status_display }}</span></td>
+                  <td class="rx-mono">INV-{{ payment.pk|stringformat:"05d" }}</td>
+                  <td class="num">₹{{ payment.amount }}</td>
+                  <td><span class="ui-tag {% if payment.status == 'collected' %}good{% else %}bad{% endif %}">{{ payment.get_status_display }}</span></td>
                   <td>{{ payment.get_method_display }}</td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="4"><p class="empty">No payment history.</p></td></tr>
+                <tr><td colspan="4"><div class="ui-empty"><i data-lucide="receipt"></i><span>No payment history.</span></div></td></tr>
                 {% endfor %}
               </tbody>
             </table>
@@ -133,41 +177,45 @@
         </section>
 
         <section class="ds-tab-panel">
-          <div class="document-grid">
+          <div class="ui-list rx-docs">
             {% for document in documents %}
-              <article>
-                <i data-lucide="file-text"></i>
-                <div><b>{{ document.original_filename }}</b><span>{{ document.content_type|default:"Guest ID" }}</span></div>
-                <a href="{% url 'secure:document' document.pk %}" target="_blank">Preview</a>
-                <a href="{% url 'secure:document' document.pk %}" download>Download</a>
-              </article>
+              <div class="ui-list-row">
+                <span class="ui-avatar"><i data-lucide="file-text"></i></span>
+                <div>
+                  <span class="ui-cell-title">{{ document.original_filename }}</span>
+                  <span class="ui-cell-sub">{{ document.content_type|default:"Guest ID" }}</span>
+                </div>
+                <div class="ui-row">
+                  <a class="ui-btn sm" href="{% url 'secure:document' document.pk %}" target="_blank"><i data-lucide="eye"></i> Preview</a>
+                  <a class="ui-btn sm" href="{% url 'secure:document' document.pk %}" download><i data-lucide="download"></i> Download</a>
+                </div>
+              </div>
             {% empty %}
-              <p class="command-empty">No uploaded ID documents.</p>
+              <div class="ui-empty"><i data-lucide="file-x"></i><span>No uploaded ID documents.</span></div>
             {% endfor %}
           </div>
         </section>
       </article>
-    </main>
+    </div>
 
-    <aside class="guest-timeline-panel">
-      <div class="profile-card-head"><h2>Guest Timeline</h2></div>
-      <div class="stay-timeline">
+    <!-- ── Timeline ── -->
+    <aside class="ui-card rx-timeline-card">
+      <div class="ui-card-head"><div><h2>Guest Timeline</h2><p>Most recent first</p></div></div>
+      <ol class="rx-timeline">
         {% for item in timeline %}
-          <div class="timeline-item {{ item.status }}">
-            <div class="timeline-dot">
-              <i data-lucide="{{ item.icon }}"></i>
-            </div>
-            <div class="timeline-content">
+          <li class="rx-tl-item {{ item.status }}">
+            <span class="rx-tl-dot"><i data-lucide="{{ item.icon }}"></i></span>
+            <div>
               <strong>{{ item.label }}</strong>
               <span>{{ item.detail }}</span>
               <time>{{ item.time|date:"d M Y H:i" }}</time>
             </div>
-          </div>
+          </li>
         {% empty %}
-          <p class="empty">No timeline events yet.</p>
+          <li class="ui-empty"><i data-lucide="clock"></i><span>No timeline events yet.</span></li>
         {% endfor %}
-      </div>
+      </ol>
     </aside>
-  </section>
+  </div>
 </section>
 {% endblock %}

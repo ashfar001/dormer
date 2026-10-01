@@ -1,6 +1,6 @@
-<nav class="report-tabs" aria-label="Accounts sections">
-  <a href="{% url 'finance:dashboard' %}" {% if active_tab == 'dashboard' %}class="active"{% endif %}><i data-lucide="layout-dashboard"></i> Dashboard</a>
-  <a href="{% url 'finance:payment_list' %}" {% if active_tab == 'payments' %}class="active"{% endif %}><i data-lucide="wallet"></i> Payments</a>
-  <a href="{% url 'finance:expense_list' %}" {% if active_tab == 'expenses' %}class="active"{% endif %}><i data-lucide="receipt"></i> Expenses</a>
-  <a href="{% url 'finance:closing_list' %}" {% if active_tab == 'closings' %}class="active"{% endif %}><i data-lucide="calculator"></i> Closings</a>
+<nav class="ui-tabs fin-tabs" aria-label="Accounts sections">
+  <a href="{% url 'finance:dashboard' %}" {% if active_tab == 'dashboard' %}class="active" aria-current="page"{% endif %}><i data-lucide="layout-dashboard"></i> Dashboard</a>
+  <a href="{% url 'finance:payment_list' %}" {% if active_tab == 'payments' %}class="active" aria-current="page"{% endif %}><i data-lucide="wallet"></i> Payments</a>
+  <a href="{% url 'finance:expense_list' %}" {% if active_tab == 'expenses' %}class="active" aria-current="page"{% endif %}><i data-lucide="receipt"></i> Expenses</a>
+  <a href="{% url 'finance:closing_list' %}" {% if active_tab == 'closings' %}class="active" aria-current="page"{% endif %}><i data-lucide="calculator"></i> Closings</a>
 </nav>

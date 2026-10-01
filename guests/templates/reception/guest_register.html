@@ -1,127 +1,122 @@
 {% extends "core/base.html" %}
 {% block title %}Guests - Dormer PMS{% endblock %}
 {% block content %}
-<section class="guest-crm">
-  <header class="guest-crm-header">
+<section class="ui-page pg-reception pg-rx-register">
+  <header class="ui-page-head">
     <div>
-      <p class="section-kicker">Guest CRM</p>
+      <p class="ui-eyebrow">Guest CRM</p>
       <h1>Guest Management</h1>
-      <p>Find guests, verify identity, review stays, and take front-desk action without digging through tables.</p>
+      <p class="ui-sub">Find guests, verify identity, review stays, and take front-desk action without digging through tables.</p>
     </div>
-    <a class="button primary compact" href="{% url 'reception:start_desk_checkin' %}"><i data-lucide="user-plus"></i> New check-in</a>
+    <div class="ui-actions">
+      <a class="ui-btn primary" href="{% url 'reception:start_desk_checkin' %}"><i data-lucide="user-plus"></i> New check-in</a>
+    </div>
   </header>
 
-  <section class="guest-kpis" aria-label="Guest summary">
-    <article><small>Total Guests</small><strong>{{ total_guests }}</strong><span>guest profiles</span></article>
-    <article><small>Checked In</small><strong>{{ checked_in_count }}</strong><span>in house</span></article>
-    <article><small>Today's Check-ins</small><strong>{{ today_checkins_count }}</strong><span>arrived today</span></article>
-    <article><small>Today's Check-outs</small><strong>{{ today_checkouts_count }}</strong><span>due today</span></article>
-    <article><small>Pending</small><strong>{{ pending_verification_count }}</strong><span>needs review</span></article>
-    <article><small>Flagged</small><strong>{{ flagged_guests_count }}</strong><span>active flags</span></article>
+  <section class="ui-kpis" aria-label="Guest summary">
+    <a class="ui-kpi" href="?"><span class="ui-kpi-label"><i data-lucide="users-round"></i> Total Guests</span><span class="ui-kpi-value">{{ total_guests }}</span><span class="ui-kpi-sub">guest profiles</span></a>
+    <a class="ui-kpi" href="?status=checked_in"><span class="ui-kpi-label"><i data-lucide="bed-double"></i> Checked In</span><span class="ui-kpi-value">{{ checked_in_count }}</span><span class="ui-kpi-sub">in house</span></a>
+    <a class="ui-kpi" href="?status=today_checkins"><span class="ui-kpi-label"><i data-lucide="log-in"></i> Today's Check-ins</span><span class="ui-kpi-value">{{ today_checkins_count }}</span><span class="ui-kpi-sub">arrived today</span></a>
+    <a class="ui-kpi" href="?status=today_checkouts"><span class="ui-kpi-label"><i data-lucide="log-out"></i> Today's Check-outs</span><span class="ui-kpi-value">{{ today_checkouts_count }}</span><span class="ui-kpi-sub">due today</span></a>
+    <a class="ui-kpi" href="?status=pending"><span class="ui-kpi-label"><i data-lucide="shield-alert"></i> Pending</span><span class="ui-kpi-value">{{ pending_verification_count }}</span><span class="ui-kpi-sub">needs review</span></a>
+    <a class="ui-kpi" href="?status=flagged"><span class="ui-kpi-label"><i data-lucide="flag"></i> Flagged</span><span class="ui-kpi-value">{{ flagged_guests_count }}</span><span class="ui-kpi-sub">active flags</span></a>
   </section>
 
-  <!-- ── Quick Filter Pills ── -->
-  <div class="filter-pills">
-    <a class="filter-pill {% if not status_filter %}active{% endif %}" href="?">All Guests</a>
-    <a class="filter-pill {% if status_filter == 'checked_in' %}active{% endif %}" href="?status=checked_in">
-      <span class="pill-dot good"></span> Checked In
-    </a>
-    <a class="filter-pill {% if status_filter == 'today_checkins' %}active{% endif %}" href="?status=today_checkins">
-      <span class="pill-dot info"></span> Today's Check-ins
-    </a>
-    <a class="filter-pill {% if status_filter == 'today_checkouts' %}active{% endif %}" href="?status=today_checkouts">
-      <span class="pill-dot warn"></span> Today's Check-outs
-    </a>
-    <a class="filter-pill {% if status_filter == 'pending' %}active{% endif %}" href="?status=pending">
-      <span class="pill-dot warn"></span> Pending
-    </a>
-    <a class="filter-pill {% if status_filter == 'checked_out' %}active{% endif %}" href="?status=checked_out">
-      <span class="pill-dot danger"></span> Checked Out
-    </a>
-    <a class="filter-pill {% if status_filter == 'flagged' %}active{% endif %}" href="?status=flagged">
-      <span class="pill-dot danger"></span> Flagged
-    </a>
-  </div>
-
-  <!-- ── Search & Filters ── -->
-  <form class="guest-command-bar" method="get">
-    <label class="guest-search">
-      <i data-lucide="search"></i>
-      <input name="q" value="{{ query }}" placeholder="Search name, phone, ID, room, bed, booking ID">
-    </label>
-    <select name="status" aria-label="Guest status filter">
-      <option value="">All statuses</option>
-      <option value="checked_in" {% if status_filter == "checked_in" %}selected{% endif %}>Checked In</option>
-      <option value="checked_out" {% if status_filter == "checked_out" %}selected{% endif %}>Checked Out</option>
-      <option value="pending" {% if status_filter == "pending" %}selected{% endif %}>Pending Verification</option>
-      <option value="today_checkins" {% if status_filter == "today_checkins" %}selected{% endif %}>Today's Check-ins</option>
-      <option value="today_checkouts" {% if status_filter == "today_checkouts" %}selected{% endif %}>Today's Check-outs</option>
-      <option value="flagged" {% if status_filter == "flagged" %}selected{% endif %}>Flagged</option>
-    </select>
-    <select name="booking_source" aria-label="Booking source filter">
-      <option value="">Booking Source</option>
-      {% for value, label in booking_source_choices %}
-        <option value="{{ value }}" {% if booking_source_filter == value %}selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-    <select name="payment_status" aria-label="Payment status filter">
-      <option value="">Payment Status</option>
-      {% for value, label in payment_status_choices %}
-        <option value="{{ value }}" {% if payment_status_filter == value %}selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-    <select name="nationality" aria-label="Nationality filter">
-      <option value="">Nationality</option>
-      {% for nationality in nationalities %}
-        <option value="{{ nationality }}" {% if nationality_filter == nationality %}selected{% endif %}>{{ nationality }}</option>
-      {% endfor %}
-    </select>
-    <input name="from" value="{{ date_from }}" type="date" aria-label="From date">
-    <input name="to" value="{{ date_to }}" type="date" aria-label="To date">
-    <button class="button primary compact" type="submit"><i data-lucide="sliders-horizontal"></i> Apply</button>
-  </form>
-
-  <!-- ── Guest Table ── -->
-  <section class="guest-ledger-card" aria-label="Guest list">
-    <div class="guest-ledger-head">
+  <!-- ── Guest list: quick filters + search + table ── -->
+  <section class="ui-card flush" aria-label="Guest list">
+    <div class="ui-card-head">
       <div>
         <h2>Guest Register</h2>
         <p>Photo, identity, stay status, visits, and spend in one receptionist view.</p>
       </div>
-      <span>{{ guests|length }} shown</span>
+      <span class="ui-tag primary">{{ guests|length }} shown</span>
     </div>
-    <div class="pms-table-wrap">
-      <table class="pms-table guest-ledger-table">
+
+    <div class="rx-filters">
+      <nav class="ui-tabs rx-quick" aria-label="Quick filters">
+        <a class="{% if not status_filter %}active{% endif %}" href="?">All Guests</a>
+        <a class="{% if status_filter == 'checked_in' %}active{% endif %}" href="?status=checked_in"><span class="rx-dot good"></span> Checked In</a>
+        <a class="{% if status_filter == 'today_checkins' %}active{% endif %}" href="?status=today_checkins"><span class="rx-dot info"></span> Today's Check-ins</a>
+        <a class="{% if status_filter == 'today_checkouts' %}active{% endif %}" href="?status=today_checkouts"><span class="rx-dot warn"></span> Today's Check-outs</a>
+        <a class="{% if status_filter == 'pending' %}active{% endif %}" href="?status=pending"><span class="rx-dot warn"></span> Pending</a>
+        <a class="{% if status_filter == 'checked_out' %}active{% endif %}" href="?status=checked_out"><span class="rx-dot bad"></span> Checked Out</a>
+        <a class="{% if status_filter == 'flagged' %}active{% endif %}" href="?status=flagged"><span class="rx-dot bad"></span> Flagged</a>
+      </nav>
+
+      <form class="ui-toolbar" method="get">
+        <label class="ui-search">
+          <i data-lucide="search"></i>
+          <input name="q" value="{{ query }}" placeholder="Search name, guest ticket, phone, ID, room, bed, booking ID" aria-label="Search guests">
+        </label>
+        <select name="status" aria-label="Guest status filter">
+          <option value="">All statuses</option>
+          <option value="checked_in" {% if status_filter == "checked_in" %}selected{% endif %}>Checked In</option>
+          <option value="checked_out" {% if status_filter == "checked_out" %}selected{% endif %}>Checked Out</option>
+          <option value="pending" {% if status_filter == "pending" %}selected{% endif %}>Pending Verification</option>
+          <option value="today_checkins" {% if status_filter == "today_checkins" %}selected{% endif %}>Today's Check-ins</option>
+          <option value="today_checkouts" {% if status_filter == "today_checkouts" %}selected{% endif %}>Today's Check-outs</option>
+          <option value="flagged" {% if status_filter == "flagged" %}selected{% endif %}>Flagged</option>
+        </select>
+        <select name="booking_source" aria-label="Booking source filter">
+          <option value="">Booking Source</option>
+          {% for value, label in booking_source_choices %}
+            <option value="{{ value }}" {% if booking_source_filter == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <select name="payment_status" aria-label="Payment status filter">
+          <option value="">Payment Status</option>
+          {% for value, label in payment_status_choices %}
+            <option value="{{ value }}" {% if payment_status_filter == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <select name="nationality" aria-label="Nationality filter">
+          <option value="">Nationality</option>
+          {% for nationality in nationalities %}
+            <option value="{{ nationality }}" {% if nationality_filter == nationality %}selected{% endif %}>{{ nationality }}</option>
+          {% endfor %}
+        </select>
+        <input name="from" value="{{ date_from }}" type="date" aria-label="From date">
+        <input name="to" value="{{ date_to }}" type="date" aria-label="To date">
+        <button class="ui-btn primary" type="submit"><i data-lucide="sliders-horizontal"></i> Apply</button>
+      </form>
+    </div>
+
+    <div class="ui-table-wrap">
+      <table class="ui-table rx-ledger">
         <thead>
           <tr>
-            <th></th>
+            <th><span class="rx-sr">Photo</span></th>
             <th>Name</th>
+            <th>Guest Ticket</th>
             <th>Phone</th>
             <th>Status</th>
             <th>Room / Bed</th>
             <th>Last Stay</th>
-            <th>Visits</th>
-            <th>Spend</th>
-            <th>Actions</th>
+            <th class="num">Visits</th>
+            <th class="num">Spend</th>
+            <th class="rx-right">Actions</th>
           </tr>
         </thead>
         <tbody>
           {% for guest in guests %}
             {% with stay=guest.last_stay active=guest.active_stay %}
             <tr>
-              <td><span class="guest-photo small">{{ guest.name|first|upper }}</span></td>
-              <td>
-                <strong>{{ guest.name }}</strong>
-                {% if guest.requires_c_form %}
-                  <i data-lucide="globe" class="foreign-guest-icon" title="Foreign Guest"></i>
-                {% endif %}
-                <small>{{ guest.nationality|default:"—" }} · {{ guest.id_type|default:"ID" }} {{ guest.id_number|default:"" }}</small>
+              <td><span class="ui-avatar">{{ guest.name|first|upper }}</span></td>
+              <td class="rx-name-cell">
+                <span class="ui-cell-title">
+                  {{ guest.name }}
+                  {% if guest.requires_c_form %}
+                    <i data-lucide="globe" class="foreign-guest-icon rx-foreign" title="Foreign Guest"></i>
+                  {% endif %}
+                </span>
+                <span class="ui-cell-sub">{{ guest.nationality|default:"—" }} · {{ guest.id_type|default:"ID" }} {{ guest.id_number|default:"" }}</span>
                 {% if guest.loyalty_tier %}
-                  <br><span class="pill good" title="{{ guest.loyalty_tier.discount_percent }}% off — {{ guest.loyalty_tier.name }}"><i data-lucide="sparkles"></i> Loyalty discount available</span>
+                  <span class="ui-tag good rx-mt" title="{{ guest.loyalty_tier.discount_percent }}% off — {{ guest.loyalty_tier.name }}"><i data-lucide="sparkles"></i> Loyalty discount available</span>
                 {% endif %}
               </td>
-              <td class="mono-cell">{{ guest.mobile_number }}</td>
-              <td><span class="guest-tag {{ guest.display_status }}">{{ guest.display_status_label }}</span></td>
+              <td><span class="guest-ticket" title="Guest ticket">{{ guest.ticket_code }}</span></td>
+              <td class="rx-mono">{{ guest.mobile_number }}</td>
+              <td><span class="ui-tag {{ guest.display_status }}">{{ guest.display_status_label }}</span></td>
               <td>
                 {% if active %}
                   {% if active.bed %}{{ active.bed.room.name }} / {{ active.bed.label }}{% else %}Unassigned{% endif %}
@@ -130,22 +125,22 @@
                 {% endif %}
               </td>
               <td>{% if stay %}{{ stay.check_in_date|date:"d M Y" }}{% else %}<span class="muted">—</span>{% endif %}</td>
-              <td class="number-cell">{{ guest.visit_count }}</td>
-              <td class="number-cell">₹{{ guest.total_spend }}</td>
+              <td class="num">{{ guest.visit_count }}</td>
+              <td class="num">₹{{ guest.total_spend }}</td>
               <td>
-                <div class="guest-quick-actions">
+                <div class="row-actions">
                   {% if active %}
-                    <a class="action-btn primary" href="{% url 'reception:stay_detail' active.pk %}" title="View Stay"><i data-lucide="bed-double"></i></a>
+                    <a class="ui-icon-btn" href="{% url 'reception:stay_detail' active.pk %}" title="View Stay" aria-label="View stay"><i data-lucide="bed-double"></i></a>
                   {% endif %}
                   {% if guest.loyalty_tier and perms.loyalty.can_redeem_discount %}
-                    <a class="action-btn" href="{% url 'loyalty:redeem' guest.pk %}" title="Apply loyalty discount"><i data-lucide="badge-percent"></i></a>
+                    <a class="ui-icon-btn" href="{% url 'loyalty:redeem' guest.pk %}" title="Apply loyalty discount" aria-label="Apply loyalty discount"><i data-lucide="badge-percent"></i></a>
                   {% endif %}
-                  <a class="action-btn" href="{% url 'reception:guest_profile' guest.pk %}" title="View Profile"><i data-lucide="user"></i></a>
+                  <a class="ui-icon-btn" href="{% url 'reception:guest_profile' guest.pk %}" title="View Profile" aria-label="View profile"><i data-lucide="user"></i></a>
                   <div class="action-dropdown" data-dropdown>
-                    <button class="action-btn" type="button" title="More actions" data-dropdown-trigger><i data-lucide="ellipsis"></i></button>
+                    <button class="ui-icon-btn" type="button" title="More actions" aria-label="More actions" data-dropdown-trigger><i data-lucide="ellipsis"></i></button>
                     <div class="action-dropdown-menu">
                       <a href="{% url 'reception:guest_profile' guest.pk %}"><i data-lucide="pencil"></i> Edit Guest</a>
-                      <a href="{% url 'inventory:guest_purchase' %}"><i data-lucide="shopping-bag"></i> Add Purchase</a>
+                      <a href="{% url 'inventory:guest_purchase' %}?guest={{ guest.pk }}"><i data-lucide="shopping-bag"></i> Add Purchase</a>
                       {% if active %}
                         <a href="{% url 'reception:stay_detail' active.pk %}"><i data-lucide="repeat-2"></i> Change Room</a>
                         <a href="{% url 'reception:stay_detail' active.pk %}"><i data-lucide="log-out"></i> Checkout</a>
@@ -160,19 +155,21 @@
             {% endwith %}
           {% empty %}
             <tr>
-              <td colspan="9">
-                <article class="guest-empty-state">
+              <td colspan="10">
+                <div class="ui-empty">
                   <i data-lucide="users-round"></i>
-                  <h2>No guests found</h2>
-                  <p>Try a different guest name, phone number, ID, nationality, booking ID, or room number.</p>
-                </article>
+                  <strong>No guests found</strong>
+                  <span>Try a different guest name, phone number, ID, nationality, booking ID, or room number.</span>
+                </div>
               </td>
             </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
-    {% include "core/partials/pagination.html" with page_obj=guests %}
+    <div class="rx-card-foot">
+      {% include "core/partials/pagination.html" with page_obj=guests %}
+    </div>
   </section>
 </section>
 

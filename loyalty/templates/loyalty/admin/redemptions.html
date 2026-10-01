@@ -1,81 +1,90 @@
 {% extends "core/base.html" %}
 {% block title %}Redemption History - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Configuration</p>
-    <h1>Redemption History</h1>
-    <p>Every loyalty discount request, verified or not, with the staff member and outcome.</p>
-  </div>
-</section>
+<div class="ui-page pg-fin pg-loyalty">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'loyalty:admin-dashboard' %}"><i data-lucide="arrow-left"></i> Loyalty &amp; Discounts</a>
+      <p class="ui-eyebrow">Configuration</p>
+      <h1>Redemption History</h1>
+      <p class="ui-sub">Every loyalty discount request, verified or not, with the staff member and outcome.</p>
+    </div>
+  </header>
 
-{% include "core/partials/settings_tabs.html" with active_tab="loyalty" %}
+  {% include "core/partials/settings_tabs.html" with active_tab="loyalty" %}
 
-<section class="premium-card">
-  <form method="get" class="inventory-search">
-    <input name="q" value="{{ query }}" placeholder="Guest name or phone">
-    <select name="status">
-      <option value="">All statuses</option>
-      {% for value, label in status_choices %}
-        <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-    <button class="button primary compact" type="submit"><i data-lucide="filter"></i> Filter</button>
-  </form>
-</section>
+  <section class="ui-card flush">
+    <form method="get" class="ui-toolbar fin-filter">
+      <label class="ui-search">
+        <i data-lucide="search"></i>
+        <input name="q" value="{{ query }}" placeholder="Guest name or phone" aria-label="Search guest name or phone">
+      </label>
+      <select name="status" aria-label="Status filter">
+        <option value="">All statuses</option>
+        {% for value, label in status_choices %}
+          <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button class="ui-btn primary" type="submit"><i data-lucide="filter"></i> Filter</button>
+    </form>
 
-<section class="panel">
-  <div class="pms-table-wrap">
-    <table class="pms-table">
-      <thead>
-        <tr>
-          <th>Guest</th><th>Stay</th><th>Tier</th><th>Discount</th><th>Status</th><th>Staff</th><th>Time</th><th>Action</th>
-        </tr>
-      </thead>
-      <tbody>
-      {% for r in redemptions %}
-        <tr>
-          <td><strong>{{ r.guest.name }}</strong> <small class="mono-cell">{{ r.guest.mobile_number }}</small></td>
-          <td>{% if r.stay.bed %}{{ r.stay.bed.room.name }} / {{ r.stay.bed.label }}{% else %}—{% endif %}</td>
-          <td>{{ r.tier.name }}</td>
-          <td>{{ r.discount_percent_applied }}%{% if r.discount_amount %} (₹{{ r.discount_amount }}){% endif %}</td>
-          <td>
-            <b class="status-badge {% if r.status == 'verified' %}good-status{% elif r.status == 'pending' %}warn{% else %}danger-status{% endif %}">{{ r.get_status_display }}</b>
-          </td>
-          <td>{{ r.redeemed_by.get_username|default:"—" }}</td>
-          <td>{{ r.redeemed_at|date:"d M H:i"|default:r.created_at|date:"d M H:i" }}</td>
-          <td>
-            {% if r.status == 'verified' %}
-              <button class="button danger-button compact" type="button" data-open-modal="void-{{ r.pk }}">Void</button>
-              <dialog id="void-{{ r.pk }}" class="pms-modal">
-                <div class="pms-modal-header">
-                  <h2>Void redemption</h2>
-                  <button class="pms-modal-close" type="button" data-close-modal="void-{{ r.pk }}"><i data-lucide="x"></i></button>
-                </div>
+    <div class="ui-table-wrap">
+      <table class="ui-table">
+        <thead>
+          <tr>
+            <th>Guest</th><th>Stay</th><th>Tier</th><th>Discount</th><th>Status</th><th>Staff</th><th>Time</th><th><span class="visually-hidden">Action</span></th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for r in redemptions %}
+          <tr>
+            <td><span class="ui-cell-title">{{ r.guest.name }}</span><span class="ui-cell-sub mono-cell">{{ r.guest.mobile_number }}</span></td>
+            <td>{% if r.stay.bed %}{{ r.stay.bed.room.name }} / {{ r.stay.bed.label }}{% else %}—{% endif %}</td>
+            <td>{{ r.tier.name }}</td>
+            <td>{{ r.discount_percent_applied }}%{% if r.discount_amount %} <span class="ui-muted">(₹{{ r.discount_amount }})</span>{% endif %}</td>
+            <td>
+              <span class="ui-tag {% if r.status == 'verified' %}good{% elif r.status == 'pending' %}warn{% else %}bad{% endif %}">{{ r.get_status_display }}</span>
+            </td>
+            <td>{{ r.redeemed_by.get_username|default:"—" }}</td>
+            <td class="ui-muted">{{ r.redeemed_at|date:"d M H:i"|default:r.created_at|date:"d M H:i" }}</td>
+            <td>
+              {% if r.status == 'verified' %}
+              <div class="row-actions">
+                <button class="ui-btn sm danger" type="button" data-open-modal="void-{{ r.pk }}">Void</button>
+              </div>
+              <dialog id="void-{{ r.pk }}" class="ui-modal">
                 <form method="post" action="{% url 'loyalty:admin-redemption-void' r.pk %}">
                   {% csrf_token %}
-                  <div class="pms-modal-body ds-form">
-                    <p>This reopens {{ r.guest.name }}'s stay for a fresh redemption. The discount already applied to their bill is reversed.</p>
-                    <div class="ds-field">
+                  <div class="ui-modal-head">
+                    <div>
+                      <h2>Void redemption</h2>
+                      <p>{{ r.guest.name }} · {{ r.tier.name }} · {{ r.discount_percent_applied }}%</p>
+                    </div>
+                    <button class="ui-icon-btn" type="button" data-close-modal="void-{{ r.pk }}" aria-label="Close"><i data-lucide="x"></i></button>
+                  </div>
+                  <div class="ui-modal-body">
+                    <p class="ui-alert warn"><i data-lucide="triangle-alert"></i><span>This reopens {{ r.guest.name }}'s stay for a fresh redemption. The discount already applied to their bill is reversed.</span></p>
+                    <div class="ui-field">
                       <label for="reason-{{ r.pk }}">Reason</label>
                       <textarea id="reason-{{ r.pk }}" name="reason" rows="3" required></textarea>
                     </div>
                   </div>
-                  <div class="pms-modal-footer">
-                    <button class="button ghost compact" type="button" data-close-modal="void-{{ r.pk }}">Cancel</button>
-                    <button class="button danger-button compact" type="submit">Void Redemption</button>
+                  <div class="ui-modal-foot">
+                    <button class="ui-btn" type="button" data-close-modal="void-{{ r.pk }}">Cancel</button>
+                    <button class="ui-btn danger solid" type="submit">Void Redemption</button>
                   </div>
                 </form>
               </dialog>
-            {% endif %}
-          </td>
-        </tr>
-      {% empty %}
-        <tr><td colspan="8"><p class="empty">No redemptions found for this search.</p></td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% include "core/partials/pagination.html" with page_obj=redemptions %}
-</section>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8"><div class="ui-empty"><i data-lucide="search-x"></i><strong>No redemptions found for this search.</strong></div></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="fin-pager">{% include "core/partials/pagination.html" with page_obj=redemptions %}</div>
+  </section>
+</div>
 {% endblock %}

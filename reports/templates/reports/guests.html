@@ -1,59 +1,73 @@
 {% extends "core/base.html" %}
 {% block title %}Guests Report - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Reports</p>
-    <h1>Guests</h1>
-    <p>Arrivals {{ date_from }} to {{ date_to }}</p>
-  </div>
-  <div class="header-actions">
-    <a class="button ghost compact" href="{% url 'reports:guests_export' %}?{{ request.GET.urlencode }}"><i data-lucide="download"></i> Export CSV</a>
-    <a class="button ghost compact" href="{% url 'reports:guests_export_pdf' %}?{{ request.GET.urlencode }}"><i data-lucide="file-text"></i> Export PDF</a>
-    <a class="button primary compact" href="{% url 'reception:guest_register' %}"><i data-lucide="users-round"></i> Guest register</a>
-  </div>
-</section>
+<div class="ui-page pg-fin pg-rep">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Reports</p>
+      <h1>Guests</h1>
+      <p class="ui-sub">Arrivals {{ date_from }} to {{ date_to }}</p>
+    </div>
+    <div class="ui-actions">
+      <a class="ui-btn" href="{% url 'reports:guests_export' %}?{{ request.GET.urlencode }}"><i data-lucide="download"></i> Export CSV</a>
+      <a class="ui-btn" href="{% url 'reports:guests_export_pdf' %}?{{ request.GET.urlencode }}"><i data-lucide="file-text"></i> Export PDF</a>
+      <a class="ui-btn primary" href="{% url 'reception:guest_register' %}"><i data-lucide="users-round"></i> Guest register</a>
+    </div>
+  </header>
 
-{% include "reports/_tabs.html" with active_tab="guests" %}
+  {% include "reports/_tabs.html" with active_tab="guests" %}
 
-<section class="premium-card">
-  <form method="get" class="inventory-search">
+  <form method="get" class="ui-toolbar fin-filter-bar">
+    <span class="ui-label">Date range</span>
     <input type="date" name="from" value="{{ date_from }}" aria-label="From date">
+    <span class="ui-muted fin-range-sep">to</span>
     <input type="date" name="to" value="{{ date_to }}" aria-label="To date">
-    <button class="button primary compact" type="submit">Apply</button>
+    <button class="ui-btn primary" type="submit">Apply</button>
   </form>
-</section>
 
-<section class="kpi-grid">
-  <article class="kpi-card good"><small>Arrivals in Range</small><strong>{{ total_arrivals }}</strong><span>check-ins</span></article>
-</section>
-
-<section class="module-grid reports-grid">
-  <section class="panel">
-    <div class="panel-head"><div><h2>By Booking Source</h2></div></div>
-    <div class="pms-table-wrap">
-      <table class="pms-table">
-        <thead><tr><th>Source</th><th>Guests</th></tr></thead>
-        <tbody>
-          {% for row in by_source %}
-            <tr><td>{{ row.booking_source }}</td><td class="number-cell">{{ row.total }}</td></tr>
-          {% empty %}<tr><td colspan="2"><p class="empty">No arrivals in this range.</p></td></tr>{% endfor %}
-        </tbody>
-      </table>
+  <section class="ui-kpis fin-kpis-narrow" aria-label="Range totals">
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="log-in"></i> Arrivals in range</span>
+      <span class="ui-kpi-value">{{ total_arrivals }}</span>
+      <span class="ui-kpi-sub">check-ins</span>
     </div>
   </section>
-  <section class="panel">
-    <div class="panel-head"><div><h2>By Nationality</h2></div></div>
-    <div class="pms-table-wrap">
-      <table class="pms-table">
-        <thead><tr><th>Nationality</th><th>Guests</th></tr></thead>
-        <tbody>
-          {% for row in by_nationality %}
-            <tr><td>{{ row.guest__nationality }}</td><td class="number-cell">{{ row.total }}</td></tr>
-          {% empty %}<tr><td colspan="2"><p class="empty">No arrivals in this range.</p></td></tr>{% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
-</section>
+
+  <div class="ui-grid cols-2">
+    <article class="ui-card flush">
+      <div class="ui-card-head"><div><h2>By booking source</h2></div></div>
+      <div class="ui-table-wrap">
+        <table class="ui-table">
+          <thead><tr><th>Source</th><th class="fin-share-col">Share</th><th class="num">Guests</th></tr></thead>
+          <tbody>
+            {% for row in by_source %}
+              <tr>
+                <td><span class="ui-cell-title">{{ row.booking_source }}</span></td>
+                <td class="fin-share-col"><div class="fin-share"><span class="fin-meter" role="img" aria-label="{% widthratio row.total total_arrivals 100 %}% of arrivals"><span style="width:{% widthratio row.total total_arrivals 100 %}%"></span></span><small class="ui-muted">{% widthratio row.total total_arrivals 100 %}%</small></div></td>
+                <td class="num">{{ row.total }}</td>
+              </tr>
+            {% empty %}<tr><td colspan="3"><p class="ui-empty">No arrivals in this range.</p></td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </article>
+    <article class="ui-card flush">
+      <div class="ui-card-head"><div><h2>By nationality</h2></div></div>
+      <div class="ui-table-wrap">
+        <table class="ui-table">
+          <thead><tr><th>Nationality</th><th class="fin-share-col">Share</th><th class="num">Guests</th></tr></thead>
+          <tbody>
+            {% for row in by_nationality %}
+              <tr>
+                <td><span class="ui-cell-title">{{ row.guest__nationality }}</span></td>
+                <td class="fin-share-col"><div class="fin-share"><span class="fin-meter alt" role="img" aria-label="{% widthratio row.total total_arrivals 100 %}% of arrivals"><span style="width:{% widthratio row.total total_arrivals 100 %}%"></span></span><small class="ui-muted">{% widthratio row.total total_arrivals 100 %}%</small></div></td>
+                <td class="num">{{ row.total }}</td>
+              </tr>
+            {% empty %}<tr><td colspan="3"><p class="ui-empty">No arrivals in this range.</p></td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </article>
+  </div>
+</div>
 {% endblock %}

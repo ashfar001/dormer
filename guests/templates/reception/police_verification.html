@@ -1,45 +1,59 @@
 {% extends "core/base.html" %}
 {% block title %}Police Verification - The Dormer Community{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Police-ready register</p>
-    <h1>Guest Verification Records</h1>
-    <p>Search stay history with ID availability, live photo status, room/bed, and nationality.</p>
-  </div>
-  <form method="get" class="inline-filter">
-    <input name="q" value="{{ query }}" placeholder="Name, mobile, room, ID, nationality">
-    <input type="date" name="from" value="{{ date_from }}" aria-label="Check-in from">
-    <input type="date" name="to" value="{{ date_to }}" aria-label="Check-in to">
-    <button class="button primary compact" type="submit">Search</button>
-  </form>
-</section>
-<section class="premium-card">
-  <div class="pms-table-wrap">
-    <table class="pms-table police-ledger">
-      <thead>
-        <tr><th>Guest</th><th>Room / Bed</th><th>ID Type</th><th>Nationality</th><th>Media</th><th>Stay</th><th>Action</th></tr>
-      </thead>
-      <tbody>
-    {% for stay in stays %}
-        <tr>
-          <td><span class="guest-cell"><span class="avatar">{{ stay.guest.name|first }}</span><strong>{{ stay.guest.name }}</strong></span></td>
-          <td>{{ stay.bed_label|default:"Unassigned" }}</td>
-          <td>{{ stay.guest.id_type }}</td>
-          <td>{{ stay.guest.nationality }}</td>
-          <td>
-          <b class="status-badge {% if stay.guest.documents.exists %}good-status{% else %}warn{% endif %}">ID {{ stay.guest.documents.exists|yesno:"Yes,No" }}</b>
-          <b class="status-badge {% if stay.guest.live_photos.exists %}good-status{% else %}warn{% endif %}">Photo {{ stay.guest.live_photos.exists|yesno:"Yes,No" }}</b>
-          </td>
-          <td>{{ stay.check_in_date|date:"d M" }} - {{ stay.checkout_date|date:"d M, Y" }}</td>
-          <td><a class="review-button" href="{% url 'reception:guest_profile' stay.guest.pk %}">View Profile</a></td>
-        </tr>
-    {% empty %}
-        <tr><td colspan="7"><p class="empty">No records found.</p></td></tr>
-    {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% include "core/partials/pagination.html" with page_obj=stays %}
+<section class="ui-page pg-reception pg-rx-police">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Police-ready register</p>
+      <h1>Guest Verification Records</h1>
+      <p class="ui-sub">Search stay history with ID availability, live photo status, room/bed, and nationality.</p>
+    </div>
+  </header>
+
+  <section class="ui-card flush">
+    <div class="ui-card-head">
+      <div><h2>Stay records</h2><p>Every stay with its identity evidence</p></div>
+      <span class="ui-tag primary">{{ stays.paginator.count }} record{{ stays.paginator.count|pluralize }}</span>
+    </div>
+    <form method="get" class="ui-toolbar rx-filters">
+      <label class="ui-search">
+        <i data-lucide="search"></i>
+        <input name="q" value="{{ query }}" placeholder="Name, mobile, room, ID, nationality" aria-label="Search records">
+      </label>
+      <input type="date" name="from" value="{{ date_from }}" aria-label="Check-in from">
+      <input type="date" name="to" value="{{ date_to }}" aria-label="Check-in to">
+      <button class="ui-btn primary" type="submit"><i data-lucide="search"></i> Search</button>
+    </form>
+    <div class="ui-table-wrap">
+      <table class="ui-table police-ledger">
+        <thead>
+          <tr><th>Guest</th><th>Room / Bed</th><th>ID Type</th><th>Nationality</th><th>Media</th><th>Stay</th><th class="rx-right">Action</th></tr>
+        </thead>
+        <tbody>
+      {% for stay in stays %}
+          <tr>
+            <td><span class="rx-guest"><span class="ui-avatar">{{ stay.guest.name|first }}</span><strong class="ui-cell-title">{{ stay.guest.name }}</strong></span></td>
+            <td>{{ stay.bed_label|default:"Unassigned" }}</td>
+            <td>{{ stay.guest.id_type }}</td>
+            <td>{{ stay.guest.nationality }}</td>
+            <td>
+              <span class="ui-row rx-nowrap-row">
+                <span class="ui-tag {% if stay.guest.documents.exists %}good{% else %}warn{% endif %}"><i data-lucide="id-card"></i> ID {{ stay.guest.documents.exists|yesno:"Yes,No" }}</span>
+                <span class="ui-tag {% if stay.guest.live_photos.exists %}good{% else %}warn{% endif %}"><i data-lucide="camera"></i> Photo {{ stay.guest.live_photos.exists|yesno:"Yes,No" }}</span>
+              </span>
+            </td>
+            <td>{{ stay.check_in_date|date:"d M" }} - {{ stay.checkout_date|date:"d M, Y" }}</td>
+            <td><div class="row-actions"><a class="ui-btn sm" href="{% url 'reception:guest_profile' stay.guest.pk %}"><i data-lucide="user"></i> View Profile</a></div></td>
+          </tr>
+      {% empty %}
+          <tr><td colspan="7"><div class="ui-empty"><i data-lucide="search-x"></i><strong>No records found</strong><span>Try a different name, room or date range.</span></div></td></tr>
+      {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="rx-card-foot">
+      {% include "core/partials/pagination.html" with page_obj=stays %}
+    </div>
+  </section>
 </section>
 {% endblock %}

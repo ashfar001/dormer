@@ -2,245 +2,333 @@
 {% load static %}
 {% block title %}Verify {{ session.guest.name }} - The Dormer Community{% endblock %}
 {% block content %}
-<section class="verify-hero">
-  <div class="guest-identity">
-    <span class="avatar large">{{ session.guest.name|first|default:"G" }}</span>
-    <div>
-      <p class="section-kicker">Guest verification</p>
-      <h1>{{ session.guest.name }}</h1>
-      <p>{{ session.mobile_number }} / {{ session.guest.nationality }} / {{ session.guest.get_gender_display }}</p>
-    </div>
-  </div>
-  <div class="verify-actions">
-    <b class="status-badge {% if session.checkin_source == 'reception_desk' %}warn{% else %}good-status{% endif %}">
-      <i data-lucide="{% if session.checkin_source == 'reception_desk' %}desktop{% else %}qr-code{% endif %}"></i>
-      {{ session.get_checkin_source_display }}
-    </b>
-    <span class="risk-meter risk-{{ risk_label|lower }}">{{ risk_label }} risk / {{ risk_score }}</span>
-    {% if session.guest.requires_c_form and not c_form_complete %}
-      <a class="button ghost compact" href="{% url 'reception:desk_checkin_travel' session.pk %}"><i data-lucide="passport"></i> Complete travel details</a>
-    {% elif session.guest.requires_c_form and stay %}
-      <a class="button ghost compact" href="{% url 'reception:c_form_pdf' stay.pk %}" target="_blank"><i data-lucide="file-text"></i> View C Form (draft)</a>
-    {% endif %}
-    <button class="button primary compact" type="button" data-open-modal="assignBedModal"><i data-lucide="bed-double"></i> Approve & assign bed</button>
-  </div>
-</section>
+<section class="ui-page pg-rd pg-checkin-detail">
 
-<section class="verification-workspace workflow-columns">
-  <section class="premium-card workflow-column guest-column">
-    <div class="column-step"><span>1</span><div><h2>Guest Information</h2><p>Confirm QR submission details.</p></div></div>
-    <dl class="detail-list">
-      <dt>Name</dt><dd>{{ session.guest.name }}</dd>
-      <dt>Mobile</dt><dd>{{ session.mobile_number }}</dd>
-      <dt>Address</dt><dd>{{ session.guest.address }}</dd>
-      <dt>Nationality</dt><dd>{{ session.guest.nationality }}</dd>
-      <dt>Stay</dt><dd>{{ stay.check_in_date }} to {{ stay.checkout_date }}</dd>
-      <dt>Booking source</dt><dd>{{ session.booking_source_label }}</dd>
-      <dt>Room price</dt><dd>{{ session.room_price_label }}</dd>
-      <dt>Booking</dt><dd>{{ session.booking|default:"No linked reservation" }}</dd>
-      <dt>Preference</dt><dd>{{ session.room_preference|default:"Any available bed" }}</dd>
-      <dt>Guests</dt><dd>{{ stay.guest_count }}</dd>
-      <dt>Purpose</dt><dd>{{ stay.purpose_of_visit }}</dd>
-      <dt>Payment</dt><dd>{{ stay.get_payment_status_display }}</dd>
-    </dl>
-  </section>
-
-  <section class="premium-card workflow-column identity-column">
-    <div class="column-step"><span>2</span><div><h2>Identity Verification</h2><p>Match ID document, duplicate history, and risk flags.</p></div></div>
-    <div class="id-preview-panel">
-      {% for document in documents %}
-        <div class="document-preview">
-          <iframe src="{% url 'secure:document' document.pk %}" title="{{ document.original_filename }}"></iframe>
-          <a class="document-link" href="{% url 'secure:document' document.pk %}" target="_blank"><i data-lucide="file-search"></i>{{ document.original_filename }}</a>
+  <!-- ═══ Header ═══ -->
+  <header class="ui-page-head">
+    <div class="rd-head-main">
+      <a class="ui-back" href="{% url 'reception:dashboard' %}"><i data-lucide="arrow-left"></i> Reception queue</a>
+      <p class="ui-eyebrow">Guest verification</p>
+      <div class="rd-title">
+        <span class="ui-avatar lg" aria-hidden="true">{{ session.guest.name|first|default:"G" }}</span>
+        <div>
+          <h1>{{ session.guest.name }}{% if session.guest.ticket_code %} <span class="guest-ticket" title="Guest ticket">{{ session.guest.ticket_code }}</span>{% endif %}</h1>
+          <p class="ui-sub">{{ session.mobile_number }} / {{ session.guest.nationality }} / {{ session.guest.get_gender_display }}</p>
         </div>
-      {% empty %}
-        <p class="empty">No ID document uploaded.</p>
-      {% endfor %}
-    </div>
-    {% if session.guest %}
-      <form method="post" action="{% url 'reception:upload_document' session.pk %}" enctype="multipart/form-data" class="form-card-inline desk-upload-form" id="deskUploadForm">
-        {% csrf_token %}
-        <div class="desk-upload-choices">
-          <label class="button ghost compact desk-upload-trigger" for="{{ document_form.file.id_for_label }}">
-            <i data-lucide="upload"></i> Choose ID file to upload
-          </label>
-          <button class="button primary compact" type="button" id="phoneUploadTrigger" data-start-url="{% url 'reception:start_phone_upload' session.pk %}" data-status-url="{% url 'reception:phone_upload_status' session.pk %}" data-csrf="{{ csrf_token }}"><i data-lucide="qr-code"></i> Upload using Phone</button>
-        </div>
-        {{ document_form.file }}
-        <span class="muted-text">JPG, PNG, WEBP, or PDF — up to 15MB. Uploads as soon as you pick a file.</span>
-      </form>
-    {% endif %}
-    <div class="identity-details">
-      <h3>ID Details</h3>
-      <dl class="detail-list">
-        <dt>ID</dt><dd>{{ session.guest.id_type }} / {{ session.guest.id_number }}</dd>
-        <dt>Status</dt><dd>{{ session.verification_status }}</dd>
-      </dl>
-    </div>
-    <div class="verification-alerts">
-      <h3>Previous Stay History</h3>
-      {% if duplicate_guests %}
-        <p class="warning">Possible returning guest found by mobile or ID number.</p>
-        {% for guest in duplicate_guests %}
-          <article class="alert-row warning"><strong>{{ guest.name }}</strong><span>{{ guest.mobile_number }} / {{ guest.id_number }}</span></article>
-        {% endfor %}
-      {% else %}
-        <p class="empty">No duplicate mobile or ID match.</p>
-      {% endif %}
-      <h3>Risk Flags</h3>
-      {% for flag in active_flags %}
-        <article class="alert-row danger"><strong>{{ flag.get_flag_type_display }}</strong><span>{{ flag.notes }}</span></article>
-      {% empty %}
-        <p class="empty">No active guest flags.</p>
-      {% endfor %}
-    </div>
-  </section>
-
-  <aside class="premium-card workflow-column actions-column">
-    <div class="column-step"><span>3</span><div><h2>Reception Actions</h2><p>Capture photo, add notes, approve, or reject.</p></div></div>
-    <div class="camera-panel">
-      <video id="camera" autoplay playsinline muted></video>
-      <canvas id="snapshot" hidden></canvas>
-      <button class="button primary" id="capturePhoto" data-url="{% url 'reception:capture_live_photo' session.pk %}" data-csrf="{{ csrf_token }}" type="button"><i data-lucide="camera"></i> Capture live photo</button>
-      <div id="captureStatus" class="capture-status"></div>
-      {% for photo in live_photos %}
-        <a class="document-link" href="{% url 'secure:live_photo' photo.pk %}" target="_blank"><i data-lucide="image"></i>Captured {{ photo.captured_at|date:"d M" }} {{ photo.captured_at|time:"H:i" }}</a>
-      {% empty %}
-        <p class="warning">Live photo pending before approval.</p>
-      {% endfor %}
-    </div>
-    <div class="action-stack">
-      <button class="button primary" type="button" data-open-modal="assignBedModal"><i data-lucide="check-circle-2"></i> Approve & assign bed</button>
-      <form method="post" action="{% url 'reception:reject' session.pk %}" class="ds-form rejection-form" data-confirm="Reject this check-in? The guest will be notified and any reserved bed will be released.">
-        {% csrf_token %}
-        {% include "core/partials/form_fields.html" with form=reject_form %}
-        <button class="button danger-button" type="submit"><i data-lucide="x-circle"></i> Reject check-in</button>
-      </form>
-    </div>
-  </aside>
-</section>
-
-<dialog class="modal modal-wide" id="assignBedModal">
-  <form method="post" action="{% url 'reception:approve' session.pk %}" class="modal-card bed-assign-modal">
-    {% csrf_token %}
-    <div class="card-head">
-      <div><h2>Assign Room / Bed</h2><span>Approval locks the bed transactionally</span></div>
-      <button class="icon-button" value="cancel" formmethod="dialog" type="submit"><i data-lucide="x"></i></button>
-    </div>
-
-    <div class="bed-assign-summary">
-      <div class="bas-item"><i data-lucide="users" class="bas-icon"></i><div><span class="bas-label">Party size</span><span class="bas-value">{{ stay.guest_count }} Guest{{ stay.guest_count|pluralize }}</span></div></div>
-      <div class="bas-item"><i data-lucide="bed" class="bas-icon"></i><div><span class="bas-label">Assigned beds</span><span class="bas-value" id="bedAssignFraction">0 / {{ stay.guest_count }}</span></div></div>
-      <div class="bas-item"><i data-lucide="handshake" class="bas-icon"></i><div><span class="bas-label">Booking source</span><span class="bas-value">{{ session.booking_source_label }}</span></div></div>
-      <div class="bas-item"><i data-lucide="calendar-days" class="bas-icon"></i><div><span class="bas-label">Stay dates</span><span class="bas-value">{{ stay.check_in_date|date:"d M" }} – {{ stay.checkout_date|date:"d M" }}</span></div></div>
-    </div>
-    <div class="bed-assign-progress">
-      <div class="bap-head">
-        <span>Bed Assignment</span>
-        <span id="bedAssignCount" class="bap-count">0 of {{ stay.guest_count }} guest{{ stay.guest_count|pluralize }} selected</span>
       </div>
-      <div class="bap-track"><div class="bap-fill" id="bedAssignFill" style="width:0%"></div></div>
+      <div class="ui-row rd-tags">
+        <span class="ui-tag {% if session.checkin_source == 'reception_desk' %}warn{% else %}good{% endif %}">
+          <i data-lucide="{% if session.checkin_source == 'reception_desk' %}monitor{% else %}qr-code{% endif %}"></i>
+          {{ session.get_checkin_source_display }}
+        </span>
+        <span class="ui-tag risk-meter risk-{{ risk_label|lower }} {% if risk_label == 'High' %}bad{% elif risk_label == 'Review' %}warn{% else %}good{% endif %}">
+          <i data-lucide="{% if risk_label == 'Low' %}shield-check{% else %}shield-alert{% endif %}"></i>
+          {{ risk_label }} risk / {{ risk_score }}
+        </span>
+        {% if live_photos %}
+          <span class="ui-tag good"><i data-lucide="camera"></i> Live photo captured</span>
+        {% else %}
+          <span class="ui-tag warn"><i data-lucide="camera-off"></i> Live photo pending</span>
+        {% endif %}
+      </div>
     </div>
+    <div class="ui-actions">
+      {% if session.guest.requires_c_form and not c_form_complete %}
+        <a class="ui-btn" href="{% url 'reception:desk_checkin_travel' session.pk %}"><i data-lucide="plane"></i> Complete travel details</a>
+      {% elif session.guest.requires_c_form and stay %}
+        <a class="ui-btn" href="{% url 'reception:c_form_pdf' stay.pk %}" target="_blank"><i data-lucide="file-text"></i> View C Form (draft)</a>
+      {% endif %}
+      <button class="ui-btn primary" type="button" data-open-modal="assignBedModal"><i data-lucide="bed-double"></i> Approve &amp; assign bed</button>
+    </div>
+  </header>
 
-    <div class="form-section-grid bed-assign-grid">
-      <section class="form-section-card bed-assign-left">
-        <h3>Booking</h3>
-        <p>{{ approval_form.booking_source.label_tag }}{{ approval_form.booking_source }}</p>
-        <p>{{ approval_form.booking_source_other.label_tag }}{{ approval_form.booking_source_other }}</p>
+  <div class="ui-grid main-side">
+    <!-- ═══ Main column: review ═══ -->
+    <div class="ui-stack rd-col">
 
-        <div class="price-box">
-          <div class="price-box-head"><i data-lucide="indian-rupee"></i> {{ approval_form.room_price.label_tag }}</div>
-          {{ approval_form.room_price }}
-          {% if suggested_rate %}<small class="form-text">Suggested rate for today: ₹{{ suggested_rate }}</small>{% endif %}
+      <!-- Step 1 — Guest information -->
+      <section class="ui-card">
+        <div class="ui-card-head rd-step">
+          <span class="rd-step-no">1</span>
+          <div><h2>Guest Information</h2><p>Confirm QR submission details.</p></div>
         </div>
-
-        <p>{{ approval_form.payment_status.label_tag }}{{ approval_form.payment_status }}</p>
-
-        <div class="bed-selected-summary">
-          <div class="bed-selected-head">
-            <span>Selected beds</span>
-            <span id="bedSelectedCount" class="bed-picker-count">0 / {{ stay.guest_count }} selected</span>
-          </div>
-          <div class="bed-slot-grid" id="bedSelectedSlots"></div>
-          <p class="bed-assign-warning" id="bedAssignWarning" hidden><i data-lucide="alert-triangle"></i> <span id="bedAssignWarningText"></span></p>
-          <div class="bed-ready-summary" id="bedReadySummary" hidden>
-            <i data-lucide="check-circle-2"></i>
-            <div><strong>Ready to check in</strong><span id="bedReadySummaryText"></span></div>
-          </div>
-        </div>
-
-        <p>{{ approval_form.notes.label_tag }}{{ approval_form.notes }}</p>
-
-        {# Real form controls — driven entirely by the visual picker on the right, kept for Django validation/submission. #}
-        <div class="visually-hidden" id="bedNativeFields">
-          <p>{{ approval_form.bed.label_tag }}{{ approval_form.bed }}</p>
-          <div>
-            {{ approval_form.extra_beds.label_tag }}
-            {% for checkbox in approval_form.extra_beds %}{{ checkbox.tag }}{% endfor %}
-          </div>
-        </div>
-        {% if approval_form.bed.errors %}<p class="ds-field-error">{{ approval_form.bed.errors|join:", " }}</p>{% endif %}
-        {% if approval_form.extra_beds.errors %}<p class="ds-field-error">{{ approval_form.extra_beds.errors|join:", " }}</p>{% endif %}
+        <dl class="ui-dl">
+          <div><dt>Name</dt><dd>{{ session.guest.name }}</dd></div>
+          <div><dt>Mobile</dt><dd>{{ session.mobile_number }}</dd></div>
+          <div class="rd-dl-wide"><dt>Address</dt><dd>{{ session.guest.address }}</dd></div>
+          <div><dt>Nationality</dt><dd>{{ session.guest.nationality }}</dd></div>
+          <div><dt>Stay</dt><dd>{{ stay.check_in_date }} to {{ stay.checkout_date }}</dd></div>
+          <div><dt>Booking source</dt><dd>{{ session.booking_source_label }}</dd></div>
+          <div><dt>Room price</dt><dd>{{ session.room_price_label }}</dd></div>
+          <div><dt>Booking</dt><dd>{{ session.booking|default:"No linked reservation" }}</dd></div>
+          <div><dt>Preference</dt><dd>{{ session.room_preference|default:"Any available bed" }}</dd></div>
+          <div><dt>Guests</dt><dd>{{ stay.guest_count }}</dd></div>
+          <div><dt>Purpose</dt><dd>{{ stay.purpose_of_visit }}</dd></div>
+          <div><dt>Payment</dt><dd>{{ stay.get_payment_status_display }}</dd></div>
+        </dl>
       </section>
 
-      <section class="form-section-card bed-assign-panel">
-        <h3>Room Assignment</h3>
-
-        <div class="bed-room-select">
-          <label for="bedPickerRoom">Select Room</label>
-          <select id="bedPickerRoom"></select>
-        </div>
-        <div class="bed-room-summary" id="bedRoomSummary" hidden>
-          <div class="brs-name"><i data-lucide="door-open"></i><strong id="bedRoomSummaryName"></strong></div>
-          <span id="bedRoomSummaryStats"></span>
+      <!-- Step 2 — Identity verification -->
+      <section class="ui-card">
+        <div class="ui-card-head rd-step">
+          <span class="rd-step-no">2</span>
+          <div><h2>Identity Verification</h2><p>Match ID document, duplicate history, and risk flags.</p></div>
         </div>
 
-        <div class="bed-grid-head">
-          <span>Bed map</span>
-          <button type="button" class="button ghost compact" id="bedAutoAssign">
-            <i data-lucide="zap"></i> <span id="bedAutoAssignLabel">Auto Assign</span>
-          </button>
+        <dl class="ui-dl rd-id-strip">
+          <div><dt>ID</dt><dd>{{ session.guest.id_type }} / {{ session.guest.id_number }}</dd></div>
+          <div><dt>Status</dt><dd>{{ session.verification_status }}</dd></div>
+          <div><dt>Documents</dt><dd>{{ documents|length }}</dd></div>
+        </dl>
+
+        <div class="rd-docs">
+          {% for document in documents %}
+            <figure class="rd-doc">
+              <iframe src="{% url 'secure:document' document.pk %}" title="{{ document.original_filename }}"></iframe>
+              <figcaption>
+                <a class="document-link" href="{% url 'secure:document' document.pk %}" target="_blank"><i data-lucide="file-search"></i><span>{{ document.original_filename }}</span></a>
+              </figcaption>
+            </figure>
+          {% empty %}
+            <div class="ui-empty rd-docs-empty"><i data-lucide="file-x"></i><strong>No ID document uploaded.</strong><span>Upload a file or capture it with a phone below.</span></div>
+          {% endfor %}
         </div>
-        <div class="bed-visual-grid" id="bedVisualGrid"></div>
-        <div class="bed-legend">
-          <span><i class="bed-legend-dot available"></i>Available</span>
-          <span><i class="bed-legend-dot selected"></i>Selected</span>
-          <span><i class="bed-legend-dot occupied"></i>Occupied</span>
-          <span><i class="bed-legend-dot reserved"></i>Reserved</span>
-          <span><i class="bed-legend-dot unavailable"></i>Unavailable</span>
+
+        {% if session.guest %}
+          <form method="post" action="{% url 'reception:upload_document' session.pk %}" enctype="multipart/form-data" class="desk-upload-form" id="deskUploadForm">
+            {% csrf_token %}
+            <div class="desk-upload-choices">
+              <label class="ui-btn desk-upload-trigger" for="{{ document_form.file.id_for_label }}">
+                <i data-lucide="upload"></i> Choose ID file to upload
+              </label>
+              <button class="ui-btn" type="button" id="phoneUploadTrigger" data-start-url="{% url 'reception:start_phone_upload' session.pk %}" data-status-url="{% url 'reception:phone_upload_status' session.pk %}" data-csrf="{{ csrf_token }}"><i data-lucide="qr-code"></i> Upload using Phone</button>
+            </div>
+            {{ document_form.file }}
+            <span class="ui-help">JPG, PNG, WEBP, or PDF — up to 15MB. Uploads as soon as you pick a file.</span>
+          </form>
+        {% endif %}
+      </section>
+
+      <!-- History & flags -->
+      <section class="ui-card">
+        <div class="ui-card-head">
+          <div><h2>Previous Stay History</h2><p>Other guests matching this mobile or ID number.</p></div>
+          {% if duplicate_guests %}<span class="ui-tag warn">{{ duplicate_guests|length }} match{{ duplicate_guests|length|pluralize:"es" }}</span>{% endif %}
         </div>
+        {% if duplicate_guests %}
+          <div class="ui-alert warn"><i data-lucide="users"></i><span>Possible returning guest found by mobile or ID number.</span></div>
+          <div class="ui-list">
+            {% for guest in duplicate_guests %}
+              <div class="ui-list-row">
+                <span class="ui-avatar round">{{ guest.name|first }}</span>
+                <div><span class="ui-cell-title">{{ guest.name }}</span><span class="ui-cell-sub">{{ guest.mobile_number }} / {{ guest.id_number }}</span></div>
+                <span class="ui-tag warn">Match</span>
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="ui-muted rd-none"><i data-lucide="check"></i> No duplicate mobile or ID match.</p>
+        {% endif %}
+
+        <hr class="ui-divider">
+
+        <div class="ui-card-head">
+          <div><h2>Risk Flags</h2><p>Active flags on this guest's record.</p></div>
+          {% if active_flags %}<span class="ui-tag bad">{{ active_flags|length }} active</span>{% endif %}
+        </div>
+        {% for flag in active_flags %}
+          <div class="ui-alert bad"><i data-lucide="flag"></i><div><strong>{{ flag.get_flag_type_display }}</strong><div>{{ flag.notes }}</div></div></div>
+        {% empty %}
+          <p class="ui-muted rd-none"><i data-lucide="check"></i> No active guest flags.</p>
+        {% endfor %}
       </section>
     </div>
-    {{ approval_form.non_field_errors }}
-    <div class="modal-actions">
-      <button class="button ghost" value="cancel" formmethod="dialog" type="submit">Cancel</button>
-      <button class="button primary" type="submit" id="bedAssignSubmit"><i data-lucide="check-circle-2"></i> Confirm &amp; Approve Check-in</button>
-    </div>
-  </form>
-</dialog>
 
-<dialog class="modal phone-upload-modal" id="phoneUploadModal">
-  <div class="modal-card phone-upload-card">
-    <button class="icon-button phone-upload-close" data-close-modal="phoneUploadModal" type="button"><i data-lucide="x"></i></button>
+    <!-- ═══ Side column: reception actions ═══ -->
+    <aside class="ui-stack rd-col">
 
-    <div class="phone-upload-icon"><i data-lucide="qr-code"></i></div>
-    <h2>Capture ID Proof</h2>
-    <p class="muted-text">Scan this QR code with the Dormer mobile app to capture the guest's ID proof.</p>
+      <!-- Step 3 — Live photo -->
+      <section class="ui-card">
+        <div class="ui-card-head rd-step">
+          <span class="rd-step-no">3</span>
+          <div><h2>Live Photo</h2><p>Capture the guest at the desk.</p></div>
+        </div>
+        <div class="camera-panel rd-camera">
+          <video id="camera" autoplay playsinline muted></video>
+          <canvas id="snapshot" hidden></canvas>
+        </div>
+        <button class="ui-btn primary block" id="capturePhoto" data-url="{% url 'reception:capture_live_photo' session.pk %}" data-csrf="{{ csrf_token }}" type="button"><i data-lucide="camera"></i> Capture live photo</button>
+        <div id="captureStatus" class="capture-status" role="status"></div>
+        <div class="ui-list">
+          {% for photo in live_photos %}
+            <a class="ui-list-row document-link" href="{% url 'secure:live_photo' photo.pk %}" target="_blank">
+              <span class="ui-avatar"><i data-lucide="image"></i></span>
+              <span class="ui-cell-title">Captured {{ photo.captured_at|date:"d M" }} {{ photo.captured_at|time:"H:i" }}</span>
+              <i data-lucide="external-link" class="rd-row-icon"></i>
+            </a>
+          {% empty %}
+            <div class="ui-alert warn"><i data-lucide="camera-off"></i><span>Live photo pending before approval.</span></div>
+          {% endfor %}
+        </div>
+      </section>
 
-    <div class="phone-upload-qr" id="phoneUploadQr">
-      <div class="phone-upload-qr-loading"></div>
-    </div>
-
-    <div class="phone-upload-waiting" id="phoneUploadWaiting">
-      <span class="phone-upload-pulse"></span> Waiting for phone…
-    </div>
-    <div class="phone-upload-guest" id="phoneUploadGuest"></div>
-
-    <p class="phone-upload-security"><i data-lucide="shield-check"></i> This QR code expires in 5 minutes and can only be used once.</p>
-
-    <button class="button ghost compact" type="button" data-close-modal="phoneUploadModal">Cancel</button>
+      <!-- Step 4 — Decision -->
+      <section class="ui-card">
+        <div class="ui-card-head rd-step">
+          <span class="rd-step-no">4</span>
+          <div><h2>Reception Actions</h2><p>Approve and assign a bed, or reject.</p></div>
+        </div>
+        <button class="ui-btn primary block" type="button" data-open-modal="assignBedModal"><i data-lucide="check-circle-2"></i> Approve &amp; assign bed</button>
+        <hr class="ui-divider">
+        <form method="post" action="{% url 'reception:reject' session.pk %}" class="ds-form rejection-form" data-confirm="Reject this check-in? The guest will be notified and any reserved bed will be released.">
+          {% csrf_token %}
+          {% include "core/partials/form_fields.html" with form=reject_form %}
+          <button class="ui-btn danger block" type="submit"><i data-lucide="x-circle"></i> Reject check-in</button>
+        </form>
+      </section>
+    </aside>
   </div>
-</dialog>
+
+  <!-- ═══ Assign bed + approve ═══ -->
+  <dialog class="ui-modal rd-modal-xl" id="assignBedModal">
+    <form method="post" action="{% url 'reception:approve' session.pk %}" class="bed-assign-modal">
+      {% csrf_token %}
+      <div class="ui-modal-head">
+        <div><h2>Assign Room / Bed</h2><p>Approval locks the bed transactionally</p></div>
+        <button class="ui-icon-btn" value="cancel" formmethod="dialog" type="submit" aria-label="Close"><i data-lucide="x"></i></button>
+      </div>
+
+      <div class="ui-modal-body">
+        <div class="bed-assign-summary">
+          <div class="bas-item"><i data-lucide="users" class="bas-icon"></i><div><span class="bas-label">Party size</span><span class="bas-value">{{ stay.guest_count }} Guest{{ stay.guest_count|pluralize }}</span></div></div>
+          <div class="bas-item"><i data-lucide="bed" class="bas-icon"></i><div><span class="bas-label">Assigned beds</span><span class="bas-value" id="bedAssignFraction">0 / {{ stay.guest_count }}</span></div></div>
+          <div class="bas-item"><i data-lucide="handshake" class="bas-icon"></i><div><span class="bas-label">Booking source</span><span class="bas-value">{{ session.booking_source_label }}</span></div></div>
+          <div class="bas-item"><i data-lucide="calendar-days" class="bas-icon"></i><div><span class="bas-label">Stay dates</span><span class="bas-value">{{ stay.check_in_date|date:"d M" }} – {{ stay.checkout_date|date:"d M" }}</span></div></div>
+        </div>
+        <div class="bed-assign-progress">
+          <div class="bap-head">
+            <span>Bed Assignment</span>
+            <span id="bedAssignCount" class="bap-count">0 of {{ stay.guest_count }} guest{{ stay.guest_count|pluralize }} selected</span>
+          </div>
+          <div class="bap-track"><div class="bap-fill" id="bedAssignFill" style="width:0%"></div></div>
+        </div>
+
+        <div class="bed-assign-grid rd-assign-grid">
+          <section class="rd-assign-panel bed-assign-left">
+            <h3>Booking</h3>
+            <div class="ui-field"><label for="{{ approval_form.booking_source.id_for_label }}">{{ approval_form.booking_source.label }}</label>{{ approval_form.booking_source }}</div>
+            {# The booking-source script toggles this row via other.closest('p') — keep it a <p>. #}
+            <p class="ui-field"><label for="{{ approval_form.booking_source_other.id_for_label }}">{{ approval_form.booking_source_other.label }}</label>{{ approval_form.booking_source_other }}</p>
+
+            <div class="price-box">
+              <div class="price-box-head"><i data-lucide="indian-rupee"></i> <label for="{{ approval_form.room_price.id_for_label }}">{{ approval_form.room_price.label }}</label></div>
+              {{ approval_form.room_price }}
+              {% if suggested_rate %}<small class="ui-help">Suggested rate for today: ₹{{ suggested_rate }}</small>{% endif %}
+            </div>
+
+            <div class="ui-field"><label for="{{ approval_form.payment_status.id_for_label }}">{{ approval_form.payment_status.label }}</label>{{ approval_form.payment_status }}</div>
+
+            {# Paid / Partial records real money on the stay, so the bill and the status agree. #}
+            <div class="ui-form-grid checkin-payment-fields" data-checkin-payment>
+              <div class="ui-field">
+                <label for="{{ approval_form.amount_paid.id_for_label }}">{{ approval_form.amount_paid.label }}</label>
+                {{ approval_form.amount_paid }}
+                <p class="ui-help" data-amount-help>{{ approval_form.amount_paid.help_text }}</p>
+              </div>
+              <div class="ui-field">
+                <label for="{{ approval_form.payment_method.id_for_label }}">Payment method</label>
+                {{ approval_form.payment_method }}
+              </div>
+            </div>
+
+            <div class="bed-selected-summary">
+              <div class="bed-selected-head">
+                <span>Selected beds</span>
+                <span id="bedSelectedCount" class="bed-picker-count">0 / {{ stay.guest_count }} selected</span>
+              </div>
+              <div class="bed-slot-grid" id="bedSelectedSlots"></div>
+              <p class="bed-assign-warning" id="bedAssignWarning" hidden><i data-lucide="alert-triangle"></i> <span id="bedAssignWarningText"></span></p>
+              <div class="bed-ready-summary" id="bedReadySummary" hidden>
+                <i data-lucide="check-circle-2"></i>
+                <div><strong>Ready to check in</strong><span id="bedReadySummaryText"></span></div>
+              </div>
+            </div>
+
+            <div class="ui-field"><label for="{{ approval_form.notes.id_for_label }}">{{ approval_form.notes.label }}</label>{{ approval_form.notes }}</div>
+
+            {# Real form controls — driven entirely by the visual picker on the right, kept for Django validation/submission. #}
+            <div class="visually-hidden" id="bedNativeFields">
+              <p><label for="{{ approval_form.bed.id_for_label }}">{{ approval_form.bed.label }}</label>{{ approval_form.bed }}</p>
+              <div>
+                <label for="{{ approval_form.extra_beds.id_for_label }}">{{ approval_form.extra_beds.label }}</label>
+                {% for checkbox in approval_form.extra_beds %}{{ checkbox.tag }}{% endfor %}
+              </div>
+            </div>
+            {% if approval_form.bed.errors %}<p class="ui-error ds-field-error">{{ approval_form.bed.errors|join:", " }}</p>{% endif %}
+            {% if approval_form.extra_beds.errors %}<p class="ui-error ds-field-error">{{ approval_form.extra_beds.errors|join:", " }}</p>{% endif %}
+          </section>
+
+          <section class="rd-assign-panel bed-assign-panel">
+            <h3>Room Assignment</h3>
+
+            <div class="bed-room-select ui-field">
+              <label for="bedPickerRoom">Select Room</label>
+              <select id="bedPickerRoom"></select>
+            </div>
+            <div class="bed-room-summary" id="bedRoomSummary" hidden>
+              <div class="brs-name"><i data-lucide="door-open"></i><strong id="bedRoomSummaryName"></strong></div>
+              <span id="bedRoomSummaryStats"></span>
+            </div>
+
+            <div class="bed-grid-head">
+              <span>Bed map</span>
+              <button type="button" class="ui-btn sm" id="bedAutoAssign">
+                <i data-lucide="zap"></i> <span id="bedAutoAssignLabel">Auto Assign</span>
+              </button>
+            </div>
+            <div class="bed-visual-grid" id="bedVisualGrid"></div>
+            <div class="bed-legend">
+              <span><i class="bed-legend-dot available"></i>Available</span>
+              <span><i class="bed-legend-dot selected"></i>Selected</span>
+              <span><i class="bed-legend-dot occupied"></i>Occupied</span>
+              <span><i class="bed-legend-dot reserved"></i>Reserved</span>
+              <span><i class="bed-legend-dot unavailable"></i>Unavailable</span>
+            </div>
+          </section>
+        </div>
+        {{ approval_form.non_field_errors }}
+      </div>
+      <div class="ui-modal-foot">
+        <button class="ui-btn subtle" value="cancel" formmethod="dialog" type="submit">Cancel</button>
+        <button class="ui-btn primary" type="submit" id="bedAssignSubmit"><i data-lucide="check-circle-2"></i> Confirm &amp; Approve Check-in</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ═══ Phone upload (QR) ═══ -->
+  <dialog class="ui-modal phone-upload-modal" id="phoneUploadModal">
+    <div class="phone-upload-card">
+      <button class="ui-icon-btn phone-upload-close" data-close-modal="phoneUploadModal" type="button" aria-label="Close"><i data-lucide="x"></i></button>
+
+      <div class="phone-upload-icon"><i data-lucide="qr-code"></i></div>
+      <h2>Capture ID Proof</h2>
+      <p class="muted-text">Scan this QR code with the Dormer mobile app to capture the guest's ID proof.</p>
+
+      <div class="phone-upload-qr" id="phoneUploadQr">
+        <div class="phone-upload-qr-loading"></div>
+      </div>
+
+      <div class="phone-upload-waiting" id="phoneUploadWaiting">
+        <span class="phone-upload-pulse"></span> Waiting for phone…
+      </div>
+      <div class="phone-upload-guest" id="phoneUploadGuest"></div>
+
+      <p class="phone-upload-security"><i data-lucide="shield-check"></i> This QR code expires in 5 minutes and can only be used once.</p>
+
+      <button class="ui-btn subtle" type="button" data-close-modal="phoneUploadModal">Cancel</button>
+    </div>
+  </dialog>
+</section>
 {{ bed_picker_rooms|json_script:"bedPickerRoomsData" }}
 <script>
   (function () {
@@ -468,10 +556,6 @@
   })();
 </script>
 <script src="{% static 'core/js/webcam.js' %}"></script>
-<style>
-  .desk-upload-form { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-  .desk-upload-form input[type="file"] { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
-</style>
 <script>
   (function () {
     const form = document.getElementById('deskUploadForm');
@@ -483,26 +567,6 @@
     });
   })();
 </script>
-<style>
-  .desk-upload-choices { display: flex; flex-wrap: wrap; gap: 10px; }
-  .phone-upload-modal { width: min(400px, calc(100% - 28px)); }
-  .phone-upload-card { display: flex; flex-direction: column; align-items: center; text-align: center; width: 100%; padding: 32px; box-sizing: border-box; position: relative; }
-  .phone-upload-close { position: absolute; top: 14px; right: 14px; }
-  .phone-upload-icon { width: 44px; height: 44px; border-radius: 12px; background: #eef1ff; color: var(--ds-primary); display: flex; align-items: center; justify-content: center; margin-bottom: 14px; }
-  .phone-upload-card h2 { font-size: 20px; font-weight: 850; margin: 0 0 6px; }
-  .phone-upload-card .muted-text { max-width: 320px; margin-bottom: 20px; }
-  .phone-upload-qr { width: 220px; height: 220px; display: flex; align-items: center; justify-content: center; padding: 12px; border: 1px solid var(--ds-border); border-radius: 16px; margin-bottom: 18px; }
-  .phone-upload-qr img { width: 100%; height: 100%; display: block; }
-  .phone-upload-qr-loading { width: 32px; height: 32px; border: 3px solid var(--ds-border); border-top-color: var(--ds-primary); border-radius: 999px; animation: phone-upload-spin .8s linear infinite; }
-  @keyframes phone-upload-spin { to { transform: rotate(360deg); } }
-  .phone-upload-waiting { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 13.5px; color: var(--ds-text); margin-bottom: 14px; }
-  .phone-upload-pulse { width: 8px; height: 8px; border-radius: 999px; background: var(--ds-primary); display: inline-block; animation: phone-upload-pulse 1.4s ease-in-out infinite; }
-  @keyframes phone-upload-pulse { 0%, 100% { opacity: .35; transform: scale(.85); } 50% { opacity: 1; transform: scale(1); } }
-  .phone-upload-waiting.is-expired .phone-upload-pulse { animation: none; background: var(--ds-warning); }
-  .phone-upload-guest { width: 100%; padding: 10px 14px; background: var(--ds-bg); border-radius: 12px; font-weight: 800; font-size: 13.5px; margin-bottom: 18px; }
-  .phone-upload-security { display: flex; align-items: flex-start; gap: 8px; text-align: left; font-size: 12px; font-weight: 650; color: var(--ds-muted); margin-bottom: 20px; }
-  .phone-upload-security .lucide { flex-shrink: 0; margin-top: 1px; width: 15px; height: 15px; }
-</style>
 <script>
   (function () {
     const trigger = document.getElementById('phoneUploadTrigger');
@@ -560,7 +624,10 @@
         .then(function (response) { return response.json(); })
         .then(function (payload) {
           if (!payload.ok) {
-            qrBox.innerHTML = '<span class="muted-text">' + (payload.error || 'Could not generate a QR code.') + '</span>';
+            const errorEl = document.createElement('span');
+            errorEl.className = 'muted-text';
+            errorEl.textContent = payload.error || 'Could not generate a QR code.';
+            qrBox.replaceChildren(errorEl);
             return;
           }
           qrBox.innerHTML = '<img src="' + payload.qr_data_uri + '" alt="Scan to upload ID proof">';
@@ -574,5 +641,26 @@
 
     modal.addEventListener('close', stopPolling);
   })();
+</script>
+<script>
+(function () {
+  'use strict';
+  // Show amount + method only when the stay is being marked Paid or Partial.
+  var status = document.getElementById('{{ approval_form.payment_status.id_for_label }}');
+  var block = document.querySelector('[data-checkin-payment]');
+  if (!status || !block) return;
+  var help = block.querySelector('[data-amount-help]');
+  function sync() {
+    var value = status.value;
+    block.hidden = value !== 'paid' && value !== 'partial';
+    if (help) {
+      help.textContent = value === 'partial'
+        ? 'Enter how much the guest paid now.'
+        : 'Leave empty to record the full room charge.';
+    }
+  }
+  status.addEventListener('change', sync);
+  sync();
+})();
 </script>
 {% endblock %}

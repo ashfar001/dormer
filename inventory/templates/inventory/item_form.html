@@ -1,65 +1,75 @@
 {% extends "core/base.html" %}
 {% block title %}{% if item %}Edit {{ item.name }}{% else %}Add Product{% endif %} - Convenience Inventory{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Convenience Inventory</p>
-    <h1>{% if item %}Edit {{ item.name }}{% else %}Add Product{% endif %}</h1>
-    <p>Use this only for consumable, retail, and guest convenience products.</p>
-  </div>
-  <div class="header-actions">
-    <a class="button ghost compact" href="{% if item %}{% url 'inventory:item_detail' item.pk %}{% else %}{% url 'inventory:dashboard' %}{% endif %}"><i data-lucide="x"></i> Cancel</a>
-  </div>
-</section>
-{% if form.stock_action_password %}
-  <div class="warning" style="margin-bottom:20px;display:flex;gap:12px;align-items:flex-start;">
-    <i data-lucide="lock" style="flex:none;margin-top:2px;"></i>
+<section class="ui-page pg-inv pg-inv-form">
+  <header class="ui-page-head">
     <div>
-      <strong>Stock action password required.</strong>
-      <p style="margin:4px 0 0;">Set by a Property Admin under Settings › System.</p>
+      <a class="ui-back" href="{% if item %}{% url 'inventory:item_detail' item.pk %}{% else %}{% url 'inventory:dashboard' %}{% endif %}"><i data-lucide="arrow-left"></i> {% if item %}{{ item.name }}{% else %}Inventory{% endif %}</a>
+      <p class="ui-eyebrow">Convenience Inventory</p>
+      <h1>{% if item %}Edit {{ item.name }}{% else %}Add Product{% endif %}</h1>
+      <p class="ui-sub">Use this only for consumable, retail, and guest convenience products.</p>
     </div>
-  </div>
-{% endif %}
-<section class="panel">
-  <form method="post" enctype="multipart/form-data" class="inventory-product-form">
+    <div class="ui-actions">
+      <a class="ui-btn" href="{% if item %}{% url 'inventory:item_detail' item.pk %}{% else %}{% url 'inventory:dashboard' %}{% endif %}"><i data-lucide="x"></i> Cancel</a>
+    </div>
+  </header>
+
+  {% if form.stock_action_password %}
+    <div class="ui-alert warn">
+      <i data-lucide="lock"></i>
+      <div>
+        <strong>Stock action password required.</strong>
+        <p>Set by a Property Admin under Settings › System.</p>
+      </div>
+    </div>
+  {% endif %}
+
+  <form method="post" enctype="multipart/form-data" class="ui-form inventory-product-form">
     {% csrf_token %}
-    {{ form.non_field_errors }}
-    <div class="form-section-grid">
-      <section class="form-section-card">
-        <h2>Basic Information</h2>
-        <p>{{ form.name.label_tag }}{{ form.name }}{{ form.name.errors }}</p>
-        <p>{{ form.category.label_tag }}{{ form.category }}{{ form.category.errors }}</p>
-        <p>{{ form.barcode.label_tag }}{{ form.barcode }}{{ form.barcode.errors }}</p>
-        <p>{{ form.sku.label_tag }}{{ form.sku }}{{ form.sku.errors }}</p>
-        <p>{{ form.supplier.label_tag }}{{ form.supplier }}{{ form.supplier.errors }}</p>
+    {% if form.non_field_errors %}<div class="ui-alert bad"><i data-lucide="circle-alert"></i><div>{{ form.non_field_errors|join:", " }}</div></div>{% endif %}
+    <div class="ui-grid cols-2">
+      <section class="ui-card">
+        <div class="ui-card-head"><div><h2>Basic Information</h2><p>Name, category and identifiers.</p></div></div>
+        <div class="ui-form-grid">
+          <div class="ui-field full"><label for="{{ form.name.id_for_label }}">{{ form.name.label }}</label>{{ form.name }}{% if form.name.help_text %}<p class="ui-help">{{ form.name.help_text }}</p>{% endif %}{% if form.name.errors %}<p class="ui-error">{{ form.name.errors|join:", " }}</p>{% endif %}</div>
+          <div class="ui-field"><label for="{{ form.category.id_for_label }}">{{ form.category.label }}</label>{{ form.category }}{% if form.category.help_text %}<p class="ui-help">{{ form.category.help_text }}</p>{% endif %}{% if form.category.errors %}<p class="ui-error">{{ form.category.errors|join:", " }}</p>{% endif %}</div>
+          <div class="ui-field"><label for="{{ form.supplier.id_for_label }}">{{ form.supplier.label }}</label>{{ form.supplier }}{% if form.supplier.help_text %}<p class="ui-help">{{ form.supplier.help_text }}</p>{% endif %}{% if form.supplier.errors %}<p class="ui-error">{{ form.supplier.errors|join:", " }}</p>{% endif %}</div>
+          <div class="ui-field"><label for="{{ form.barcode.id_for_label }}">{{ form.barcode.label }}</label>{{ form.barcode }}{% if form.barcode.help_text %}<p class="ui-help">{{ form.barcode.help_text }}</p>{% endif %}{% if form.barcode.errors %}<p class="ui-error">{{ form.barcode.errors|join:", " }}</p>{% endif %}</div>
+          <div class="ui-field"><label for="{{ form.sku.id_for_label }}">{{ form.sku.label }}</label>{{ form.sku }}{% if form.sku.help_text %}<p class="ui-help">{{ form.sku.help_text }}</p>{% endif %}{% if form.sku.errors %}<p class="ui-error">{{ form.sku.errors|join:", " }}</p>{% endif %}</div>
+        </div>
       </section>
-      <section class="form-section-card">
-        <h2>Pricing</h2>
-        <p>{{ form.purchase_price.label_tag }}{{ form.purchase_price }}{{ form.purchase_price.errors }}</p>
-        <p>{{ form.selling_price.label_tag }}{{ form.selling_price }}{{ form.selling_price.errors }}</p>
+      <section class="ui-card">
+        <div class="ui-card-head"><div><h2>Pricing</h2><p>What you pay and what guests pay.</p></div></div>
+        <div class="ui-form-grid">
+          <div class="ui-field"><label for="{{ form.purchase_price.id_for_label }}">{{ form.purchase_price.label }}</label>{{ form.purchase_price }}{% if form.purchase_price.help_text %}<p class="ui-help">{{ form.purchase_price.help_text }}</p>{% endif %}{% if form.purchase_price.errors %}<p class="ui-error">{{ form.purchase_price.errors|join:", " }}</p>{% endif %}</div>
+          <div class="ui-field"><label for="{{ form.selling_price.id_for_label }}">{{ form.selling_price.label }}</label>{{ form.selling_price }}{% if form.selling_price.help_text %}<p class="ui-help">{{ form.selling_price.help_text }}</p>{% endif %}{% if form.selling_price.errors %}<p class="ui-error">{{ form.selling_price.errors|join:", " }}</p>{% endif %}</div>
+        </div>
+        <div class="ui-divider"></div>
+        <div class="ui-card-head"><div><h2>Media &amp; Status</h2></div></div>
+        <div class="ui-form-grid">
+          <div class="ui-field full"><label for="{{ form.image.id_for_label }}">{{ form.image.label }}</label>{{ form.image }}{% if form.image.help_text %}<p class="ui-help">{{ form.image.help_text }}</p>{% endif %}{% if form.image.errors %}<p class="ui-error">{{ form.image.errors|join:", " }}</p>{% endif %}</div>
+          <div class="ui-field"><label class="ui-check" for="{{ form.is_active.id_for_label }}">{{ form.is_active }} {{ form.is_active.label }}</label>{% if form.is_active.errors %}<p class="ui-error">{{ form.is_active.errors|join:", " }}</p>{% endif %}</div>
+          <div class="ui-field"><label class="ui-check" for="{{ form.is_archived.id_for_label }}">{{ form.is_archived }} {{ form.is_archived.label }}</label>{% if form.is_archived.errors %}<p class="ui-error">{{ form.is_archived.errors|join:", " }}</p>{% endif %}</div>
+        </div>
       </section>
-      <section class="form-section-card">
-        <h2>Inventory</h2>
-        <p>{{ form.current_stock.label_tag }}{{ form.current_stock }}{{ form.current_stock.errors }}</p>
-        <p>{{ form.low_stock_threshold.label_tag }}{{ form.low_stock_threshold }}{{ form.low_stock_threshold.errors }}</p>
-        <p>{{ form.unit.label_tag }}{{ form.unit }}{{ form.unit.errors }}</p>
-        <p>{{ form.expiry_date.label_tag }}{{ form.expiry_date }}{{ form.expiry_date.errors }}</p>
-        {% if form.stock_action_password %}<p>{{ form.stock_action_password.label_tag }}{{ form.stock_action_password }}{{ form.stock_action_password.help_text }}{{ form.stock_action_password.errors }}</p>{% endif %}
+      <section class="ui-card">
+        <div class="ui-card-head"><div><h2>Inventory</h2><p>Stock on hand and reorder level.</p></div></div>
+        <div class="ui-form-grid">
+          <div class="ui-field"><label for="{{ form.current_stock.id_for_label }}">{{ form.current_stock.label }}</label>{{ form.current_stock }}{% if form.current_stock.help_text %}<p class="ui-help">{{ form.current_stock.help_text }}</p>{% endif %}{% if form.current_stock.errors %}<p class="ui-error">{{ form.current_stock.errors|join:", " }}</p>{% endif %}</div>
+          <div class="ui-field"><label for="{{ form.low_stock_threshold.id_for_label }}">{{ form.low_stock_threshold.label }}</label>{{ form.low_stock_threshold }}{% if form.low_stock_threshold.help_text %}<p class="ui-help">{{ form.low_stock_threshold.help_text }}</p>{% endif %}{% if form.low_stock_threshold.errors %}<p class="ui-error">{{ form.low_stock_threshold.errors|join:", " }}</p>{% endif %}</div>
+          <div class="ui-field"><label for="{{ form.unit.id_for_label }}">{{ form.unit.label }}</label>{{ form.unit }}{% if form.unit.help_text %}<p class="ui-help">{{ form.unit.help_text }}</p>{% endif %}{% if form.unit.errors %}<p class="ui-error">{{ form.unit.errors|join:", " }}</p>{% endif %}</div>
+          <div class="ui-field"><label for="{{ form.expiry_date.id_for_label }}">{{ form.expiry_date.label }}</label>{{ form.expiry_date }}{% if form.expiry_date.help_text %}<p class="ui-help">{{ form.expiry_date.help_text }}</p>{% endif %}{% if form.expiry_date.errors %}<p class="ui-error">{{ form.expiry_date.errors|join:", " }}</p>{% endif %}</div>
+          {% if form.stock_action_password %}<div class="ui-field full"><label for="{{ form.stock_action_password.id_for_label }}">{{ form.stock_action_password.label }}</label>{{ form.stock_action_password }}<p class="ui-help">{{ form.stock_action_password.help_text }}</p>{% if form.stock_action_password.errors %}<p class="ui-error">{{ form.stock_action_password.errors|join:", " }}</p>{% endif %}</div>{% endif %}
+        </div>
       </section>
-      <section class="form-section-card">
-        <h2>Media & Status</h2>
-        <p>{{ form.image.label_tag }}{{ form.image }}{{ form.image.errors }}</p>
-        <p>{{ form.is_active.label_tag }}{{ form.is_active }}{{ form.is_active.errors }}</p>
-        <p>{{ form.is_archived.label_tag }}{{ form.is_archived }}{{ form.is_archived.errors }}</p>
-      </section>
-      <section class="form-section-card form-section-wide">
-        <h2>Notes</h2>
-        <p>{{ form.notes.label_tag }}{{ form.notes }}{{ form.notes.errors }}</p>
+      <section class="ui-card">
+        <div class="ui-card-head"><div><h2>Notes</h2></div></div>
+        <div class="ui-field"><label for="{{ form.notes.id_for_label }}">{{ form.notes.label }}</label>{{ form.notes }}{% if form.notes.help_text %}<p class="ui-help">{{ form.notes.help_text }}</p>{% endif %}{% if form.notes.errors %}<p class="ui-error">{{ form.notes.errors|join:", " }}</p>{% endif %}</div>
       </section>
     </div>
-    <div class="form-footer-actions">
-      <a class="button ghost" href="{% if item %}{% url 'inventory:item_detail' item.pk %}{% else %}{% url 'inventory:dashboard' %}{% endif %}">Cancel</a>
-      <button class="button primary" type="submit"><i data-lucide="save"></i> Save product</button>
+    <div class="ui-form-actions">
+      <a class="ui-btn" href="{% if item %}{% url 'inventory:item_detail' item.pk %}{% else %}{% url 'inventory:dashboard' %}{% endif %}">Cancel</a>
+      <button class="ui-btn primary" type="submit"><i data-lucide="save"></i> Save product</button>
     </div>
   </form>
 </section>

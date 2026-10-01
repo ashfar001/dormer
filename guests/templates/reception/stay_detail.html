@@ -1,296 +1,452 @@
 {% extends "core/base.html" %}
 {% block title %}Stay - {{ stay.guest.name }}{% endblock %}
 {% block content %}
-<section class="stay-shell">
+<section class="ui-page pg-rd pg-stay-detail">
 
-  <!-- ── Stay Header ── -->
-  <header class="stay-header premium-card">
-    <div class="stay-header-left">
-      <span class="avatar large">{{ stay.guest.name|first }}</span>
-      <div>
-        <p class="section-kicker">Stay Details</p>
-        <h1>{{ stay.guest.name }}</h1>
-        <p>{{ stay.guest.mobile_number }} · {{ stay.booking_source_label }}</p>
+  <!-- ═══ Header ═══ -->
+  <header class="ui-page-head">
+    <div class="rd-head-main">
+      <a class="ui-back rd-noprint" href="{% url 'reception:active_stays' %}"><i data-lucide="arrow-left"></i> Active stays</a>
+      <p class="ui-eyebrow">Stay details</p>
+      <div class="rd-title">
+        <span class="ui-avatar lg" aria-hidden="true">{{ stay.guest.name|first }}</span>
+        <div>
+          <h1>{{ stay.guest.name }} <span class="guest-ticket" title="Guest ticket">{{ stay.guest.ticket_code }}</span></h1>
+          <p class="ui-sub">{{ stay.guest.mobile_number }} · {{ stay.booking_source_label }}</p>
+        </div>
+      </div>
+      <div class="ui-row rd-tags">
+        <span class="ui-tag {% if stay.status == 'approved' %}good{% elif stay.status == 'checked_out' %}bad{% elif stay.status == 'pending' %}info{% endif %}">
+          <i data-lucide="{% if stay.status == 'approved' %}circle-check{% elif stay.status == 'checked_out' %}log-out{% else %}circle-dot{% endif %}"></i>
+          {{ stay.get_status_display }}
+        </span>
+        {% if stay.bed_label %}
+          <span class="ui-tag primary"><i data-lucide="bed-double"></i> {{ stay.bed_label }}</span>
+        {% endif %}
+        <span class="ui-tag {% if stay.payment_status == 'paid' %}good{% elif stay.payment_status == 'partial' %}warn{% else %}bad{% endif %}">
+          <i data-lucide="wallet"></i> {{ stay.get_payment_status_display }}
+        </span>
+        {% if stay.status == 'approved' and stay.checkout_date < today %}
+          <span class="ui-tag bad"><i data-lucide="alarm-clock"></i> Overstay</span>
+        {% endif %}
       </div>
     </div>
-    <div class="stay-header-right">
-      <span class="guest-tag {% if stay.status == 'approved' %}good{% elif stay.status == 'checked_out' %}danger{% elif stay.status == 'pending' %}info{% else %}neutral{% endif %}">
-        {{ stay.get_status_display }}
-      </span>
-      {% if stay.bed_label %}
-        <span class="stay-room-badge"><i data-lucide="bed-double"></i> {{ stay.bed_label }}</span>
+
+    <!-- Quick actions (open focused modals) -->
+    <div class="ui-actions rd-noprint">
+      <a class="ui-btn" href="{% url 'inventory:guest_purchase' %}?guest={{ stay.guest_id }}"><i data-lucide="shopping-bag"></i> Add Purchase / Open Bill</a>
+      {% if stay.status == 'approved' %}
+        <button class="ui-btn" type="button" data-open-modal="change-room-modal"><i data-lucide="repeat-2"></i> Change Room</button>
+        <button class="ui-btn" type="button" data-open-modal="extend-modal"><i data-lucide="calendar-plus"></i> Extend Stay</button>
+      {% endif %}
+      <button class="ui-btn" type="button" data-open-modal="notes-modal"><i data-lucide="notebook-pen"></i> Add Note</button>
+      <details class="rd-more">
+        <summary class="ui-btn" aria-label="More actions"><i data-lucide="ellipsis"></i> More</summary>
+        <div class="rd-more-menu">
+          <a href="{% url 'reception:guest_profile' stay.guest.pk %}"><i data-lucide="user"></i> Guest Profile</a>
+          <button type="button" onclick="window.print()"><i data-lucide="printer"></i> Print Invoice</button>
+          {% if stay.guest.requires_c_form %}
+            <a href="{% url 'reception:c_form_pdf' stay.pk %}" target="_blank"><i data-lucide="file-text"></i> View C Form</a>
+            <a href="{% url 'reception:c_form_pdf' stay.pk %}?download=1"><i data-lucide="download"></i> Download C Form</a>
+          {% endif %}
+        </div>
+      </details>
+      {% if stay.status == 'approved' %}
+        <button class="ui-btn primary" type="button" data-open-modal="checkout-modal"><i data-lucide="log-out"></i> Checkout — ₹{{ balance_due }} due</button>
       {% endif %}
     </div>
   </header>
 
-  <!-- ── Quick Action Bar (opens focused modals — no more scroll-and-hunt) ── -->
-  <div class="stay-action-bar">
-    <a class="button ghost compact" href="{% url 'reception:guest_profile' stay.guest.pk %}"><i data-lucide="user"></i> Guest Profile</a>
-    <a class="button ghost compact" href="{% url 'inventory:guest_purchase' %}"><i data-lucide="shopping-bag"></i> Add Purchase</a>
-    {% if stay.status == 'approved' %}
-      <button class="button ghost compact" type="button" data-open-modal="change-room-modal"><i data-lucide="repeat-2"></i> Change Room</button>
-      <button class="button ghost compact" type="button" data-open-modal="extend-modal"><i data-lucide="calendar-plus"></i> Extend Stay</button>
-    {% endif %}
-    <button class="button ghost compact" type="button" data-open-modal="notes-modal"><i data-lucide="notebook-pen"></i> Add Note</button>
-    <button class="button ghost compact" type="button" onclick="window.print()"><i data-lucide="printer"></i> Print Invoice</button>
-    {% if stay.guest.requires_c_form %}
-      <a class="button ghost compact" href="{% url 'reception:c_form_pdf' stay.pk %}" target="_blank"><i data-lucide="file-text"></i> View C Form</a>
-      <a class="button ghost compact" href="{% url 'reception:c_form_pdf' stay.pk %}?download=1"><i data-lucide="download"></i> Download C Form</a>
-    {% endif %}
-    {% if stay.status == 'approved' %}
-      <button class="button primary compact" type="button" data-open-modal="checkout-modal"><i data-lucide="log-out"></i> Checkout — ₹{{ balance_due }} due</button>
-    {% endif %}
-  </div>
+  <!-- ═══ At a glance ═══ -->
+  <section class="ui-kpis" aria-label="Stay at a glance">
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="log-in"></i> Check-in</span>
+      <span class="ui-kpi-value rd-kpi-date">{{ stay.check_in_date|date:"d M Y" }}</span>
+      <span class="ui-kpi-sub">{{ stay.booking_source_label }}</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="log-out"></i> Check-out</span>
+      <span class="ui-kpi-value rd-kpi-date">{{ stay.checkout_date|date:"d M Y" }}</span>
+      <span class="ui-kpi-sub">{{ stay.stay_nights }} night{{ stay.stay_nights|pluralize }}</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="indian-rupee"></i> Room price</span>
+      <span class="ui-kpi-value rd-kpi-date">{{ stay.room_price_label }}</span>
+      <span class="ui-kpi-sub">{{ stay.guest_count }} guest{{ stay.guest_count|pluralize }}</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="receipt"></i> Balance due</span>
+      <span class="ui-kpi-value">₹{{ balance_due }}</span>
+      <span class="ui-kpi-sub">₹{{ amount_paid }} paid of ₹{{ grand_total }}</span>
+    </div>
+  </section>
 
-  <div class="stay-grid">
-    <!-- ── Left Column ── -->
-    <main class="stay-main">
+  <div class="ui-grid main-side">
+    <!-- ═══ Main column ═══ -->
+    <div class="ui-stack rd-col">
 
-      <!-- ── Stay Info Grid ── -->
-      <article class="premium-card">
-        <div class="card-head"><h2>Stay Information</h2><span>{{ stay.check_in_date|date:"d M Y" }} — {{ stay.checkout_date|date:"d M Y" }}</span></div>
-        <div class="stay-info-grid">
-          <div class="stay-info-item">
-            <span class="stay-info-label">Check-in</span>
-            <span class="stay-info-value">{{ stay.check_in_date|date:"d M Y" }}</span>
-          </div>
-          <div class="stay-info-item">
-            <span class="stay-info-label">Check-out</span>
-            <span class="stay-info-value">{{ stay.checkout_date|date:"d M Y" }}</span>
-          </div>
-          <div class="stay-info-item">
-            <span class="stay-info-label">Nights</span>
-            <span class="stay-info-value">
+      <!-- Stay information -->
+      <article class="ui-card">
+        <div class="ui-card-head">
+          <div><h2>Stay Information</h2><p>{{ stay.check_in_date|date:"d M Y" }} — {{ stay.checkout_date|date:"d M Y" }}</p></div>
+        </div>
+        <dl class="ui-dl">
+          <div><dt>Check-in</dt><dd>{{ stay.check_in_date|date:"d M Y" }}</dd></div>
+          <div><dt>Check-out</dt><dd>{{ stay.checkout_date|date:"d M Y" }}</dd></div>
+          <div>
+            <dt>Nights</dt>
+            <dd>
               {{ stay.stay_nights }} night{{ stay.stay_nights|pluralize }}
               {% if stay.status == 'approved' and stay.checkout_date < today %}
-                <span class="guest-tag danger">Overstay</span>
+                <span class="ui-tag bad">Overstay</span>
               {% endif %}
-            </span>
+            </dd>
           </div>
-          <div class="stay-info-item">
-            <span class="stay-info-label">Guests</span>
-            <span class="stay-info-value">{{ stay.guest_count }}</span>
-          </div>
-          <div class="stay-info-item">
-            <span class="stay-info-label">Purpose</span>
-            <span class="stay-info-value">{{ stay.purpose_of_visit }}</span>
-          </div>
-          <div class="stay-info-item">
-            <span class="stay-info-label">Room Price</span>
-            <span class="stay-info-value">{{ stay.room_price_label }}</span>
-          </div>
-          <div class="stay-info-item">
-            <span class="stay-info-label">Payment</span>
-            <span class="stay-info-value">
-              <span class="guest-tag {% if stay.payment_status == 'paid' %}good{% elif stay.payment_status == 'partial' %}warn{% else %}danger{% endif %}">
+          <div><dt>Guests</dt><dd>{{ stay.guest_count }}</dd></div>
+          <div><dt>Purpose</dt><dd>{{ stay.purpose_of_visit }}</dd></div>
+          <div><dt>Room Price</dt><dd>{{ stay.room_price_label }}</dd></div>
+          <div>
+            <dt>Payment</dt>
+            <dd>
+              <span class="ui-tag {% if stay.payment_status == 'paid' %}good{% elif stay.payment_status == 'partial' %}warn{% else %}bad{% endif %}">
                 {{ stay.get_payment_status_display }}
               </span>
-            </span>
+            </dd>
           </div>
-          <div class="stay-info-item">
-            <span class="stay-info-label">Booking Source</span>
-            <span class="stay-info-value">{{ stay.booking_source_label }}</span>
-          </div>
+          <div><dt>Booking Source</dt><dd>{{ stay.booking_source_label }}</dd></div>
+          <div><dt>Room / Bed</dt><dd>{{ stay.bed_label|default:"Unassigned" }}</dd></div>
+        </dl>
+      </article>
+
+      <!-- Folio (what is still owed) -->
+      <article class="ui-card flush">
+        <div class="ui-card-head">
+          <div><h2>Bill</h2><p>Outstanding charges — POS bills already settled at the till are excluded.</p></div>
+          <span class="ui-tag {% if balance_due > 0 %}warn{% else %}good{% endif %}">₹{{ balance_due }} due</span>
+        </div>
+        <div class="ui-table-wrap">
+          <table class="ui-table rd-folio">
+            <thead><tr><th>Item</th><th class="num">Amount</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>Room charges</td>
+                <td class="num">{% if room_charge_total is None %}<span class="ui-tag warn">Pending Price</span>{% else %}₹{{ room_charge_total }}{% endif %}</td>
+              </tr>
+              {% for line in folio_lines %}
+              <tr><td>{{ line.label }}</td><td class="num">₹{{ line.amount }}</td></tr>
+              {% empty %}
+              <tr><td>Purchases</td><td class="num">₹0.00</td></tr>
+              {% endfor %}
+              {% if discount_line %}
+              <tr class="rd-discount"><td>{{ discount_line.label }}</td><td class="num">-₹{{ discount_line.amount }}</td></tr>
+              {% endif %}
+            </tbody>
+            <tfoot>
+              <tr><td>Subtotal</td><td class="num">₹{{ grand_total }}</td></tr>
+              <tr><td>Amount Paid</td><td class="num">₹{{ amount_paid }}</td></tr>
+              <tr class="rd-total"><td>Balance Due</td><td class="num">₹{{ balance_due }}</td></tr>
+            </tfoot>
+          </table>
         </div>
       </article>
 
-      <!-- ── Purchases ── -->
-      <article class="premium-card">
-        <div class="card-head"><h2>Purchases</h2><span>₹{{ purchase_totals }}</span></div>
+      <!-- Purchases -->
+      <article class="ui-card flush">
+        <div class="ui-card-head">
+          <div><h2>Purchases</h2><p>POS bills for this stay, plus any open bill still owed</p></div>
+          <span class="ui-tag primary">₹{{ purchase_totals }}</span>
+        </div>
         {% if purchases %}
-          <div class="pms-table-wrap">
-            <table class="pms-table">
-              <thead><tr><th>Bill #</th><th>Items</th><th>Amount</th><th>Payment</th><th>Date</th></tr></thead>
+          <div class="ui-table-wrap">
+            <table class="ui-table">
+              <thead><tr><th>Bill #</th><th>Items</th><th class="num">Amount</th><th>Payment</th><th>Date</th></tr></thead>
               <tbody>
                 {% for p in purchases %}
                 <tr>
-                  <td class="mono-cell">{{ p.bill_number }}</td>
+                  <td class="rd-mono">{{ p.bill_number }}</td>
                   <td>{{ p.items.count }} item{{ p.items.count|pluralize }}</td>
-                  <td class="number-cell">₹{{ p.total }}</td>
-                  <td><span class="guest-tag {% if p.payment_status == 'collected' %}good{% else %}warn{% endif %}">{{ p.get_payment_status_display }}</span></td>
-                  <td>{{ p.created_at|date:"d M H:i" }}</td>
+                  <td class="num">₹{{ p.total }}</td>
+                  <td><span class="ui-tag {% if p.payment_status == 'collected' %}good{% else %}warn{% endif %}">{{ p.get_payment_status_display }}</span></td>
+                  <td class="ui-muted">{{ p.created_at|date:"d M H:i" }}</td>
                 </tr>
                 {% endfor %}
               </tbody>
             </table>
           </div>
         {% else %}
-          <p class="empty">No purchases recorded.</p>
+          <div class="ui-empty"><i data-lucide="shopping-bag"></i><span>No purchases recorded.</span></div>
         {% endif %}
       </article>
 
-      <!-- ── Documents ── -->
-      <article class="premium-card" id="documents">
-        <div class="card-head"><h2>Documents</h2><span>{{ documents|length }} files</span></div>
-        <div class="document-grid">
-          {% for document in documents %}
-            <article>
-              <i data-lucide="file-text"></i>
-              <div><b>{{ document.original_filename }}</b><span>{{ document.content_type|default:"Guest ID" }}</span></div>
-              <a href="{% url 'secure:document' document.pk %}" target="_blank">Preview</a>
-            </article>
-          {% empty %}
-            <p class="empty">No uploaded ID documents.</p>
-          {% endfor %}
-        </div>
-      </article>
-
       {% if room_changes %}
-      <!-- ── Room Change History ── -->
-      <article class="premium-card" id="change-room">
-        <div class="card-head"><h2>Room / Bed Change History</h2></div>
-        <div class="activity-feed premium-feed">
+      <!-- Room change history -->
+      <article class="ui-card" id="change-room">
+        <div class="ui-card-head"><h2>Room / Bed Change History</h2></div>
+        <div class="ui-list">
           {% for change in room_changes %}
-            <article><span class="feed-icon"><i data-lucide="repeat-2"></i></span><div><strong>{{ change.from_bed.room.name }}/{{ change.from_bed.label }} → {{ change.to_bed.room.name }}/{{ change.to_bed.label }}</strong><p>{{ change.reason }}</p></div><time>{{ change.changed_at|date:"d M H:i" }}</time></article>
+            <div class="ui-list-row">
+              <span class="ui-avatar round"><i data-lucide="repeat-2"></i></span>
+              <div>
+                <span class="ui-cell-title">{{ change.from_bed.room.name }}/{{ change.from_bed.label }} → {{ change.to_bed.room.name }}/{{ change.to_bed.label }}</span>
+                <span class="ui-cell-sub">{{ change.reason }}</span>
+              </div>
+              <time class="ui-muted rd-time">{{ change.changed_at|date:"d M H:i" }}</time>
+            </div>
           {% endfor %}
         </div>
       </article>
       {% endif %}
 
-      <!-- ── Notes ── -->
-      <article class="premium-card" id="notes">
-        <div class="card-head">
-          <h2>Notes & Issues</h2>
-          <button class="button ghost compact" type="button" data-open-modal="notes-modal"><i data-lucide="plus"></i> Add note</button>
+      <!-- Notes -->
+      <article class="ui-card" id="notes">
+        <div class="ui-card-head">
+          <div><h2>Notes &amp; Issues</h2><p>{{ notes|length }} note{{ notes|length|pluralize }}</p></div>
+          <button class="ui-btn sm rd-noprint" type="button" data-open-modal="notes-modal"><i data-lucide="plus"></i> Add note</button>
         </div>
-        <div class="activity-feed premium-feed">
+        <div class="ui-list">
           {% for note in notes %}
-            <article><span class="feed-icon"><i data-lucide="notebook-tabs"></i></span><div><strong>{{ note.get_note_type_display }}</strong><p>{{ note.body }}</p></div><time>{{ note.created_at|time:"H:i" }}</time></article>
+            <div class="ui-list-row rd-note">
+              <span class="ui-avatar round"><i data-lucide="notebook-tabs"></i></span>
+              <div>
+                <span class="ui-cell-title">{{ note.get_note_type_display }}</span>
+                <span class="ui-cell-sub rd-note-body">{{ note.body }}</span>
+              </div>
+              <time class="ui-muted rd-time">{{ note.created_at|time:"H:i" }}</time>
+            </div>
           {% empty %}
-            <p class="empty">No stay notes yet.</p>
+            <div class="ui-empty"><i data-lucide="notebook-pen"></i><span>No stay notes yet.</span></div>
           {% endfor %}
         </div>
       </article>
-    </main>
+    </div>
 
-    <!-- ══ Modals ══ -->
+    <!-- ═══ Side column ═══ -->
+    <aside class="ui-stack rd-col">
 
-    <!-- ── Checkout Modal (bill + form together — one confident screen) ── -->
-    {% if stay.status == 'approved' %}
-    <dialog id="checkout-modal" class="pms-modal pms-modal-lg">
-      <div class="pms-modal-header">
-        <h2>Finalize Checkout</h2>
-        <button class="pms-modal-close" type="button" data-close-modal="checkout-modal"><i data-lucide="x"></i></button>
-      </div>
+      <!-- Guest identity -->
+      <article class="ui-card">
+        <div class="ui-card-head">
+          <h2>Guest</h2>
+          <a class="rd-noprint" href="{% url 'reception:guest_profile' stay.guest.pk %}">Profile <i data-lucide="arrow-right"></i></a>
+        </div>
+        <div class="rd-guest">
+          <span class="ui-avatar lg" aria-hidden="true">{{ stay.guest.name|first }}</span>
+          <div>
+            <strong>{{ stay.guest.name }}</strong>
+            <span>{{ stay.guest.mobile_number }}</span>
+          </div>
+        </div>
+        <dl class="ui-dl rd-dl-tight">
+          <div><dt>Nationality</dt><dd>{{ stay.guest.nationality }}</dd></div>
+          <div><dt>ID</dt><dd>{{ stay.guest.id_type }} {{ stay.guest.id_number }}</dd></div>
+        </dl>
+      </article>
 
-      <div class="pms-modal-body">
-        <h3>Loyalty Discount</h3>
+      <!-- Documents -->
+      <article class="ui-card" id="documents">
+        <div class="ui-card-head"><h2>Documents</h2><span class="ui-count">{{ documents|length }}</span></div>
+        <div class="ui-list">
+          {% for document in documents %}
+            <div class="ui-list-row">
+              <span class="ui-avatar"><i data-lucide="file-text"></i></span>
+              <div>
+                <span class="ui-cell-title rd-ellipsis">{{ document.original_filename }}</span>
+                <span class="ui-cell-sub">{{ document.content_type|default:"Guest ID" }}</span>
+              </div>
+              <a class="ui-btn sm" href="{% url 'secure:document' document.pk %}" target="_blank">Preview</a>
+            </div>
+          {% empty %}
+            <div class="ui-empty"><i data-lucide="file-x"></i><span>No uploaded ID documents.</span></div>
+          {% endfor %}
+        </div>
+      </article>
+
+      <!-- Live photos -->
+      <article class="ui-card">
+        <div class="ui-card-head"><h2>Live Photos</h2><span class="ui-count">{{ live_photos|length }}</span></div>
+        <div class="ui-list">
+          {% for photo in live_photos %}
+            <div class="ui-list-row">
+              <span class="ui-avatar"><i data-lucide="image"></i></span>
+              <div>
+                <span class="ui-cell-title">Captured {{ photo.captured_at|date:"d M" }} {{ photo.captured_at|time:"H:i" }}</span>
+              </div>
+              <a class="ui-btn sm" href="{% url 'secure:live_photo' photo.pk %}" target="_blank">View</a>
+            </div>
+          {% empty %}
+            <div class="ui-empty"><i data-lucide="camera-off"></i><span>No live photos captured.</span></div>
+          {% endfor %}
+        </div>
+      </article>
+
+      <!-- Payments -->
+      <article class="ui-card">
+        <div class="ui-card-head"><h2>Payments</h2><span class="ui-count">{{ payments|length }}</span></div>
+        <div class="ui-list">
+          {% for payment in payments %}
+            <div class="ui-list-row">
+              <span class="ui-avatar round"><i data-lucide="wallet"></i></span>
+              <div>
+                <span class="ui-cell-title">₹{{ payment.amount }}</span>
+                <span class="ui-cell-sub">{{ payment.get_method_display }} · {{ payment.paid_at|date:"d M H:i" }}</span>
+              </div>
+              <span class="ui-tag {% if payment.status == 'collected' %}good{% else %}bad{% endif %}">{{ payment.get_status_display }}</span>
+            </div>
+          {% empty %}
+            <div class="ui-empty"><i data-lucide="wallet"></i><span>No payments recorded.</span></div>
+          {% endfor %}
+        </div>
+      </article>
+
+      <!-- Timeline -->
+      <article class="ui-card">
+        <div class="ui-card-head"><h2>Stay Timeline</h2></div>
+        <ol class="rd-timeline">
+          {% for event in timeline %}
+            <li class="rd-tl-item {{ event.status }}">
+              <span class="rd-tl-dot"><i data-lucide="{{ event.icon }}"></i></span>
+              <div>
+                <strong>{{ event.label }}</strong>
+                <span>{{ event.detail }}</span>
+                <time>{{ event.time|date:"d M Y H:i" }}</time>
+              </div>
+            </li>
+          {% empty %}
+            <li class="ui-empty">No timeline events yet.</li>
+          {% endfor %}
+        </ol>
+      </article>
+    </aside>
+  </div>
+
+  <!-- ═══ Modals ═══ -->
+
+  {% if stay.status == 'approved' %}
+  <!-- Checkout: bill + form together -->
+  <dialog id="checkout-modal" class="ui-modal wide">
+    <div class="ui-modal-head">
+      <div><h2>Finalize Checkout</h2><p>{{ stay.guest.name }} · {{ stay.bed_label|default:"Unassigned" }}</p></div>
+      <button class="ui-icon-btn" type="button" data-close-modal="checkout-modal" aria-label="Close"><i data-lucide="x"></i></button>
+    </div>
+
+    <div class="ui-modal-body">
+      <section class="rd-loyalty">
+        <h3><i data-lucide="gift"></i> Loyalty Discount</h3>
         <div id="loyalty-checkout-panel" data-partial-swap>
           {% if loyalty_already_redeemed %}
-            <p><b class="status-badge good-status">🎁 Loyalty discount applied</b></p>
+            <p><span class="ui-tag good"><i data-lucide="gift"></i> Loyalty discount applied</span></p>
             <p>{{ loyalty_already_redeemed.tier.name }} member — {{ loyalty_already_redeemed.discount_percent_applied }}% loyalty discount, verified by {{ loyalty_already_redeemed.redeemed_by.get_username|default:"—" }}.</p>
           {% elif loyalty_tier %}
-            <p><span class="pill good">🎁 Loyalty discount available</span></p>
+            <p><span class="ui-tag good"><i data-lucide="gift"></i> Loyalty discount available</span></p>
             <p>{{ stay.guest.name }} qualifies as a <strong>{{ loyalty_tier.name }} member</strong> — {{ loyalty_tier.discount_percent }}% off this bill.</p>
             <form method="post" action="{% url 'loyalty:send-otp' stay.guest.pk %}" class="ds-form">
               {% csrf_token %}
               <button class="button primary compact" type="submit"><i data-lucide="shield-check"></i> Send OTP &amp; Apply Discount</button>
             </form>
           {% else %}
-            <p class="empty">{{ loyalty_ineligible_reason|default:"No loyalty discount available for this stay." }}</p>
+            <p class="ui-muted">{{ loyalty_ineligible_reason|default:"No loyalty discount available for this stay." }}</p>
           {% endif %}
         </div>
-      </div>
+      </section>
+    </div>
 
-      <form method="post" action="{% url 'reception:checkout' stay.pk %}" data-confirm="Check out {{ stay.guest.name }} now? This frees their bed and finalizes the stay — it cannot be undone.">
-        <div class="pms-modal-body">
-          {% csrf_token %}
+    <form method="post" action="{% url 'reception:checkout' stay.pk %}" data-confirm="Check out {{ stay.guest.name }} now? This frees their bed and finalizes the stay — it cannot be undone.">
+      <div class="ui-modal-body">
+        {% csrf_token %}
 
-          <dl class="detail-list billing-list checkout-modal-bill">
-            <dt>Room charges</dt><dd>{% if room_charge_total is None %}<b class="status-badge warn">Pending Price</b>{% else %}₹{{ room_charge_total }}{% endif %}</dd>
-            {% for line in folio_lines %}
-            <dt>{{ line.label }}</dt><dd>₹{{ line.amount }}</dd>
-            {% empty %}
-            <dt>Purchases</dt><dd>₹0.00</dd>
-            {% endfor %}
-            {% if discount_line %}
-            <dt>{{ discount_line.label }}</dt><dd>-₹{{ discount_line.amount }}</dd>
-            {% endif %}
-            <div class="billing-divider"></div>
-            <dt>Subtotal</dt><dd>₹{{ grand_total }}</dd>
-            <dt>Amount Paid</dt><dd>₹{{ amount_paid }}</dd>
-            <div class="billing-divider"></div>
-            <dt><strong>Balance Due</strong></dt><dd><strong>₹{{ balance_due }}</strong></dd>
-          </dl>
+        <div class="rd-bill checkout-modal-bill">
+          <div class="rd-bill-row"><span>Room charges</span><span>{% if room_charge_total is None %}<span class="ui-tag warn">Pending Price</span>{% else %}₹{{ room_charge_total }}{% endif %}</span></div>
+          {% for line in folio_lines %}
+          <div class="rd-bill-row"><span>{{ line.label }}</span><span>₹{{ line.amount }}</span></div>
+          {% empty %}
+          <div class="rd-bill-row"><span>Purchases</span><span>₹0.00</span></div>
+          {% endfor %}
+          {% if discount_line %}
+          <div class="rd-bill-row rd-discount"><span>{{ discount_line.label }}</span><span>-₹{{ discount_line.amount }}</span></div>
+          {% endif %}
+          <div class="rd-bill-row rd-bill-sep"><span>Subtotal</span><span>₹{{ grand_total }}</span></div>
+          <div class="rd-bill-row"><span>Amount Paid</span><span>₹{{ amount_paid }}</span></div>
+          <div class="rd-bill-row rd-total"><span>Balance Due</span><span>₹{{ balance_due }}</span></div>
+        </div>
 
-          <div class="form-grid">
-            <div>
-              <label>Room Price (Total)</label>
-              <input type="number" step="0.01" name="room_price" class="form-control" {% if stay.room_price %}value="{{ stay.room_price }}"{% endif %} {% if stay.room_price is None and stay.booking_source != 'walk_in' %}placeholder="Enter OTA payout amount"{% endif %} required>
-              <small class="form-text">{% if stay.booking_source != 'walk_in' %}OTA Booking: Enter final room revenue.{% endif %}</small>
-            </div>
+        <div class="ui-form-grid">
+          <div class="ui-field">
+            <label for="checkout-room-price">Room Price (Total)</label>
+            <input id="checkout-room-price" type="number" step="0.01" name="room_price" class="form-control" {% if stay.room_price %}value="{{ stay.room_price }}"{% endif %} {% if stay.room_price is None and stay.booking_source != 'walk_in' %}placeholder="Enter OTA payout amount"{% endif %} required>
+            {% if stay.booking_source != 'walk_in' %}<small class="ui-help">OTA Booking: Enter final room revenue.</small>{% endif %}
+          </div>
 
-            <div>
-              <label>Amount Paid Now</label>
-              <input type="number" step="0.01" name="amount_paid" class="form-control" value="{{ balance_due }}">
-              <small class="form-text">Payment status is calculated automatically — pay the full balance to mark the stay Paid.</small>
-            </div>
+          <div class="ui-field">
+            <label for="checkout-amount-paid">Amount Paid Now</label>
+            <input id="checkout-amount-paid" type="number" step="0.01" name="amount_paid" class="form-control" value="{{ balance_due }}">
+            <small class="ui-help">Payment status is calculated automatically — pay the full balance to mark the stay Paid.</small>
+          </div>
 
-            <div>
-              <label>Payment Method</label>
-              <select name="payment_method" class="form-control">
-                <option value="cash">Cash</option>
-                <option value="upi">UPI</option>
-                <option value="card">Card</option>
-                <option value="online">Online</option>
-              </select>
-            </div>
+          <div class="ui-field">
+            <label for="checkout-payment-method">Payment Method</label>
+            <select id="checkout-payment-method" name="payment_method" class="form-control">
+              <option value="cash">Cash</option>
+              <option value="upi">UPI</option>
+              <option value="card">Card</option>
+              <option value="online">Online</option>
+            </select>
+          </div>
 
-            <div>
-              <label>Transaction Reference</label>
-              <input type="text" name="reference" class="form-control" placeholder="Optional">
-            </div>
+          <div class="ui-field">
+            <label for="checkout-reference">Transaction Reference</label>
+            <input id="checkout-reference" type="text" name="reference" class="form-control" placeholder="Optional">
+          </div>
 
-            <div>
-              <label>Current Bed Status</label>
-              {{ checkout_form.bed_status }}
-            </div>
+          <div class="ui-field">
+            <label for="{{ checkout_form.bed_status.id_for_label }}">Current Bed Status</label>
+            {{ checkout_form.bed_status }}
+          </div>
 
-            <div class="span-all">
-              <label>Checkout Notes</label>
-              <textarea name="notes" class="form-control" rows="2" placeholder="Optional notes..."></textarea>
-            </div>
+          <div class="ui-field full">
+            <label for="checkout-notes">Checkout Notes</label>
+            <textarea id="checkout-notes" name="notes" class="form-control" rows="2" placeholder="Optional notes..."></textarea>
           </div>
         </div>
-        <div class="pms-modal-footer">
-          <a class="button ghost" href="{% url 'reception:invoice_pdf' stay.pk %}" target="_blank"><i data-lucide="printer"></i> Print Invoice</a>
-          <button type="button" class="button ghost" data-close-modal="checkout-modal">Cancel</button>
-          <button type="submit" class="button primary"><i data-lucide="check"></i> Confirm Checkout</button>
-        </div>
-      </form>
-    </dialog>
-
-    <!-- ── Change Room Modal ── -->
-    <dialog id="change-room-modal" class="pms-modal pms-modal-lg">
-      <div class="pms-modal-header">
-        <h2>Change Room / Bed</h2>
-        <button class="pms-modal-close" type="button" data-close-modal="change-room-modal"><i data-lucide="x"></i></button>
       </div>
-      <form method="post" action="{% url 'reception:change_room' stay.pk %}" class="ds-form">
-        <div class="pms-modal-body">
-          {% csrf_token %}
-          <p class="form-text">Current: <strong>{{ stay.bed_label|default:"Unassigned" }}</strong> — these move to Cleaning status once the change is confirmed.</p>
+      <div class="ui-modal-foot">
+        <a class="ui-btn rd-foot-left" href="{% url 'reception:invoice_pdf' stay.pk %}" target="_blank"><i data-lucide="printer"></i> Print Invoice</a>
+        <button type="button" class="ui-btn subtle" data-close-modal="checkout-modal">Cancel</button>
+        <button type="submit" class="ui-btn primary"><i data-lucide="check"></i> Confirm Checkout</button>
+      </div>
+    </form>
+  </dialog>
 
-          <div class="bed-assign-progress">
-            <div class="bap-head">
-              <span>Bed selection</span>
-              <span id="changeRoomCount" class="bap-count">0 of {{ room_change_form.required_bed_count }} bed{{ room_change_form.required_bed_count|pluralize }} selected</span>
-            </div>
-            <div class="bap-track"><div class="bap-fill" id="changeRoomFill" style="width:0%"></div></div>
-          </div>
+  <!-- Change room / bed -->
+  <dialog id="change-room-modal" class="ui-modal wide">
+    <div class="ui-modal-head">
+      <div><h2>Change Room / Bed</h2><p>Current: <strong>{{ stay.bed_label|default:"Unassigned" }}</strong> — these move to Cleaning status once the change is confirmed.</p></div>
+      <button class="ui-icon-btn" type="button" data-close-modal="change-room-modal" aria-label="Close"><i data-lucide="x"></i></button>
+    </div>
+    <form method="post" action="{% url 'reception:change_room' stay.pk %}" class="ds-form">
+      <div class="ui-modal-body">
+        {% csrf_token %}
 
-          <div class="bed-room-select">
-            <label for="changeRoomPickerRoom">Select Room</label>
-            <select id="changeRoomPickerRoom"></select>
+        <div class="bed-assign-progress">
+          <div class="bap-head">
+            <span>Bed selection</span>
+            <span id="changeRoomCount" class="bap-count">0 of {{ room_change_form.required_bed_count }} bed{{ room_change_form.required_bed_count|pluralize }} selected</span>
           </div>
-          <div class="bed-room-summary" id="changeRoomSummary" hidden>
-            <div class="brs-name"><i data-lucide="door-open"></i><strong id="changeRoomSummaryName"></strong></div>
-            <span id="changeRoomSummaryStats"></span>
-          </div>
+          <div class="bap-track"><div class="bap-fill" id="changeRoomFill" style="width:0%"></div></div>
+        </div>
 
+        <div class="bed-room-select ui-field">
+          <label for="changeRoomPickerRoom">Select Room</label>
+          <select id="changeRoomPickerRoom"></select>
+        </div>
+        <div class="bed-room-summary" id="changeRoomSummary" hidden>
+          <div class="brs-name"><i data-lucide="door-open"></i><strong id="changeRoomSummaryName"></strong></div>
+          <span id="changeRoomSummaryStats"></span>
+        </div>
+
+        <div>
           <div class="bed-grid-head">
             <span>Select new bed{{ room_change_form.required_bed_count|pluralize }}</span>
-            <button type="button" class="button ghost compact" id="changeRoomAutoAssign">
+            <button type="button" class="ui-btn sm" id="changeRoomAutoAssign">
               <i data-lucide="zap"></i> <span id="changeRoomAutoAssignLabel">Auto Assign</span>
             </button>
           </div>
@@ -302,351 +458,297 @@
             <span><i class="bed-legend-dot reserved"></i>Reserved</span>
             <span><i class="bed-legend-dot unavailable"></i>Unavailable</span>
           </div>
-
-          <div class="bed-selected-summary">
-            <div class="bed-selected-head">
-              <span>Selected beds</span>
-              <span id="changeRoomSelectedCount" class="bed-picker-count">0 / {{ room_change_form.required_bed_count }} selected</span>
-            </div>
-            <div class="bed-slot-grid" id="changeRoomSelectedSlots"></div>
-            <p class="bed-assign-warning" id="changeRoomWarning" hidden><i data-lucide="alert-triangle"></i> <span id="changeRoomWarningText"></span></p>
-            <div class="bed-ready-summary" id="changeRoomReady" hidden>
-              <i data-lucide="check-circle-2"></i>
-              <div><strong>Ready to move</strong><span id="changeRoomReadyText"></span></div>
-            </div>
-          </div>
-
-          <p>{{ room_change_form.reason.label_tag }}{{ room_change_form.reason }}</p>
-          {% if room_change_form.reason.errors %}<p class="ds-field-error">{{ room_change_form.reason.errors|join:", " }}</p>{% endif %}
-
-          {# Real fields — driven by the visual picker above, kept for Django validation/submission. #}
-          <div class="visually-hidden" id="changeRoomNativeFields">
-            <p>{{ room_change_form.to_bed.label_tag }}{{ room_change_form.to_bed }}</p>
-            <div>
-              {{ room_change_form.to_extra_beds.label_tag }}
-              {% for checkbox in room_change_form.to_extra_beds %}{{ checkbox.tag }}{% endfor %}
-            </div>
-          </div>
-          {% if room_change_form.to_bed.errors %}<p class="ds-field-error">{{ room_change_form.to_bed.errors|join:", " }}</p>{% endif %}
-          {% if room_change_form.to_extra_beds.errors %}<p class="ds-field-error">{{ room_change_form.to_extra_beds.errors|join:", " }}</p>{% endif %}
-          {% if room_change_form.non_field_errors %}<p class="ds-field-error">{{ room_change_form.non_field_errors|join:", " }}</p>{% endif %}
         </div>
-        <div class="pms-modal-footer">
-          <button type="button" class="button ghost" data-close-modal="change-room-modal">Cancel</button>
-          <button class="button primary" type="submit" id="changeRoomSubmit" disabled><i data-lucide="repeat-2"></i> Change room</button>
+
+        <div class="bed-selected-summary">
+          <div class="bed-selected-head">
+            <span>Selected beds</span>
+            <span id="changeRoomSelectedCount" class="bed-picker-count">0 / {{ room_change_form.required_bed_count }} selected</span>
+          </div>
+          <div class="bed-slot-grid" id="changeRoomSelectedSlots"></div>
+          <p class="bed-assign-warning" id="changeRoomWarning" hidden><i data-lucide="alert-triangle"></i> <span id="changeRoomWarningText"></span></p>
+          <div class="bed-ready-summary" id="changeRoomReady" hidden>
+            <i data-lucide="check-circle-2"></i>
+            <div><strong>Ready to move</strong><span id="changeRoomReadyText"></span></div>
+          </div>
         </div>
-      </form>
-    </dialog>
-    {{ bed_picker_rooms|json_script:"changeRoomRoomsData" }}
-    {{ current_bed_ids|json_script:"changeRoomCurrentBedIds" }}
-    <script>
-      (function () {
-        const dataEl = document.getElementById('changeRoomRoomsData');
-        const gridEl = document.getElementById('changeRoomVisualGrid');
-        if (!dataEl || !gridEl) return;
 
-        const rooms = JSON.parse(dataEl.textContent || '[]');
-        const currentBedIds = JSON.parse(document.getElementById('changeRoomCurrentBedIds').textContent || '[]');
-        const required = Math.max(currentBedIds.length, 1);
-        const bedById = {};
-        rooms.forEach(function (room) {
-          room.beds.forEach(function (bed) { bedById[bed.id] = Object.assign({}, bed, { roomName: room.name, roomId: room.id }); });
-        });
+        <div class="ui-field">
+          <label for="{{ room_change_form.reason.id_for_label }}">{{ room_change_form.reason.label }}</label>{{ room_change_form.reason }}
+          {% if room_change_form.reason.errors %}<p class="ui-error ds-field-error">{{ room_change_form.reason.errors|join:", " }}</p>{% endif %}
+        </div>
 
-        const roomSelect = document.getElementById('changeRoomPickerRoom');
-        const roomSummary = document.getElementById('changeRoomSummary');
-        const roomSummaryName = document.getElementById('changeRoomSummaryName');
-        const roomSummaryStats = document.getElementById('changeRoomSummaryStats');
-        const autoAssignBtn = document.getElementById('changeRoomAutoAssign');
-        const autoAssignLabel = document.getElementById('changeRoomAutoAssignLabel');
-        const selectedCountEl = document.getElementById('changeRoomSelectedCount');
-        const slotsEl = document.getElementById('changeRoomSelectedSlots');
-        const warningEl = document.getElementById('changeRoomWarning');
-        const warningTextEl = document.getElementById('changeRoomWarningText');
-        const readyEl = document.getElementById('changeRoomReady');
-        const readyTextEl = document.getElementById('changeRoomReadyText');
-        const progressCountEl = document.getElementById('changeRoomCount');
-        const progressFillEl = document.getElementById('changeRoomFill');
-        const submitBtn = document.getElementById('changeRoomSubmit');
-        const nativeToBed = document.getElementById('id_to_bed');
-        const nativeExtraBeds = document.querySelectorAll('#changeRoomNativeFields input[type="checkbox"]');
+        {# Real fields — driven by the visual picker above, kept for Django validation/submission. #}
+        <div class="visually-hidden" id="changeRoomNativeFields">
+          <p><label for="{{ room_change_form.to_bed.id_for_label }}">{{ room_change_form.to_bed.label }}</label>{{ room_change_form.to_bed }}</p>
+          <div>
+            <label for="{{ room_change_form.to_extra_beds.id_for_label }}">{{ room_change_form.to_extra_beds.label }}</label>
+            {% for checkbox in room_change_form.to_extra_beds %}{{ checkbox.tag }}{% endfor %}
+          </div>
+        </div>
+        {% if room_change_form.to_bed.errors %}<p class="ui-error ds-field-error">{{ room_change_form.to_bed.errors|join:", " }}</p>{% endif %}
+        {% if room_change_form.to_extra_beds.errors %}<p class="ui-error ds-field-error">{{ room_change_form.to_extra_beds.errors|join:", " }}</p>{% endif %}
+        {% if room_change_form.non_field_errors %}<p class="ui-error ds-field-error">{{ room_change_form.non_field_errors|join:", " }}</p>{% endif %}
+      </div>
+      <div class="ui-modal-foot">
+        <button type="button" class="ui-btn subtle" data-close-modal="change-room-modal">Cancel</button>
+        <button class="ui-btn primary" type="submit" id="changeRoomSubmit" disabled><i data-lucide="repeat-2"></i> Change room</button>
+      </div>
+    </form>
+  </dialog>
+  {{ bed_picker_rooms|json_script:"changeRoomRoomsData" }}
+  {{ current_bed_ids|json_script:"changeRoomCurrentBedIds" }}
+  <script>
+    (function () {
+      const dataEl = document.getElementById('changeRoomRoomsData');
+      const gridEl = document.getElementById('changeRoomVisualGrid');
+      if (!dataEl || !gridEl) return;
 
-        let selected = []; // ordered array of new bed ids
+      const rooms = JSON.parse(dataEl.textContent || '[]');
+      const currentBedIds = JSON.parse(document.getElementById('changeRoomCurrentBedIds').textContent || '[]');
+      const required = Math.max(currentBedIds.length, 1);
+      const bedById = {};
+      rooms.forEach(function (room) {
+        room.beds.forEach(function (bed) { bedById[bed.id] = Object.assign({}, bed, { roomName: room.name, roomId: room.id }); });
+      });
 
-        function renderRoomOptions() {
-          roomSelect.innerHTML = rooms.map(function (room) {
-            return '<option value="' + room.id + '">' + room.name + ' — ' + room.total + ' Bed' + (room.total === 1 ? '' : 's') + ' — ' + room.available + ' Available</option>';
-          }).join('');
+      const roomSelect = document.getElementById('changeRoomPickerRoom');
+      const roomSummary = document.getElementById('changeRoomSummary');
+      const roomSummaryName = document.getElementById('changeRoomSummaryName');
+      const roomSummaryStats = document.getElementById('changeRoomSummaryStats');
+      const autoAssignBtn = document.getElementById('changeRoomAutoAssign');
+      const autoAssignLabel = document.getElementById('changeRoomAutoAssignLabel');
+      const selectedCountEl = document.getElementById('changeRoomSelectedCount');
+      const slotsEl = document.getElementById('changeRoomSelectedSlots');
+      const warningEl = document.getElementById('changeRoomWarning');
+      const warningTextEl = document.getElementById('changeRoomWarningText');
+      const readyEl = document.getElementById('changeRoomReady');
+      const readyTextEl = document.getElementById('changeRoomReadyText');
+      const progressCountEl = document.getElementById('changeRoomCount');
+      const progressFillEl = document.getElementById('changeRoomFill');
+      const submitBtn = document.getElementById('changeRoomSubmit');
+      const nativeToBed = document.getElementById('id_to_bed');
+      const nativeExtraBeds = document.querySelectorAll('#changeRoomNativeFields input[type="checkbox"]');
+
+      let selected = []; // ordered array of new bed ids
+
+      function renderRoomOptions() {
+        roomSelect.innerHTML = rooms.map(function (room) {
+          return '<option value="' + room.id + '">' + room.name + ' — ' + room.total + ' Bed' + (room.total === 1 ? '' : 's') + ' — ' + room.available + ' Available</option>';
+        }).join('');
+      }
+
+      function statusClass(bedId) {
+        if (selected.indexOf(bedId) !== -1) return 'selected';
+        const bed = bedById[bedId];
+        if (currentBedIds.indexOf(bedId) !== -1) return 'unavailable';
+        if (bed.status === 'available') return 'available';
+        if (bed.status === 'occupied') return 'occupied';
+        if (bed.status === 'reserved') return 'reserved';
+        return 'unavailable';
+      }
+
+      function renderGrid(roomId) {
+        const room = rooms.find(function (r) { return String(r.id) === String(roomId); });
+        if (!room) {
+          gridEl.innerHTML = '<p class="empty">Select a room to see its beds.</p>';
+          roomSummary.hidden = true;
+          return;
         }
+        roomSummary.hidden = false;
+        roomSummaryName.textContent = room.name;
+        roomSummaryStats.textContent = room.total + ' Beds • ' + room.available + ' Available';
+        gridEl.innerHTML = room.beds.map(function (bed) {
+          const cls = statusClass(bed.id);
+          const isCurrent = currentBedIds.indexOf(bed.id) !== -1;
+          const selectable = bed.status === 'available' && !isCurrent;
+          const icon = selectable ? 'bed' : isCurrent ? 'user' : cls === 'occupied' ? 'user' : cls === 'reserved' ? 'clock' : 'lock';
+          const badge = cls === 'selected' ? '<span class="bed-card-badge"><i data-lucide="check"></i></span>' : '';
+          const label = isCurrent ? 'Current bed' : (cls === 'selected' ? 'Selected' : bed.status_display);
+          return (
+            '<button type="button" class="bed-card ' + cls + '" data-bed-id="' + bed.id + '"' + (selectable ? '' : ' disabled') + '>' +
+              badge +
+              '<i data-lucide="' + icon + '"></i>' +
+              '<strong>' + room.name + '/' + bed.label + '</strong>' +
+              '<span>' + label + '</span>' +
+            '</button>'
+          );
+        }).join('');
+        if (window.lucide) window.lucide.createIcons();
+      }
 
-        function statusClass(bedId) {
-          if (selected.indexOf(bedId) !== -1) return 'selected';
+      function syncNativeFields() {
+        const primary = selected[0] || '';
+        if (nativeToBed) nativeToBed.value = primary;
+        const rest = selected.slice(1).map(String);
+        nativeExtraBeds.forEach(function (box) {
+          box.checked = rest.indexOf(box.value) !== -1;
+        });
+      }
+
+      function renderSelectedSlots() {
+        slotsEl.innerHTML = '';
+        for (let i = 0; i < required; i += 1) {
+          const bedId = selected[i];
+          if (bedId === undefined) {
+            const empty = document.createElement('div');
+            empty.className = 'bed-slot bed-slot-empty';
+            empty.innerHTML = '<i data-lucide="plus"></i>';
+            slotsEl.appendChild(empty);
+            continue;
+          }
           const bed = bedById[bedId];
-          if (currentBedIds.indexOf(bedId) !== -1) return 'unavailable';
-          if (bed.status === 'available') return 'available';
-          if (bed.status === 'occupied') return 'occupied';
-          if (bed.status === 'reserved') return 'reserved';
-          return 'unavailable';
+          const slot = document.createElement('div');
+          slot.className = 'bed-slot bed-slot-filled';
+          slot.innerHTML = '<span>' + bed.roomName + '/' + bed.label + '</span>';
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.setAttribute('aria-label', 'Remove ' + bed.roomName + '/' + bed.label);
+          remove.innerHTML = '<i data-lucide="x"></i>';
+          remove.addEventListener('click', function () { toggleBed(bedId); });
+          slot.appendChild(remove);
+          slotsEl.appendChild(slot);
+        }
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function renderProgress() {
+        const count = selected.length;
+        progressCountEl.textContent = count + ' of ' + required + ' bed' + (required === 1 ? '' : 's') + ' selected';
+        const pct = Math.min(100, Math.round((count / required) * 100));
+        progressFillEl.style.width = pct + '%';
+        progressFillEl.classList.toggle('is-complete', count === required);
+        selectedCountEl.textContent = count + ' / ' + required + ' selected';
+        selectedCountEl.classList.toggle('is-complete', count === required);
+
+        if (count < required) {
+          const remaining = required - count;
+          warningEl.hidden = false;
+          warningTextEl.textContent = remaining + ' more bed' + (remaining === 1 ? '' : 's') + ' need' + (remaining === 1 ? 's' : '') + ' to be selected.';
+        } else if (count > required) {
+          warningEl.hidden = false;
+          warningTextEl.textContent = 'Too many beds selected — remove ' + (count - required) + ' to continue.';
+        } else {
+          warningEl.hidden = true;
         }
 
-        function renderGrid(roomId) {
-          const room = rooms.find(function (r) { return String(r.id) === String(roomId); });
-          if (!room) {
-            gridEl.innerHTML = '<p class="empty">Select a room to see its beds.</p>';
-            roomSummary.hidden = true;
-            return;
-          }
-          roomSummary.hidden = false;
-          roomSummaryName.textContent = room.name;
-          roomSummaryStats.textContent = room.total + ' Beds • ' + room.available + ' Available';
-          gridEl.innerHTML = room.beds.map(function (bed) {
-            const cls = statusClass(bed.id);
-            const isCurrent = currentBedIds.indexOf(bed.id) !== -1;
-            const selectable = bed.status === 'available' && !isCurrent;
-            const icon = selectable ? 'bed' : isCurrent ? 'user' : cls === 'occupied' ? 'user' : cls === 'reserved' ? 'clock' : 'lock';
-            const badge = cls === 'selected' ? '<span class="bed-card-badge"><i data-lucide="check"></i></span>' : '';
-            const label = isCurrent ? 'Current bed' : (cls === 'selected' ? 'Selected' : bed.status_display);
-            return (
-              '<button type="button" class="bed-card ' + cls + '" data-bed-id="' + bed.id + '"' + (selectable ? '' : ' disabled') + '>' +
-                badge +
-                '<i data-lucide="' + icon + '"></i>' +
-                '<strong>' + room.name + '/' + bed.label + '</strong>' +
-                '<span>' + label + '</span>' +
-              '</button>'
-            );
-          }).join('');
-          if (window.lucide) window.lucide.createIcons();
+        readyEl.hidden = count !== required;
+        if (count === required) {
+          const roomNames = Array.from(new Set(selected.map(function (id) { return bedById[id].roomName; })));
+          const bedLabels = selected.map(function (id) { const b = bedById[id]; return b.roomName + '/' + b.label; }).join(', ');
+          readyTextEl.textContent = 'Room' + (roomNames.length > 1 ? 's' : '') + ': ' + roomNames.join(', ') + ' • Beds: ' + bedLabels;
         }
 
-        function syncNativeFields() {
-          const primary = selected[0] || '';
-          if (nativeToBed) nativeToBed.value = primary;
-          const rest = selected.slice(1).map(String);
-          nativeExtraBeds.forEach(function (box) {
-            box.checked = rest.indexOf(box.value) !== -1;
-          });
-        }
+        submitBtn.disabled = count !== required;
+        submitBtn.classList.toggle('is-disabled', count !== required);
+      }
 
-        function renderSelectedSlots() {
-          slotsEl.innerHTML = '';
-          for (let i = 0; i < required; i += 1) {
-            const bedId = selected[i];
-            if (bedId === undefined) {
-              const empty = document.createElement('div');
-              empty.className = 'bed-slot bed-slot-empty';
-              empty.innerHTML = '<i data-lucide="plus"></i>';
-              slotsEl.appendChild(empty);
-              continue;
-            }
-            const bed = bedById[bedId];
-            const slot = document.createElement('div');
-            slot.className = 'bed-slot bed-slot-filled';
-            slot.innerHTML = '<span>' + bed.roomName + '/' + bed.label + '</span>';
-            const remove = document.createElement('button');
-            remove.type = 'button';
-            remove.setAttribute('aria-label', 'Remove ' + bed.roomName + '/' + bed.label);
-            remove.innerHTML = '<i data-lucide="x"></i>';
-            remove.addEventListener('click', function () { toggleBed(bedId); });
-            slot.appendChild(remove);
-            slotsEl.appendChild(slot);
-          }
-          if (window.lucide) window.lucide.createIcons();
-        }
+      function renderAutoAssignLabel() {
+        const remaining = Math.max(required - selected.length, 0);
+        autoAssignLabel.textContent = remaining > 0 ? ('Auto Assign ' + remaining + ' Available Bed' + (remaining === 1 ? '' : 's')) : 'Auto Assigned';
+        autoAssignBtn.disabled = remaining === 0;
+      }
 
-        function renderProgress() {
-          const count = selected.length;
-          progressCountEl.textContent = count + ' of ' + required + ' bed' + (required === 1 ? '' : 's') + ' selected';
-          const pct = Math.min(100, Math.round((count / required) * 100));
-          progressFillEl.style.width = pct + '%';
-          progressFillEl.classList.toggle('is-complete', count === required);
-          selectedCountEl.textContent = count + ' / ' + required + ' selected';
-          selectedCountEl.classList.toggle('is-complete', count === required);
+      function refresh() {
+        renderGrid(roomSelect.value);
+        syncNativeFields();
+        renderSelectedSlots();
+        renderProgress();
+        renderAutoAssignLabel();
+      }
 
-          if (count < required) {
-            const remaining = required - count;
-            warningEl.hidden = false;
-            warningTextEl.textContent = remaining + ' more bed' + (remaining === 1 ? '' : 's') + ' need' + (remaining === 1 ? 's' : '') + ' to be selected.';
-          } else if (count > required) {
-            warningEl.hidden = false;
-            warningTextEl.textContent = 'Too many beds selected — remove ' + (count - required) + ' to continue.';
-          } else {
-            warningEl.hidden = true;
-          }
-
-          readyEl.hidden = count !== required;
-          if (count === required) {
-            const roomNames = Array.from(new Set(selected.map(function (id) { return bedById[id].roomName; })));
-            const bedLabels = selected.map(function (id) { const b = bedById[id]; return b.roomName + '/' + b.label; }).join(', ');
-            readyTextEl.textContent = 'Room' + (roomNames.length > 1 ? 's' : '') + ': ' + roomNames.join(', ') + ' • Beds: ' + bedLabels;
-          }
-
-          submitBtn.disabled = count !== required;
-          submitBtn.classList.toggle('is-disabled', count !== required);
-        }
-
-        function renderAutoAssignLabel() {
-          const remaining = Math.max(required - selected.length, 0);
-          autoAssignLabel.textContent = remaining > 0 ? ('Auto Assign ' + remaining + ' Available Bed' + (remaining === 1 ? '' : 's')) : 'Auto Assigned';
-          autoAssignBtn.disabled = remaining === 0;
-        }
-
-        function refresh() {
-          renderGrid(roomSelect.value);
-          syncNativeFields();
-          renderSelectedSlots();
-          renderProgress();
-          renderAutoAssignLabel();
-        }
-
-        function toggleBed(bedId) {
-          const bed = bedById[bedId];
-          if (!bed || bed.status !== 'available' || currentBedIds.indexOf(bedId) !== -1) return;
-          const idx = selected.indexOf(bedId);
-          if (idx !== -1) {
-            selected.splice(idx, 1);
-          } else {
-            if (selected.length >= required) return;
-            selected.push(bedId);
-          }
-          refresh();
-        }
-
-        gridEl.addEventListener('click', function (event) {
-          const card = event.target.closest('.bed-card');
-          if (!card || card.disabled) return;
-          toggleBed(parseInt(card.dataset.bedId, 10));
-        });
-
-        roomSelect.addEventListener('change', function () { renderGrid(roomSelect.value); });
-
-        autoAssignBtn.addEventListener('click', function () {
-          const remaining = required - selected.length;
-          if (remaining <= 0) return;
-          const currentRoomId = roomSelect.value;
-          const orderedRooms = rooms.slice().sort(function (a, b) {
-            if (String(a.id) === currentRoomId) return -1;
-            if (String(b.id) === currentRoomId) return 1;
-            return b.available - a.available;
-          });
-          let need = remaining;
-          orderedRooms.forEach(function (room) {
-            if (need <= 0) return;
-            room.beds.forEach(function (bed) {
-              if (need <= 0) return;
-              if (bed.status !== 'available' || currentBedIds.indexOf(bed.id) !== -1 || selected.indexOf(bed.id) !== -1) return;
-              selected.push(bed.id);
-              need -= 1;
-            });
-          });
-          refresh();
-        });
-
-        renderRoomOptions();
-        if (rooms.length) {
-          const currentRoom = rooms.find(function (room) { return room.beds.some(function (bed) { return currentBedIds.indexOf(bed.id) !== -1; }); });
-          roomSelect.value = currentRoom ? currentRoom.id : rooms[0].id;
+      function toggleBed(bedId) {
+        const bed = bedById[bedId];
+        if (!bed || bed.status !== 'available' || currentBedIds.indexOf(bedId) !== -1) return;
+        const idx = selected.indexOf(bedId);
+        if (idx !== -1) {
+          selected.splice(idx, 1);
+        } else {
+          if (selected.length >= required) return;
+          selected.push(bedId);
         }
         refresh();
-      })();
-    </script>
+      }
 
-    <!-- ── Extend Stay Modal ── -->
-    <dialog id="extend-modal" class="pms-modal">
-      <div class="pms-modal-header">
-        <h2>Extend Stay</h2>
-        <button class="pms-modal-close" type="button" data-close-modal="extend-modal"><i data-lucide="x"></i></button>
+      gridEl.addEventListener('click', function (event) {
+        const card = event.target.closest('.bed-card');
+        if (!card || card.disabled) return;
+        toggleBed(parseInt(card.dataset.bedId, 10));
+      });
+
+      roomSelect.addEventListener('change', function () { renderGrid(roomSelect.value); });
+
+      autoAssignBtn.addEventListener('click', function () {
+        const remaining = required - selected.length;
+        if (remaining <= 0) return;
+        const currentRoomId = roomSelect.value;
+        const orderedRooms = rooms.slice().sort(function (a, b) {
+          if (String(a.id) === currentRoomId) return -1;
+          if (String(b.id) === currentRoomId) return 1;
+          return b.available - a.available;
+        });
+        let need = remaining;
+        orderedRooms.forEach(function (room) {
+          if (need <= 0) return;
+          room.beds.forEach(function (bed) {
+            if (need <= 0) return;
+            if (bed.status !== 'available' || currentBedIds.indexOf(bed.id) !== -1 || selected.indexOf(bed.id) !== -1) return;
+            selected.push(bed.id);
+            need -= 1;
+          });
+        });
+        refresh();
+      });
+
+      renderRoomOptions();
+      if (rooms.length) {
+        const currentRoom = rooms.find(function (room) { return room.beds.some(function (bed) { return currentBedIds.indexOf(bed.id) !== -1; }); });
+        roomSelect.value = currentRoom ? currentRoom.id : rooms[0].id;
+      }
+      refresh();
+    })();
+  </script>
+
+  <!-- Extend stay -->
+  <dialog id="extend-modal" class="ui-modal">
+    <div class="ui-modal-head">
+      <div><h2>Extend Stay</h2><p>Current checkout: {{ stay.checkout_date|date:"d M Y" }}</p></div>
+      <button class="ui-icon-btn" type="button" data-close-modal="extend-modal" aria-label="Close"><i data-lucide="x"></i></button>
+    </div>
+    <form method="post" action="{% url 'reception:extend_stay' stay.pk %}">
+      <div class="ui-modal-body">
+        {% csrf_token %}
+        <div class="ui-field">
+          <label for="extend-new-checkout">New checkout date</label>
+          <input id="extend-new-checkout" type="date" name="new_checkout_date" class="form-control" min="{{ stay.checkout_date|date:'Y-m-d' }}" required>
+          <small class="ui-help">Current checkout: {{ stay.checkout_date|date:"d M Y" }}</small>
+        </div>
       </div>
-      <form method="post" action="{% url 'reception:extend_stay' stay.pk %}">
-        <div class="pms-modal-body">
-          {% csrf_token %}
-          <label>New checkout date</label>
-          <input type="date" name="new_checkout_date" class="form-control" min="{{ stay.checkout_date|date:'Y-m-d' }}" required>
-          <p class="form-text">Current checkout: {{ stay.checkout_date|date:"d M Y" }}</p>
-        </div>
-        <div class="pms-modal-footer">
-          <button type="button" class="button ghost" data-close-modal="extend-modal">Cancel</button>
-          <button class="button gold" type="submit"><i data-lucide="calendar-plus"></i> Extend stay</button>
-        </div>
-      </form>
-    </dialog>
-    {% endif %}
-
-    <!-- ── Add Note Modal ── -->
-    <dialog id="notes-modal" class="pms-modal">
-      <div class="pms-modal-header">
-        <h2>Add Note</h2>
-        <button class="pms-modal-close" type="button" data-close-modal="notes-modal"><i data-lucide="x"></i></button>
+      <div class="ui-modal-foot">
+        <button type="button" class="ui-btn subtle" data-close-modal="extend-modal">Cancel</button>
+        <button class="ui-btn primary" type="submit"><i data-lucide="calendar-plus"></i> Extend stay</button>
       </div>
-      <form method="post" action="{% url 'reception:add_stay_note' stay.pk %}" class="ds-form">
-        <div class="pms-modal-body">
-          {% csrf_token %}
-          {% include "core/partials/form_fields.html" with form=note_form %}
-        </div>
-        <div class="pms-modal-footer">
-          <button type="button" class="button ghost" data-close-modal="notes-modal">Cancel</button>
-          <button class="button primary" type="submit"><i data-lucide="notebook-pen"></i> Add note</button>
-        </div>
-      </form>
-    </dialog>
+    </form>
+  </dialog>
+  {% endif %}
 
-    <!-- ── Right Column — Timeline ── -->
-    <aside class="stay-sidebar">
-
-      <!-- ── Guest Info Card ── -->
-      <article class="premium-card">
-        <div class="card-head"><h2>Guest</h2></div>
-        <div class="stay-guest-card">
-          <span class="avatar large">{{ stay.guest.name|first }}</span>
-          <div>
-            <strong>{{ stay.guest.name }}</strong>
-            <small>{{ stay.guest.mobile_number }}</small>
-            <small>{{ stay.guest.nationality }} · {{ stay.guest.id_type }} {{ stay.guest.id_number }}</small>
-          </div>
-        </div>
-      </article>
-
-      <!-- ── Payments ── -->
-      <article class="premium-card">
-        <div class="card-head"><h2>Payments</h2><span>{{ payments|length }} records</span></div>
-        {% for payment in payments %}
-          <div class="stay-payment-item">
-            <div>
-              <strong>₹{{ payment.amount }}</strong>
-              <small>{{ payment.get_method_display }}</small>
-            </div>
-            <div>
-              <span class="guest-tag {% if payment.status == 'collected' %}good{% else %}danger{% endif %}">{{ payment.get_status_display }}</span>
-              <small>{{ payment.paid_at|date:"d M H:i" }}</small>
-            </div>
-          </div>
-        {% empty %}
-          <p class="empty">No payments recorded.</p>
-        {% endfor %}
-      </article>
-
-      <!-- ── Stay Timeline ── -->
-      <article class="premium-card">
-        <div class="card-head"><h2>Stay Timeline</h2></div>
-        <div class="stay-timeline">
-          {% for event in timeline %}
-            <div class="timeline-item {{ event.status }}">
-              <div class="timeline-dot">
-                <i data-lucide="{{ event.icon }}"></i>
-              </div>
-              <div class="timeline-content">
-                <strong>{{ event.label }}</strong>
-                <span>{{ event.detail }}</span>
-                <time>{{ event.time|date:"d M Y H:i" }}</time>
-              </div>
-            </div>
-          {% empty %}
-            <p class="empty">No timeline events yet.</p>
-          {% endfor %}
-        </div>
-      </article>
-
-    </aside>
-  </div>
+  <!-- Add note -->
+  <dialog id="notes-modal" class="ui-modal">
+    <div class="ui-modal-head">
+      <div><h2>Add Note</h2><p>Visible to staff on this stay's record.</p></div>
+      <button class="ui-icon-btn" type="button" data-close-modal="notes-modal" aria-label="Close"><i data-lucide="x"></i></button>
+    </div>
+    <form method="post" action="{% url 'reception:add_stay_note' stay.pk %}" class="ds-form">
+      <div class="ui-modal-body">
+        {% csrf_token %}
+        {% include "core/partials/form_fields.html" with form=note_form %}
+      </div>
+      <div class="ui-modal-foot">
+        <button type="button" class="ui-btn subtle" data-close-modal="notes-modal">Cancel</button>
+        <button class="ui-btn primary" type="submit"><i data-lucide="notebook-pen"></i> Add note</button>
+      </div>
+    </form>
+  </dialog>
 
 </section>
 {% endblock %}

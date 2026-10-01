@@ -2,6 +2,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
+from finance.models import Payment
 from properties.models import Bed
 
 from .countries import COUNTRIES, PURPOSE_OF_VISIT_C_FORM_CHOICES, VISA_TYPE_SUGGESTIONS
@@ -267,6 +268,11 @@ class ApprovalForm(forms.Form):
         widget=forms.CheckboxSelectMultiple,
     )
     payment_status = forms.ChoiceField(choices=GuestStay.PaymentStatus.choices, initial=GuestStay.PaymentStatus.UNPAID)
+    amount_paid = forms.DecimalField(
+        max_digits=10, decimal_places=2, min_value=0, required=False, label='Amount collected',
+        help_text='Leave empty when marking Paid to record the full room charge.',
+    )
+    payment_method = forms.ChoiceField(choices=Payment.Method.choices, initial=Payment.Method.CASH, required=False)
     notes = forms.CharField(required=False, widget=forms.Textarea(attrs={'rows': 3}))
 
     def __init__(self, *args, property=None, guest=None, guest_count=1, **kwargs):
@@ -295,6 +301,8 @@ class ApprovalForm(forms.Form):
         price = cleaned.get('room_price')
         if source == GuestCheckinSession.BookingSource.WALK_IN and price is None:
             self.add_error('room_price', 'Room price is required for walk-in guests.')
+        if cleaned.get('payment_status') == GuestStay.PaymentStatus.PARTIAL and not cleaned.get('amount_paid'):
+            self.add_error('amount_paid', 'Enter how much the guest paid.')
 
         bed = cleaned.get('bed')
         extra_beds = cleaned.get('extra_beds')

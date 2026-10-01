@@ -1,18 +1,38 @@
 {% extends "core/base.html" %}
 {% block title %}{{ title }} - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header"><div><p class="section-kicker">Rooms &amp; Beds</p><h1>{{ title }}</h1></div></section>
-<section class="premium-card form-card-narrow">
-  <form method="post" class="ds-form">
-    {% csrf_token %}
-    {% include "core/partials/form_fields.html" %}
-    <button class="button primary" type="submit"><i data-lucide="door-open"></i> Save room</button>
-  </form>
-  {% if form.instance.pk %}
-    <form method="post" action="{% url 'properties:delete_room' form.instance.pk %}" data-confirm="Delete {{ form.instance.name }}? This also deletes all {{ form.instance.beds.count }} of its bed{{ form.instance.beds.count|pluralize }}. This can't be undone." style="margin-top:20px; padding-top:20px; border-top:1px solid var(--ds-border, #e2e8f0);">
+<div class="ui-page pg-form pg-prop-form">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'properties:stay_calendar' %}#bed-management"><i data-lucide="arrow-left"></i> Back to rooms &amp; beds</a>
+      <p class="ui-eyebrow">Rooms &amp; Beds</p>
+      <h1>{{ title }}</h1>
+      
+    </div>
+  </header>
+  <section class="ui-card pg-form-card">
+    <form method="post" class="ds-form ui-form">
       {% csrf_token %}
-      <button class="button danger-button" type="submit"><i data-lucide="trash-2"></i> Delete this room</button>
+      {% include "core/partials/form_fields.html" %}
+      <div class="ui-form-actions">
+        <a class="ui-btn subtle" href="{% url 'properties:stay_calendar' %}#bed-management">Cancel</a>
+        <button class="ui-btn primary" type="submit"><i data-lucide="door-open"></i> Save room</button>
+      </div>
     </form>
+  </section>
+  {% if form.instance.pk %}
+    <section class="ui-card pg-danger-zone">
+      <div class="ui-card-head">
+        <div>
+          <h2>Delete this room</h2>
+          <p>Also deletes its {{ form.instance.beds.count }} bed{{ form.instance.beds.count|pluralize }}.</p>
+        </div>
+      </div>
+      <form method="post" action="{% url 'properties:delete_room' form.instance.pk %}" data-confirm="Delete {{ form.instance.name }}? This also deletes all {{ form.instance.beds.count }} of its bed{{ form.instance.beds.count|pluralize }}. This can't be undone.">
+        {% csrf_token %}
+        <button class="ui-btn danger" type="submit"><i data-lucide="trash-2"></i> Delete this room</button>
+      </form>
+    </section>
   {% endif %}
-</section>
+</div>
 {% endblock %}

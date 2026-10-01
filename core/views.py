@@ -204,7 +204,10 @@ def _dashboard_trends(request, today):
         'rooms_status': rooms.order_by('name')[:12],
         'rooms_status_total': rooms.count(),
         'recent_purchases': purchases.filter(created_at__date=today).order_by('-created_at')[:8],
-        'today_activity': activity.filter(created_at__date=today).order_by('-created_at')[:8],
+        'today_activity': [
+            setattr(event, 'label', action_label(event.action)) or event
+            for event in activity.filter(created_at__date=today).order_by('-created_at')[:8]
+        ],
         'revenue_week_labels': [day.strftime('%d %b') for day in week],
         'revenue_week': revenue_week,
         'revenue_month_labels': [day.strftime('%d %b') for day in month],
@@ -221,6 +224,143 @@ def _dashboard_trends(request, today):
     }
 
 
+# Friendlier wording for the audit actions staff see most on the dashboard;
+# anything else falls back to a tidied-up version of the code.
+ACTION_LABELS = {
+    'checkin.approved': 'Check-in approved',
+    'checkin.rejected': 'Check-in rejected',
+    'checkin.desk_initiated': 'Desk check-in started',
+    'stay.checked_out': 'Guest checked out',
+    'stay.extended': 'Stay extended',
+    'stay.room_changed': 'Room changed',
+    'stay.note_added': 'Stay note added',
+    'finance.payment_collected': 'Payment collected',
+    'finance.payment_voided': 'Payment voided',
+    'finance.expense_recorded': 'Expense recorded',
+    'inventory.guest_purchase': 'POS sale',
+    'inventory.open_bill_add': 'Added to open bill',
+    'inventory.open_bill_settled': 'Open bill settled',
+    'guest.details_submitted': 'Guest details submitted',
+    'guest.id_uploaded': 'ID uploaded',
+    'guest.live_photo_captured': 'Live photo captured',
+    'secure.document_viewed': 'ID document viewed',
+    'secure.live_photo_viewed': 'Live photo viewed',
+    'booking.checkin_started': 'Booking check-in started',
+    'booking.cancelled': 'Booking cancelled',
+    'booking.no_show': 'Booking marked no-show',
+    'properties.bed_status_changed': 'Bed status changed',
+    'auth.denied': 'Access denied',
+}
+
+
+def action_label(action):
+    if action in ACTION_LABELS:
+        return ACTION_LABELS[action]
+    return action.rsplit('.', 1)[-1].replace('_', ' ').capitalize()
+
+
+ANALYTICS_DAYS = 90
+
+
+def _dashboard_analytics(request, today):
+    """Per-day series for the dashboard's Performance section.
+
+    Everything is sent for the last ANALYTICS_DAYS days (revenue for twice
+    that, so any range can be compared with the period before it) and the
+    page re-slices it client-side for the 7/30/90-day filter — one render,
+    no refetch, and every chart and total always agree on the same slice.
+    """
+    days = [today - timedelta(days=offset) for offset in range(ANALYTICS_DAYS - 1, -1, -1)]
+    revenue_days = [today - timedelta(days=offset) for offset in range(ANALYTICS_DAYS * 2 - 1, -1, -1)]
+    start = days[0]
+    index = {day: i for i, day in enumerate(days)}
+
+    payments = scope_queryset(request, Payment.objects.filter(status=Payment.Status.COLLECTED))
+    revenue_rows = payments.filter(paid_at__date__gte=revenue_days[0]).values('paid_at__date').annotate(total=Sum('amount'))
+    revenue_by_day = {row['paid_at__date']: float(row['total'] or 0) for row in revenue_rows}
+    pos_payment_ids = GuestPurchase.objects.filter(payment__isnull=False).values('payment_id')
+    pos_rows = (
+        payments.filter(paid_at__date__gte=start, pk__in=pos_payment_ids)
+        .values('paid_at__date').annotate(total=Sum('amount'))
+    )
+    pos_by_day = {row['paid_at__date']: float(row['total'] or 0) for row in pos_rows}
+
+    method_labels = dict(Payment.Method.choices)
+    by_method = {label: [0.0] * len(days) for label in method_labels.values()}
+    for row in payments.filter(paid_at__date__gte=start).values('paid_at__date', 'method').annotate(total=Sum('amount')):
+        if row['paid_at__date'] in index:
+            by_method[method_labels.get(row['method'], row['method'])][index[row['paid_at__date']]] = float(row['total'] or 0)
+
+    counted = [GuestStay.Status.APPROVED, GuestStay.Status.CHECKED_OUT]
+    stays = scope_queryset(request, GuestStay.objects.filter(status__in=counted))
+    checkins = [0] * len(days)
+    for row in stays.filter(check_in_date__gte=start, check_in_date__lte=today).values('check_in_date').annotate(total=Count('id')):
+        checkins[index[row['check_in_date']]] = row['total']
+    checkouts = [0] * len(days)
+    checkout_rows = (
+        stays.filter(status=GuestStay.Status.CHECKED_OUT, checked_out_at__date__gte=start)
+        .values('checked_out_at__date').annotate(total=Count('id'))
+    )
+    for row in checkout_rows:
+        if row['checked_out_at__date'] in index:
+            checkouts[index[row['checked_out_at__date']]] = row['total']
+
+    source_labels = dict(GuestCheckinSession.BookingSource.choices)
+    by_source = {}
+    source_rows = (
+        stays.filter(check_in_date__gte=start, check_in_date__lte=today)
+        .values('check_in_date', 'booking_source').annotate(total=Count('id'))
+    )
+    for row in source_rows:
+        label = source_labels.get(row['booking_source'], row['booking_source'])
+        by_source.setdefault(label, [0] * len(days))[index[row['check_in_date']]] += row['total']
+
+    # Occupancy history: beds held by a stay each night (primary + extra
+    # beds) over today's bed count — historical bed counts aren't recorded.
+    total_beds = scope_queryset(request, Bed.objects.all(), field='room__property').count()
+    nights = [0] * len(days)
+    overlapping = (
+        stays.filter(check_in_date__lte=today, checkout_date__gt=start)
+        .annotate(extra_bed_total=Count('extra_beds'))
+        .values('check_in_date', 'checkout_date', 'checked_out_at', 'extra_bed_total')
+    )
+    for stay in overlapping:
+        end = stay['checkout_date']
+        if stay['checked_out_at']:
+            end = min(end, timezone.localtime(stay['checked_out_at']).date())
+        beds_held = 1 + stay['extra_bed_total']
+        day = max(stay['check_in_date'], start)
+        while day < end and day <= today:
+            nights[index[day]] += beds_held
+            day += timedelta(days=1)
+    occupancy = [round(min(n / total_beds, 1) * 100, 1) if total_beds else 0 for n in nights]
+
+    return {
+        'days': [day.isoformat() for day in days],
+        'revenue': [revenue_by_day.get(day, 0.0) for day in revenue_days],
+        'pos_revenue': [pos_by_day.get(day, 0.0) for day in days],
+        'by_method': by_method,
+        'checkins': checkins,
+        'checkouts': checkouts,
+        'by_source': dict(sorted(by_source.items(), key=lambda item: -sum(item[1]))),
+        'occupancy': occupancy,
+        'total_beds': total_beds,
+    }
+
+
+def _room_board(request):
+    """Every active room with its beds' states, for the room heat-grid."""
+    rooms = scope_queryset(request, Room.objects.filter(is_active=True).prefetch_related('beds')).order_by('name')
+    return [
+        {
+            'name': room.name,
+            'gender': room.get_dorm_gender_display(),
+            'beds': [{'label': bed.label, 'status': bed.status} for bed in sorted(room.beds.all(), key=lambda b: b.label)],
+        }
+        for room in rooms
+    ]
+
+
 @role_required(*ALL_STAFF_ROLES)
 def home(request):
     profile = getattr(request.user, 'staff_profile', None)
@@ -234,8 +374,11 @@ def home(request):
     }
     context['revenue_week_total'] = sum(context['revenue_week'])
     context['revenue_delta'] = float(context['today_revenue']) - context['revenue_yesterday']
+    context['revenue_delta_abs'] = abs(context['revenue_delta'])
     context['checkins_delta'] = context['today_checkins_count'] - context['checkins_yesterday']
     context['checkouts_delta'] = context['today_checkouts_count'] - context['checkouts_yesterday']
+    context['analytics'] = _dashboard_analytics(request, today)
+    context['room_board'] = _room_board(request)
     return render(request, 'core/home.html', context)
 
 

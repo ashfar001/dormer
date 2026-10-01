@@ -20,3 +20,7 @@ private_media/
 # Local DB backups
 *.sqlite3.bak
 *.bak
+
+# /brag launch-video renders — local only, never deployed
+brag-output/
+brag-output-*/

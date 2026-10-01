@@ -1,5 +1,6 @@
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -49,12 +50,18 @@ def add_booking(request):
     property_obj = request.active_property
     form = BookingForm(request.POST or None, property=property_obj)
     if request.method == 'POST' and form.is_valid():
-        booking = form.save(commit=False)
-        booking.property = property_obj
-        booking.created_by = request.user
-        booking.full_clean()
-        booking.save()
-        messages.success(request, 'Booking created.')
+        with transaction.atomic():
+            booking = form.save(commit=False)
+            if form.is_new_guest:
+                booking.guest = form.create_new_guest()
+            booking.property = property_obj
+            booking.created_by = request.user
+            booking.full_clean()
+            booking.save()
+        if form.is_new_guest:
+            messages.success(request, f'Booking created and {booking.guest.name} registered (ticket {booking.guest.ticket_code}).')
+        else:
+            messages.success(request, 'Booking created.')
         return redirect('bookings:dashboard')
     return render(request, 'bookings/booking_form.html', {'form': form})
 

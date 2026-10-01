@@ -1,65 +1,88 @@
 {% extends "core/base.html" %}
 {% block title %}Loyalty & Discounts - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Configuration</p>
-    <h1>Loyalty & Discounts</h1>
-    <p>Tiers, eligible booking sources, and redemption history for the guest loyalty program.</p>
-  </div>
-  <a class="button primary compact" href="{% url 'loyalty:admin-tier-add' %}"><i data-lucide="plus"></i> Add Tier</a>
-</section>
-
-{% include "core/partials/settings_tabs.html" with active_tab="loyalty" %}
-
-<section class="kpi-grid">
-  <article class="kpi-card"><small>Active Tiers</small><strong>{{ active_tier_count }}</strong><span>currently earnable</span></article>
-  <article class="kpi-card good"><small>Eligible Guests</small><strong>{{ eligible_guest_count }}</strong><span>qualify for a tier today</span></article>
-  <article class="kpi-card urgent"><small>Discounts Today</small><strong>{{ redeemed_today_count }}</strong><span>₹{{ redeemed_today_value }} redeemed</span></article>
-  <article class="kpi-card"><small>This Month</small><strong>₹{{ redeemed_month_value }}</strong><span>{{ redeemed_month_count }} redemptions</span></article>
-</section>
-
-<section class="ops-grid">
-  <article class="panel">
-    <div class="panel-head"><div><h2>Recent Redemptions</h2><p>Latest verified loyalty discounts, most recent first.</p></div></div>
-    <div class="pms-table-wrap">
-      <table class="pms-table">
-        <thead><tr><th>Guest</th><th>Tier</th><th>Discount</th><th>Amount</th><th>Staff</th><th>When</th></tr></thead>
-        <tbody>
-        {% for r in recent_redemptions %}
-          <tr>
-            <td><strong>{{ r.guest.name }}</strong> <small class="mono-cell">{{ r.guest.mobile_number }}</small></td>
-            <td>{{ r.tier.name }}</td>
-            <td>{{ r.discount_percent_applied }}%</td>
-            <td>₹{{ r.discount_amount|default:"0.00" }}</td>
-            <td>{{ r.redeemed_by.get_username|default:"—" }}</td>
-            <td>{{ r.redeemed_at|date:"d M H:i" }}</td>
-          </tr>
-        {% empty %}
-          <tr><td colspan="6"><p class="empty">No redemptions yet.</p></td></tr>
-        {% endfor %}
-        </tbody>
-      </table>
+<div class="ui-page pg-fin pg-loyalty">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Configuration</p>
+      <h1>Loyalty &amp; Discounts</h1>
+      <p class="ui-sub">Tiers, eligible booking sources, and redemption history for the guest loyalty program.</p>
     </div>
-  </article>
+    <div class="ui-actions">
+      <a class="ui-btn primary" href="{% url 'loyalty:admin-tier-add' %}"><i data-lucide="plus"></i> Add Tier</a>
+    </div>
+  </header>
 
-  <aside class="ops-right">
-    <article class="panel">
-      <div class="panel-head"><div><h2>Manage</h2></div></div>
-      <nav class="dash-quick-links">
-        <a href="{% url 'loyalty:admin-tiers' %}"><i data-lucide="layers"></i> Manage Tiers →</a>
-        <a href="{% url 'loyalty:admin-sources' %}"><i data-lucide="git-branch"></i> Eligibility Settings →</a>
-        <a href="{% url 'loyalty:admin-redemptions' %}"><i data-lucide="history"></i> Redemption History →</a>
-      </nav>
+  {% include "core/partials/settings_tabs.html" with active_tab="loyalty" %}
+
+  <section class="ui-kpis" aria-label="Loyalty at a glance">
+    <a class="ui-kpi" href="{% url 'loyalty:admin-tiers' %}">
+      <span class="ui-kpi-label"><i data-lucide="layers"></i> Active tiers</span>
+      <span class="ui-kpi-value">{{ active_tier_count }}</span>
+      <span class="ui-kpi-sub">currently earnable</span>
+    </a>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="users-round"></i> Eligible guests</span>
+      <span class="ui-kpi-value">{{ eligible_guest_count }}</span>
+      <span class="ui-kpi-sub">qualify for a tier today</span>
+    </div>
+    <a class="ui-kpi" href="{% url 'loyalty:admin-redemptions' %}">
+      <span class="ui-kpi-label"><i data-lucide="badge-percent"></i> Discounts today</span>
+      <span class="ui-kpi-value">{{ redeemed_today_count }}</span>
+      <span class="ui-kpi-sub">₹{{ redeemed_today_value }} redeemed</span>
+    </a>
+    <a class="ui-kpi" href="{% url 'loyalty:admin-redemptions' %}">
+      <span class="ui-kpi-label"><i data-lucide="calendar-range"></i> This month</span>
+      <span class="ui-kpi-value">₹{{ redeemed_month_value }}</span>
+      <span class="ui-kpi-sub">{{ redeemed_month_count }} redemptions</span>
+    </a>
+  </section>
+
+  <div class="ui-grid main-side">
+    <article class="ui-card flush">
+      <div class="ui-card-head">
+        <div><h2>Recent redemptions</h2><p>Latest verified loyalty discounts, most recent first.</p></div>
+        <a href="{% url 'loyalty:admin-redemptions' %}">History <i data-lucide="arrow-up-right"></i></a>
+      </div>
+      <div class="ui-table-wrap">
+        <table class="ui-table">
+          <thead><tr><th>Guest</th><th>Tier</th><th class="num">Discount</th><th class="num">Amount</th><th>Staff</th><th>When</th></tr></thead>
+          <tbody>
+          {% for r in recent_redemptions %}
+            <tr>
+              <td><span class="ui-cell-title">{{ r.guest.name }}</span><span class="ui-cell-sub mono-cell">{{ r.guest.mobile_number }}</span></td>
+              <td><span class="ui-tag primary">{{ r.tier.name }}</span></td>
+              <td class="num">{{ r.discount_percent_applied }}%</td>
+              <td class="num">₹{{ r.discount_amount|default:"0.00" }}</td>
+              <td>{{ r.redeemed_by.get_username|default:"—" }}</td>
+              <td class="ui-muted">{{ r.redeemed_at|date:"d M H:i" }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6"><div class="ui-empty"><i data-lucide="badge-percent"></i><strong>No redemptions yet.</strong></div></td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
     </article>
-    <article class="panel">
-      <div class="panel-head"><div><h2>Most-Used Tier</h2></div></div>
-      {% if most_used_tier %}
-        <p><span class="pill good">{{ most_used_tier }}</span></p>
-      {% else %}
-        <p class="empty">No redemptions yet.</p>
-      {% endif %}
-    </article>
-  </aside>
-</section>
+
+    <aside class="ui-stack">
+      <article class="ui-card">
+        <div class="ui-card-head"><div><h2>Manage</h2></div></div>
+        <nav class="ui-list" aria-label="Loyalty settings">
+          <a class="ui-list-row" href="{% url 'loyalty:admin-tiers' %}"><span class="ui-avatar"><i data-lucide="layers"></i></span><div><span class="ui-cell-title">Manage Tiers</span><span class="ui-cell-sub">Thresholds and discount percentages</span></div><i data-lucide="chevron-right" class="fin-chev"></i></a>
+          <a class="ui-list-row" href="{% url 'loyalty:admin-sources' %}"><span class="ui-avatar"><i data-lucide="git-branch"></i></span><div><span class="ui-cell-title">Eligibility Settings</span><span class="ui-cell-sub">Which booking sources qualify</span></div><i data-lucide="chevron-right" class="fin-chev"></i></a>
+          <a class="ui-list-row" href="{% url 'loyalty:admin-redemptions' %}"><span class="ui-avatar"><i data-lucide="history"></i></span><div><span class="ui-cell-title">Redemption History</span><span class="ui-cell-sub">Every request and its outcome</span></div><i data-lucide="chevron-right" class="fin-chev"></i></a>
+        </nav>
+      </article>
+      <article class="ui-card">
+        <div class="ui-card-head"><div><h2>Most-used tier</h2></div></div>
+        {% if most_used_tier %}
+          <p><span class="ui-tag good"><i data-lucide="trophy"></i> {{ most_used_tier }}</span></p>
+        {% else %}
+          <p class="ui-muted">No redemptions yet.</p>
+        {% endif %}
+      </article>
+    </aside>
+  </div>
+</div>
 {% endblock %}

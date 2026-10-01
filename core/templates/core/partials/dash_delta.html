@@ -1,0 +1,3 @@
+{% if delta > 0 %}<span class="dash-delta up"><i data-lucide="trending-up"></i>+{% if money %}₹{{ delta|floatformat:0 }}{% else %}{{ delta }}{% endif %} vs yesterday</span>
+{% elif delta < 0 %}<span class="dash-delta down"><i data-lucide="trending-down"></i>{% if money %}−₹{{ delta_abs|floatformat:0 }}{% else %}{{ delta }}{% endif %} vs yesterday</span>
+{% else %}<span class="dash-delta flat">Same as yesterday</span>{% endif %}

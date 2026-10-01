@@ -1,12 +1,25 @@
 {% extends "core/base.html" %}
 {% block title %}Request Leave - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header"><div><p class="section-kicker">My Work</p><h1>Request Leave</h1></div></section>
-<section class="premium-card form-card-narrow">
-  <form method="post" class="ds-form">
-    {% csrf_token %}
-    {% include "core/partials/form_fields.html" %}
-    <button class="button primary" type="submit"><i data-lucide="calendar-plus"></i> Submit request</button>
-  </form>
-</section>
+<div class="ui-page pg-att pg-att-form">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'attendance:my_attendance' %}"><i data-lucide="arrow-left"></i> My attendance</a>
+      <p class="ui-eyebrow">My Work</p>
+      <h1>Request Leave</h1>
+      <p class="ui-sub">Your manager will approve or reject the request.</p>
+    </div>
+  </header>
+
+  <section class="ui-card pg-att-narrow">
+    <form method="post" class="ui-form ds-form">
+      {% csrf_token %}
+      {% include "core/partials/form_fields.html" %}
+      <div class="ui-form-actions">
+        <a class="ui-btn subtle" href="{% url 'attendance:my_attendance' %}">Cancel</a>
+        <button class="ui-btn primary" type="submit"><i data-lucide="calendar-plus"></i> Submit request</button>
+      </div>
+    </form>
+  </section>
+</div>
 {% endblock %}

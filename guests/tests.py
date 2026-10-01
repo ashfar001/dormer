@@ -473,6 +473,47 @@ class FolioTests(DormerPMSTestCase):
         self.assertEqual(folio['amount_paid'], 20)
         self.assertEqual(folio['balance_due'], 1040)  # only the pending 40 + room remain owed
 
+    def test_returning_guest_old_stay_money_does_not_leak_into_new_stay(self):
+        """A previous visit's payment and paid POS bill must not change the
+        new stay's bill (it used to show a negative balance due)."""
+        from finance.models import Payment
+        from inventory.models import GuestPurchase
+        from .billing import build_folio, stay_payments, stay_purchases
+        from .services import compute_stay_balance
+
+        old_stay = GuestStay.objects.create(
+            guest=self.guest, property=self.property, status=GuestStay.Status.CHECKED_OUT,
+            check_in_date=self.stay.check_in_date - timedelta(days=30),
+            checkout_date=self.stay.check_in_date - timedelta(days=28),
+            checked_out_at=timezone.now() - timedelta(days=28),
+            guest_count=1, purpose_of_visit='Tourism', room_price=900,
+        )
+        old_payment = Payment.objects.create(
+            property=self.property, guest=self.guest, stay=old_stay, amount=2796,
+            method=Payment.Method.CASH, status=Payment.Status.COLLECTED,
+            paid_at=timezone.now() - timedelta(days=28),
+        )
+        # The collected POS bill was bought during the old visit.
+        GuestPurchase.objects.filter(pk=self.collected_purchase.pk).update(
+            created_at=timezone.now() - timedelta(days=29),
+        )
+
+        self.assertNotIn(old_payment, stay_payments(self.stay))
+        self.assertNotIn(self.collected_purchase.pk, stay_purchases(self.stay).values_list('pk', flat=True))
+        self.assertIn(self.pending_purchase.pk, stay_purchases(self.stay).values_list('pk', flat=True))
+
+        folio = build_folio(self.stay, purchase_statuses=[GuestPurchase.PaymentStatus.PENDING])
+        grand_total, _paid, balance = compute_stay_balance(self.stay)
+        self.assertEqual(folio['amount_paid'], 0)
+        self.assertEqual(folio['balance_due'], 1040)
+        self.assertEqual(folio['balance_due'], balance)
+        self.assertEqual(build_folio(self.stay)['purchase_total'], 40)
+
+        self.client.login(username='reception', password='pass12345')
+        page = self.client.get(reverse('reception:stay_detail', args=[self.stay.pk]))
+        self.assertEqual(page.context['balance_due'], 1040)
+        self.assertNotIn(old_payment, list(page.context['payments']))
+
     def test_folio_groups_purchases_by_category_label(self):
         from .billing import build_folio
 
@@ -522,8 +563,9 @@ class GuestRegisterQueryCountTests(DormerPMSTestCase):
         # per row (400+ queries for 100 guests). 30 = 27 plus three bulk
         # fetches added once for the whole page (not per guest) to compute
         # the loyalty badge: active LoyaltyDiscountTier rows,
-        # LoyaltyBookingSourceRule rows, and completed-stay counts.
-        with self.assertNumQueries(30):
+        # LoyaltyBookingSourceRule rows, and completed-stay counts. 31 adds
+        # the sidebar's Guest POS open-bill badge count (once per page).
+        with self.assertNumQueries(31):
             self.client.get(reverse('reception:guest_register'))
 
 
@@ -2025,3 +2067,91 @@ class QrFlowUncahngedByDeskCheckinTests(DormerPMSTestCase):
         session = GuestCheckinSession.objects.get(mobile_number='+919900011122')
         self.assertEqual(session.checkin_source, GuestCheckinSession.CheckinSource.GUEST_QR)
         self.assertIsNone(session.created_by)
+
+
+class GuestTicketTests(DormerPMSTestCase):
+    def test_every_guest_gets_a_unique_readable_ticket(self):
+        from .models import TICKET_ALPHABET
+        other = Guest.objects.create(
+            name='Ravi', mobile_number='8888888888', address='x', nationality='Indian',
+            gender=Guest.Gender.MALE, id_type='Passport', id_number='R1',
+        )
+        self.assertEqual(len(self.guest.ticket_code), 6)
+        self.assertTrue(set(self.guest.ticket_code) <= set(TICKET_ALPHABET))
+        self.assertNotEqual(self.guest.ticket_code, other.ticket_code)
+        code = other.ticket_code
+        other.name = 'Ravi K'
+        other.save()
+        other.refresh_from_db()
+        self.assertEqual(other.ticket_code, code)
+
+    def test_guest_register_shows_and_searches_by_ticket(self):
+        self.client.login(username='reception', password='pass12345')
+        code = self.guest.ticket_code
+        loose = f'#{code[:3].lower()}-{code[3:].lower()}'
+        response = self.client.get(reverse('reception:guest_register'), {'q': loose})
+        self.assertContains(response, 'Guest Ticket')
+        self.assertContains(response, code)
+        self.assertIn(self.guest, list(response.context['guests']))
+
+    def test_sidebar_links_to_guest_pos(self):
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.get(reverse('reception:guest_register'))
+        self.assertContains(response, 'title="Guest POS"')
+
+
+class CheckinPaymentAtApprovalTests(DormerPMSTestCase):
+    """Marking a stay Paid / Partial at check-in records real money, so the
+    stay's bill and its payment status always agree."""
+
+    def _approve(self, **kwargs):
+        approve_checkin(self.session, self.bed.pk, self.user, room_price=1000, **kwargs)
+        self.stay.refresh_from_db()
+
+    def test_paid_records_the_full_room_charge_and_clears_the_balance(self):
+        from finance.models import Payment
+        from .billing import build_folio
+        from inventory.models import GuestPurchase
+
+        self._approve(payment_status=GuestStay.PaymentStatus.PAID, payment_method='upi')
+
+        payment = Payment.objects.get(stay=self.stay)
+        self.assertEqual(payment.amount, self.stay.room_charge_total)
+        self.assertEqual(payment.method, Payment.Method.UPI)
+        self.assertEqual(payment.reference, 'Collected at check-in')
+        self.assertEqual(self.stay.payment_status, GuestStay.PaymentStatus.PAID)
+        folio = build_folio(self.stay, purchase_statuses=[GuestPurchase.PaymentStatus.PENDING])
+        self.assertEqual(folio['balance_due'], 0)
+
+    def test_paid_with_a_smaller_amount_becomes_partial(self):
+        self._approve(payment_status=GuestStay.PaymentStatus.PAID, amount_paid=400)
+        self.assertEqual(self.stay.payment_status, GuestStay.PaymentStatus.PARTIAL)
+        self.assertEqual(self.stay.payments.get().amount, 400)
+
+    def test_partial_needs_an_amount(self):
+        with self.assertRaises(ValidationError):
+            self._approve(payment_status=GuestStay.PaymentStatus.PARTIAL)
+
+    def test_unpaid_records_nothing(self):
+        self._approve(payment_status=GuestStay.PaymentStatus.UNPAID, amount_paid=500)
+        self.assertFalse(self.stay.payments.exists())
+        self.assertEqual(self.stay.payment_status, GuestStay.PaymentStatus.UNPAID)
+
+    def test_approve_view_passes_amount_and_method_through(self):
+        self.client.login(username='reception', password='pass12345')
+        response = self.client.post(reverse('reception:approve', args=[self.session.pk]), {
+            'booking_source': GuestCheckinSession.BookingSource.WALK_IN,
+            'booking_source_other': '',
+            'room_price': '1000',
+            'bed': self.bed.pk,
+            'payment_status': GuestStay.PaymentStatus.PARTIAL,
+            'amount_paid': '250',
+            'payment_method': 'card',
+            'notes': '',
+        })
+        self.assertRedirects(response, reverse('reception:dashboard'))
+        self.stay.refresh_from_db()
+        payment = self.stay.payments.get()
+        self.assertEqual(payment.amount, 250)
+        self.assertEqual(payment.method, 'card')
+        self.assertEqual(self.stay.payment_status, GuestStay.PaymentStatus.PARTIAL)

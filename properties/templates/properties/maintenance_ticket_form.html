@@ -23,7 +23,7 @@
         {% if form.non_field_errors %}<p class="ds-field-error">{{ form.non_field_errors|join:", " }}</p>{% endif %}
 
         <div class="ds-field">
-          {{ form.bed.label_tag }}
+          <label for="{{ form.bed.id_for_label }}">{{ form.bed.label }}</label>
           {{ form.bed }}
           {% if form.bed.errors %}<p class="ds-field-error">{{ form.bed.errors|join:", " }}</p>{% endif %}
         </div>
@@ -43,7 +43,7 @@
         </div>
 
         <div class="ds-field">
-          {{ form.description.label_tag }}
+          <label for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
           <div class="quick-tags" data-fill-target="#{{ form.description.id_for_label }}">
             <button type="button" class="chip-link" data-fill-text="AC / cooling issue — ">AC / Cooling</button>
             <button type="button" class="chip-link" data-fill-text="Electrical fault — ">Electrical</button>
@@ -92,31 +92,39 @@
 </div>
 
 {% else %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Property Operations</p>
-    <h1>{{ title }}</h1>
-    <p>Flag a bed as out of service and route the issue to whoever's on maintenance duty.</p>
-  </div>
-</section>
+<div class="ui-page pg-maint-form">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'core:maintenance' %}"><i data-lucide="arrow-left"></i> Back to maintenance</a>
+      <p class="ui-eyebrow">Property Operations</p>
+      <h1>{{ title }}</h1>
+      <p class="ui-sub">Flag a bed as out of service and route the issue to whoever's on maintenance duty.</p>
+    </div>
+  </header>
 
 {% if not form.fields.bed.queryset.exists %}
-  <section class="premium-card"><p class="empty">Every bed at this property is already flagged for maintenance.</p></section>
+  <section class="ui-card">
+    <div class="ui-empty">
+      <i data-lucide="check-check"></i>
+      <strong>All clear</strong>
+      <p class="empty">Every bed at this property is already flagged for maintenance.</p>
+    </div>
+  </section>
 {% else %}
-<section class="ops-grid">
-  <article class="panel">
-    <div class="panel-head"><div><h2>Ticket Details</h2><p>The bed is blocked the moment this ticket is logged.</p></div></div>
-    <form method="post" class="ds-form maintenance-ticket-form">
+<div class="ui-grid main-side">
+  <section class="ui-card">
+    <div class="ui-card-head"><div><h2>Ticket Details</h2><p>The bed is blocked the moment this ticket is logged.</p></div></div>
+    <form method="post" class="ds-form ui-form maintenance-ticket-form">
       {% csrf_token %}
-      {% if form.non_field_errors %}<p class="ds-field-error">{{ form.non_field_errors|join:", " }}</p>{% endif %}
+      {% if form.non_field_errors %}<div class="ui-alert bad"><i data-lucide="circle-alert"></i><p class="ds-field-error">{{ form.non_field_errors|join:", " }}</p></div>{% endif %}
 
-      <div class="ds-field">
-        {{ form.bed.label_tag }}
+      <div class="ds-field ui-field">
+        <label for="{{ form.bed.id_for_label }}">{{ form.bed.label }}</label>
         {{ form.bed }}
         {% if form.bed.errors %}<p class="ds-field-error">{{ form.bed.errors|join:", " }}</p>{% endif %}
       </div>
 
-      <div class="ds-field">
+      <div class="ds-field ui-field">
         <label>Priority</label>
         <div class="priority-picker">
           {% for radio in form.priority %}
@@ -130,8 +138,8 @@
         {% if form.priority.errors %}<p class="ds-field-error">{{ form.priority.errors|join:", " }}</p>{% endif %}
       </div>
 
-      <div class="ds-field">
-        {{ form.description.label_tag }}
+      <div class="ds-field ui-field">
+        <label for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
         <div class="quick-tags" data-fill-target="#{{ form.description.id_for_label }}">
           <button type="button" class="chip-link" data-fill-text="AC / cooling issue — ">AC / Cooling</button>
           <button type="button" class="chip-link" data-fill-text="Electrical fault — ">Electrical</button>
@@ -145,30 +153,34 @@
         {% if form.description.errors %}<p class="ds-field-error">{{ form.description.errors|join:", " }}</p>{% endif %}
       </div>
 
-      <button class="button primary" type="submit"><i data-lucide="wrench"></i> Log ticket</button>
+      <div class="ui-form-actions">
+        <a class="ui-btn subtle" href="{% url 'core:maintenance' %}">Cancel</a>
+        <button class="ui-btn primary" type="submit"><i data-lucide="wrench"></i> Log ticket</button>
+      </div>
     </form>
-  </article>
+  </section>
 
-  <aside class="ops-right">
-    <article class="panel">
-      <div class="panel-head"><div><h2>Reporting As</h2></div></div>
-      <dl class="detail-list">
-        <dt>Staff</dt><dd>{{ user.get_username }}{% if user.staff_profile %} — {{ user.staff_profile.get_role_display }}{% endif %}</dd>
-        <dt>Property</dt><dd>{{ current_property.name|default:"—" }}</dd>
-        <dt>Logged</dt><dd>{% now "d M Y, H:i" %}</dd>
+  <aside class="ui-stack">
+    <section class="ui-card">
+      <div class="ui-card-head"><div><h2>Reporting As</h2></div></div>
+      <dl class="ui-dl pg-maint-facts">
+        <div><dt>Staff</dt><dd>{{ user.get_username }}{% if user.staff_profile %} — {{ user.staff_profile.get_role_display }}{% endif %}</dd></div>
+        <div><dt>Property</dt><dd>{{ current_property.name|default:"—" }}</dd></div>
+        <div><dt>Logged</dt><dd>{% now "d M Y, H:i" %}</dd></div>
       </dl>
-    </article>
+    </section>
 
-    <article class="panel">
-      <div class="panel-head"><div><h2>Priority Guide</h2><p>How fast this needs to be picked up.</p></div></div>
-      <ul class="priority-guide">
-        <li><b class="status-badge danger-status">High</b> Bed unsafe or unusable — fix today, guests can't be placed here.</li>
-        <li><b class="status-badge warn">Medium</b> Usable but degraded — fix within 48 hours.</li>
-        <li><b class="status-badge good-status">Low</b> Cosmetic or minor — schedule with routine upkeep.</li>
+    <section class="ui-card">
+      <div class="ui-card-head"><div><h2>Priority Guide</h2><p>How fast this needs to be picked up.</p></div></div>
+      <ul class="pg-maint-guide">
+        <li><span class="ui-tag bad">High</span><span>Bed unsafe or unusable — fix today, guests can't be placed here.</span></li>
+        <li><span class="ui-tag warn">Medium</span><span>Usable but degraded — fix within 48 hours.</span></li>
+        <li><span class="ui-tag good">Low</span><span>Cosmetic or minor — schedule with routine upkeep.</span></li>
       </ul>
-    </article>
+    </section>
   </aside>
-</section>
+</div>
 {% endif %}
+</div>
 {% endif %}
 {% endblock %}

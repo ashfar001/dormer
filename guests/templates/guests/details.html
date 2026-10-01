@@ -2,16 +2,22 @@
 {% load static %}
 {% block title %}Guest Details - Dormer Community{% endblock %}
 {% block content %}
-<section class="ci-screen">
+<section class="ci-screen gf">
   <div class="ci-card">
-    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+    <header class="gf-brand">
+      <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+      <span class="ui-tag primary"><i data-lucide="lock-keyhole"></i> Secure check-in</span>
+    </header>
 
-    <nav class="ci-steps" aria-label="Check-in progress">
-      <span class="ci-step done"><i data-lucide="check"></i>Mobile</span>
-      <span class="ci-step done"><i data-lucide="check"></i>OTP</span>
-      <span class="ci-step active">Details</span>
-      <span class="ci-step">ID</span>
-    </nav>
+    <div class="gf-progress">
+      <p class="gf-step-count">Step 3 of 4 &middot; Details</p>
+      <nav class="ci-steps" aria-label="Check-in progress">
+        <span class="ci-step done"><i data-lucide="check"></i>Mobile</span>
+        <span class="ci-step done"><i data-lucide="check"></i>OTP</span>
+        <span class="ci-step active" aria-current="step">Details</span>
+        <span class="ci-step">ID</span>
+      </nav>
+    </div>
 
     <div class="ci-body">
       <p class="ci-kicker">{{ session.property.name }}</p>

@@ -1,13 +1,25 @@
 {% extends "core/base.html" %}
 {% block title %}Daily Closing{% endblock %}
 {% block content %}
-<section class="screen-header"><div><p class="section-kicker">Finance</p><h1>Daily Closing</h1></div></section>
-<section class="premium-card form-card-narrow">
-  <p class="ds-field-help">Cash, UPI, and card totals are calculated automatically from today's collected payments and expenses — enter the till count below to check for a variance.</p>
-  <form method="post" class="ds-form" data-confirm="Close the register for today? This locks today's totals and cannot be reopened.">
-    {% csrf_token %}
-    {% include "core/partials/form_fields.html" %}
-    <button class="button primary" type="submit"><i data-lucide="lock"></i> Close day</button>
-  </form>
-</section>
+<div class="ui-page pg-fin pg-fin-form">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'finance:closing_list' %}"><i data-lucide="arrow-left"></i> Closings</a>
+      <p class="ui-eyebrow">Finance</p>
+      <h1>Daily Closing</h1>
+      <p class="ui-sub">Lock today's totals once payments and expenses are in.</p>
+    </div>
+  </header>
+  <section class="ui-card fin-form-card">
+    <p class="ui-alert info"><i data-lucide="info"></i><span>Cash, UPI, and card totals are calculated automatically from today's collected payments and expenses — enter the till count below to check for a variance.</span></p>
+    <form method="post" class="ds-form ui-form" data-confirm="Close the register for today? This locks today's totals and cannot be reopened.">
+      {% csrf_token %}
+      {% include "core/partials/form_fields.html" %}
+      <div class="ui-form-actions">
+        <a class="ui-btn" href="{% url 'finance:closing_list' %}">Cancel</a>
+        <button class="ui-btn primary" type="submit"><i data-lucide="lock"></i> Close day</button>
+      </div>
+    </form>
+  </section>
+</div>
 {% endblock %}

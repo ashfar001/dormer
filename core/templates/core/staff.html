@@ -1,62 +1,79 @@
 {% extends "core/base.html" %}
 {% block title %}Staff - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Management</p>
-    <h1>Staff Operations</h1>
-    <p>Staff roles, property access, latest activity, and operational accountability.</p>
-  </div>
-  <div class="header-actions">
-    <a class="button ghost compact" href="{% url 'accounts:staff_presets' %}"><i data-lucide="layout-template"></i> Manage presets</a>
-    <a class="button primary compact" href="{% url 'accounts:add_staff' %}"><i data-lucide="user-plus"></i> Add staff</a>
-  </div>
-</section>
-
-<section class="ops-grid">
-  <article class="panel">
-    <div class="panel-head"><div><h2>Staff Access</h2><p>Active operational users and property scope.</p></div></div>
-    <div class="pms-table-wrap">
-      <table class="pms-table settings-ledger">
-        <thead><tr><th>Staff</th><th>Role</th><th>Property</th><th>Last Seen</th><th>Status</th><th>Action</th></tr></thead>
-        <tbody>
-        {% for profile in staff_profiles %}
-          <tr>
-            <td><span class="guest-cell"><span class="avatar">{{ profile.user.username|first|upper }}</span><strong>{{ profile.user.username }}</strong></span></td>
-            <td>{{ profile.get_role_display }}</td>
-            <td>{{ profile.property.name|default:"No property assigned" }}</td>
-            <td>{{ profile.last_seen_at|date:"d M H:i"|default:"-" }}</td>
-            <td><b class="status-badge {% if profile.user.is_active %}good-status{% else %}danger-status{% endif %}">{% if profile.user.is_active %}Active{% else %}Deactivated{% endif %}</b></td>
-            <td class="table-actions">
-              <a class="review-button" href="{% url 'accounts:edit_staff' profile.pk %}">Edit</a>
-              {% if profile.user.is_active and profile.user != request.user %}
-                <form method="post" action="{% url 'accounts:deactivate_staff' profile.pk %}" style="display:contents" data-confirm="Deactivate {{ profile.user.username }}? They will no longer be able to log in.">
-                  {% csrf_token %}
-                  <button class="button ghost compact" type="submit">Deactivate</button>
-                </form>
-              {% endif %}
-            </td>
-          </tr>
-        {% empty %}
-          <tr><td colspan="6"><p class="empty">No staff profiles found.</p></td></tr>
-        {% endfor %}
-        </tbody>
-      </table>
+<div class="ui-page ca-page ca-staff">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Management</p>
+      <h1>Staff Operations</h1>
+      <p class="ui-sub">Staff roles, property access, latest activity, and operational accountability.</p>
     </div>
-    {% include "core/partials/pagination.html" with page_obj=staff_profiles %}
-  </article>
+    <div class="ui-actions">
+      <a class="ui-btn" href="{% url 'accounts:staff_presets' %}"><i data-lucide="layout-template"></i> Manage presets</a>
+      <a class="ui-btn primary" href="{% url 'accounts:add_staff' %}"><i data-lucide="user-plus"></i> Add staff</a>
+    </div>
+  </header>
 
-  <aside class="ops-right">
-    <article class="panel">
-      <div class="panel-head"><div><h2>Recent Staff Activity</h2><p>Latest audited PMS actions.</p></div></div>
-      <div class="activity-feed">
+  <div class="ui-grid main-side">
+    <section class="ui-card flush">
+      <div class="ui-card-head">
+        <div><h2>Staff Access</h2><p>Active operational users and property scope.</p></div>
+        <span class="ui-count" title="Total staff">{{ staff_profiles.paginator.count }}</span>
+      </div>
+      <div class="ui-table-wrap">
+        <table class="ui-table settings-ledger">
+          <thead><tr><th>Staff</th><th>Role</th><th>Property</th><th>Last Seen</th><th>Status</th><th class="ca-th-actions">Action</th></tr></thead>
+          <tbody>
+          {% for profile in staff_profiles %}
+            <tr>
+              <td>
+                <span class="ca-person">
+                  <span class="ui-avatar">{{ profile.user.username|first|upper }}</span>
+                  <span class="ui-cell-title">{{ profile.user.username }}</span>
+                </span>
+              </td>
+              <td>{{ profile.get_role_display }}</td>
+              <td>{% if profile.property %}{{ profile.property.name }}{% else %}<span class="ui-muted">No property assigned</span>{% endif %}</td>
+              <td class="ca-nowrap">{{ profile.last_seen_at|date:"d M H:i"|default:"-" }}</td>
+              <td>{% if profile.user.is_active %}<span class="ui-tag good">Active</span>{% else %}<span class="ui-tag bad">Deactivated</span>{% endif %}</td>
+              <td>
+                <div class="row-actions">
+                  <a class="ui-btn sm" href="{% url 'accounts:edit_staff' profile.pk %}"><i data-lucide="pencil"></i> Edit</a>
+                  {% if profile.user.is_active and profile.user != request.user %}
+                    <form method="post" action="{% url 'accounts:deactivate_staff' profile.pk %}" style="display:contents" data-confirm="Deactivate {{ profile.user.username }}? They will no longer be able to log in.">
+                      {% csrf_token %}
+                      <button class="ui-btn sm danger" type="submit">Deactivate</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6"><div class="ui-empty"><i data-lucide="users-round"></i><strong>No staff profiles found.</strong></div></td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "core/partials/pagination.html" with page_obj=staff_profiles %}
+    </section>
+
+    <aside class="ui-card">
+      <div class="ui-card-head"><div><h2>Recent Staff Activity</h2><p>Latest audited PMS actions.</p></div></div>
+      <div class="ui-list ca-feed">
         {% for event in recent_activity %}
-          <article><span class="feed-icon"><i data-lucide="shield-check"></i></span><div><strong>{{ event.actor.get_username|default:"System" }}</strong><p>{{ event.action }} / {{ event.object_label|default:event.property.name|default:"System" }}</p></div><time>{{ event.created_at|time:"H:i" }}</time></article>
+          <div class="ui-list-row">
+            <span class="ui-avatar"><i data-lucide="shield-check"></i></span>
+            <div>
+              <span class="ui-cell-title">{{ event.actor.get_username|default:"System" }}</span>
+              <span class="ui-cell-sub">{{ event.action }} / {% if event.object_label %}{{ event.object_label }}{% elif event.property %}{{ event.property.name }}{% else %}System{% endif %}</span>
+            </div>
+            <time class="ca-time">{{ event.created_at|time:"H:i" }}</time>
+          </div>
         {% empty %}
-          <p class="empty">No staff activity recorded.</p>
+          <div class="ui-empty"><i data-lucide="activity"></i>No staff activity recorded.</div>
         {% endfor %}
       </div>
-    </article>
-  </aside>
-</section>
+    </aside>
+  </div>
+</div>
 {% endblock %}

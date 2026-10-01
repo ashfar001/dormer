@@ -29,4 +29,7 @@ urlpatterns = [
     path('purchase/api/barcode/', views.pos_barcode_add, name='pos_barcode_add'),
     path('purchase/api/guests/', views.pos_guest_search, name='pos_guest_search'),
     path('purchase/api/sale/', views.pos_api_sale, name='pos_api_sale'),
+    path('purchase/api/open-bills/', views.pos_open_bills, name='pos_open_bills'),
+    path('purchase/api/open-bills/<int:guest_id>/', views.pos_open_bill_detail, name='pos_open_bill_detail'),
+    path('purchase/api/open-bills/<int:guest_id>/settle/', views.pos_settle_open_bill, name='pos_settle_open_bill'),
 ]

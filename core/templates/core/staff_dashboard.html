@@ -4,232 +4,250 @@
 {% block shell_class %} staff-home{% endblock %}
 
 {% block content %}
-<div class="sd">
+<div class="ui-page pg-staff">
 
-  {# ---- Greeting + attendance hero ------------------------------------ #}
-  <section class="sd-hero">
-    <div class="sd-greeting">
-      <p>{{ greeting }},</p>
-      <h1>{{ request.user.username }}</h1>
-      <p class="sd-greeting-sub">Here's what you need to focus on today.</p>
+  {# ---- Header -------------------------------------------------------- #}
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">{{ current_date|date:"l, j F Y" }}</p>
+      <h1>{{ greeting }}, {{ request.user.username }}</h1>
+      <p class="ui-sub">Here's what you need to focus on today.</p>
     </div>
-
-    <article class="sd-attend sd-attend--{{ hero.state }}">
-      <header>
-        <span class="sd-attend-mark" aria-hidden="true">
-          <i data-lucide="{% if hero.state == 'in' %}check{% elif hero.state == 'done' %}flag{% elif hero.state == 'disabled' %}circle-slash{% else %}clock{% endif %}"></i>
-        </span>
-        <div>
-          <small>Attendance</small>
-          <strong>
-            {% if hero.state == 'in' %}Checked In
-            {% elif hero.state == 'done' %}Checked Out
-            {% elif hero.state == 'unassigned' %}Not assigned
-            {% elif hero.state == 'disabled' %}Not required
-            {% else %}Not checked in{% endif %}
-          </strong>
-        </div>
-      </header>
-
-      {% if hero.state == 'in' or hero.state == 'done' %}
-        <p class="sd-attend-time">
-          {{ hero.record.clock_in_at|time:"h:i A" }}
-          {% if hero.record.clock_out_at %}<span>&rarr; {{ hero.record.clock_out_at|time:"h:i A" }}</span>{% endif %}
-        </p>
-      {% elif hero.state == 'unassigned' %}
-        <p class="sd-attend-note">Ask your manager to assign you to a property.</p>
-      {% elif hero.state == 'disabled' %}
-        <p class="sd-attend-note">Attendance tracking isn't required for your role.</p>
-      {% else %}
-        <p class="sd-attend-note">Clock in to start your day.</p>
-      {% endif %}
-
-      {% if hero.property %}
-        <p class="sd-attend-place">
-          <i data-lucide="map-pin"></i>{{ hero.property.name }}
-          {% if hero.geofenced %}<em>· within {{ hero.radius_m }}m</em>{% endif %}
-        </p>
-      {% endif %}
-
-      {% if hero.is_flagged %}
-        <p class="sd-attend-alert sd-attend-alert--flagged">
-          <i data-lucide="flag"></i> Are you still there? Clocked in since {{ hero.record.clock_in_at|time:"h:i A" }} — this shift has been flagged for your manager to review.
-        </p>
-      {% elif hero.is_stale %}
-        <p class="sd-attend-alert" data-attendance-stale
-           data-stale-property="{{ hero.property.name }}" data-stale-since="{{ hero.record.clock_in_at|time:'h:i A' }}">
-          <i data-lucide="alarm-clock"></i> Are you still there? You've been clocked in since {{ hero.record.clock_in_at|time:"h:i A" }} — clock out if your shift has ended.
-        </p>
-      {% endif %}
-
-      {% if hero.can_clock_in or hero.can_clock_out %}
-        <p class="sd-attend-error" id="status-{{ hero.assignment.property_id }}" role="status"></p>
-        {% if hero.can_clock_in %}
-          <button class="sd-attend-cta attendance-btn" type="button" data-action="clock-in"
-                  data-url="{% url 'attendance:clock_in' hero.assignment.property_id %}"
-                  data-csrf="{{ csrf_token }}" data-status-target="status-{{ hero.assignment.property_id }}"
-                  data-confirm="Check in at {{ hero.property.name }}?">
-            <i data-lucide="log-in"></i> Check In
-          </button>
-        {% else %}
-          <button class="sd-attend-cta ghost attendance-btn" type="button" data-action="clock-out"
-                  data-url="{% url 'attendance:clock_out' hero.assignment.property_id %}"
-                  data-csrf="{{ csrf_token }}" data-status-target="status-{{ hero.assignment.property_id }}"
-                  data-confirm="Check out of {{ hero.property.name }}?">
-            <i data-lucide="log-out"></i> Check Out
-          </button>
-        {% endif %}
-      {% endif %}
-
-      {% if hero.state != 'disabled' and hero.state != 'unassigned' %}
-        <button class="sd-attend-cta ghost" type="button" data-enable-push
-                data-save-url="{% url 'attendance:save_push_subscription' %}"
-                data-csrf="{{ csrf_token }}" data-vapid-key="{{ vapid_public_key }}">
-          <i data-lucide="bell"></i> Enable clock-out reminders
-        </button>
-        <p class="sd-attend-note" id="push-status" role="status"></p>
-      {% endif %}
-    </article>
-  </section>
-
-  {# ---- Today at a glance --------------------------------------------- #}
-  <section class="sd-section">
-    <h2 class="sd-h2">Today at a glance</h2>
-    <div class="sd-glance">
-      <article class="sd-stat">
-        <span class="sd-ico tone-primary"><i data-lucide="clock"></i></span>
-        <small>Work Hours</small>
-        <strong{% if hero.clock_in_epoch %} data-live-duration="{{ hero.clock_in_epoch }}"{% endif %}>{{ worked_display }}</strong>
-        <em>of {{ expected_hours }}h</em>
-        <span class="sd-bar"><i style="width:{{ worked_percent }}%"></i></span>
-      </article>
-
-      <article class="sd-stat">
-        <span class="sd-ico tone-success"><i data-lucide="clipboard-check"></i></span>
-        <small>Tasks</small>
-        <strong>{{ task_count }}</strong>
-        <em class="tone-success-text">{% if task_count %}pending{% else %}all clear{% endif %}</em>
-      </article>
-
-      {% if earnings %}
-        <article class="sd-stat">
-          <span class="sd-ico tone-accent"><i data-lucide="wallet"></i></span>
-          <small>You Collected</small>
-          <strong>&#8377;{{ earnings.total|floatformat:0 }}</strong>
-          <em class="tone-accent-text">{{ earnings.count }} payment{{ earnings.count|pluralize }}</em>
-        </article>
-      {% endif %}
-
-      <article class="sd-stat">
-        <span class="sd-ico tone-info"><i data-lucide="calendar-clock"></i></span>
-        <small>Shift</small>
-        {% if hero.record.clock_in_at %}
-          <strong>{{ hero.record.clock_in_at|time:"h:i" }}<i>{{ hero.record.clock_in_at|time:"A" }}</i></strong>
-          <em>{% if hero.record.clock_out_at %}to {{ hero.record.clock_out_at|time:"h:i A" }}{% else %}in progress{% endif %}</em>
-        {% else %}
-          <strong>&mdash;</strong>
-          <em>not started</em>
-        {% endif %}
-      </article>
+    <div class="ui-actions pg-staff-head-actions">
+      <a class="ui-btn" href="{% url 'attendance:payroll' %}"><i data-lucide="wallet"></i> Payroll</a>
+      <a class="ui-btn" href="{% url 'attendance:request_leave' %}"><i data-lucide="calendar-plus"></i> Request leave</a>
     </div>
-  </section>
+  </header>
 
-  {# ---- Today's tasks -------------------------------------------------- #}
-  <section class="sd-section" id="tasks">
-    <h2 class="sd-h2">Today's Tasks</h2>
-    {% if tasks %}
-      <div class="sd-list">
-        {% for task in tasks %}
-          <a class="sd-row" href="{% url task.url %}">
-            <span class="sd-ico tone-{{ task.tone }}"><i data-lucide="{{ task.icon }}"></i></span>
-            <span class="sd-row-body">
-              <strong>{{ task.title }}</strong>
-              <small>{{ task.meta }}</small>
-            </span>
-            <b class="sd-pri sd-pri--{{ task.priority }}">
-              {% if task.priority == 'high' %}High Priority{% elif task.priority == 'medium' %}Medium{% else %}Low{% endif %}
-            </b>
-            <i data-lucide="chevron-right" class="sd-chev"></i>
-          </a>
-        {% endfor %}
-      </div>
-    {% else %}
-      <div class="sd-empty">
-        <span class="sd-ico tone-success"><i data-lucide="check-check"></i></span>
-        <strong>Nothing pending</strong>
-        <p>Your queue is clear. New work will show up here as it arrives.</p>
-      </div>
-    {% endif %}
-  </section>
+  <div class="pg-staff-grid">
 
-  {# ---- Payroll & payout ------------------------------------------------ #}
-  <section class="sd-section" id="payroll">
-    <div class="sd-section-head">
-      <h2 class="sd-h2">Payroll &amp; Payout</h2>
-      <a class="sd-link" href="{% url 'attendance:payroll' %}">View details <i data-lucide="chevron-right"></i></a>
-    </div>
-
-    <article class="sd-payroll">
-      <span class="sd-payroll-mark" aria-hidden="true"><i data-lucide="wallet"></i></span>
-      <div class="sd-payroll-body">
-        {% if payroll.payout %}
-          <small>This Month Earnings</small>
-          <strong>&#8377;{{ payroll.payout.earned|floatformat:0 }}</strong>
-          <em>
-            &#8377;{{ payroll.payout.paid|floatformat:0 }} paid
-            {% if payroll.payout.last_paid_on %}on {{ payroll.payout.last_paid_on|date:"d M Y" }}{% endif %}
-            · &#8377;{{ payroll.payout.pending|floatformat:0 }} pending
-          </em>
-        {% else %}
-          <small>{{ payroll.month_label }} &middot; completed hours</small>
-          <strong>{{ payroll.month_hours }}h</strong>
-          <em>
-            {{ payroll.days_present }} day{{ payroll.days_present|pluralize }} present
-            {% if hero.state == 'in' %}&middot; today still running{% else %}&middot; {{ payroll.week_hours }}h this week{% endif %}
-          </em>
-        {% endif %}
+    {# ---- Today at a glance (KPI strip) -------------------------------- #}
+    <section class="ui-kpis pg-staff-kpis" aria-label="Today at a glance">
+      <div class="ui-kpi">
+        <span class="ui-kpi-label"><i data-lucide="clock"></i> Work hours</span>
+        <span class="ui-kpi-value"><strong{% if hero.clock_in_epoch %} data-live-duration="{{ hero.clock_in_epoch }}"{% endif %}>{{ worked_display }}</strong><small>of {{ expected_hours }}h</small></span>
+        <span class="pg-staff-meter" role="img" aria-label="{{ worked_percent }}% of expected hours"><i style="width:{{ worked_percent }}%"></i></span>
       </div>
-      <a class="sd-payroll-cta" href="{% url 'attendance:payroll' %}">
-        {% if payroll.payout %}Payout History{% else %}Timesheet{% endif %} <i data-lucide="chevron-right"></i>
+      <a class="ui-kpi" href="#tasks">
+        <span class="ui-kpi-label"><i data-lucide="clipboard-check"></i> Tasks</span>
+        <span class="ui-kpi-value"><strong>{{ task_count }}</strong></span>
+        <span class="ui-kpi-sub">{% if task_count %}pending{% else %}<span class="ui-tag good">all clear</span>{% endif %}</span>
       </a>
-      {% if not payroll.payout %}
-        <p class="sd-payroll-note">Payout tracking isn't configured yet — this shows your verified hours.</p>
+      {% if earnings %}
+        <div class="ui-kpi">
+          <span class="ui-kpi-label"><i data-lucide="wallet"></i> You collected</span>
+          <span class="ui-kpi-value"><strong>&#8377;{{ earnings.total|floatformat:0 }}</strong></span>
+          <span class="ui-kpi-sub">{{ earnings.count }} payment{{ earnings.count|pluralize }}</span>
+        </div>
       {% endif %}
-    </article>
-  </section>
-
-  {# ---- Important alerts ------------------------------------------------ #}
-  {% if alerts %}
-    <section class="sd-section">
-      <h2 class="sd-h2">Important Alerts</h2>
-      <div class="sd-list">
-        {% for alert in alerts %}
-          <a class="sd-alert sd-alert--{{ alert.tone }}" href="{% url alert.url %}">
-            <span class="sd-ico tone-{{ alert.tone }}"><i data-lucide="{{ alert.icon }}"></i></span>
-            <span class="sd-row-body">
-              <strong>{{ alert.title }}</strong>
-              <small>{{ alert.detail }}</small>
-            </span>
-            <i data-lucide="chevron-right" class="sd-chev"></i>
-          </a>
-        {% endfor %}
+      <div class="ui-kpi">
+        <span class="ui-kpi-label"><i data-lucide="calendar-clock"></i> Shift</span>
+        {% if hero.record.clock_in_at %}
+          <span class="ui-kpi-value"><strong>{{ hero.record.clock_in_at|time:"h:i" }}</strong><small>{{ hero.record.clock_in_at|time:"A" }}</small></span>
+          <span class="ui-kpi-sub">{% if hero.record.clock_out_at %}to {{ hero.record.clock_out_at|time:"h:i A" }}{% else %}in progress{% endif %}</span>
+        {% else %}
+          <span class="ui-kpi-value"><strong>&mdash;</strong></span>
+          <span class="ui-kpi-sub">not started</span>
+        {% endif %}
       </div>
     </section>
-  {% endif %}
 
-  {# ---- Quick actions ---------------------------------------------------- #}
-  <section class="sd-section">
-    <h2 class="sd-h2">Quick Actions</h2>
-    <div class="sd-actions">
-      {% for action in quick_actions %}
-        <a class="sd-action" href="{% url action.url %}">
-          <span class="sd-ico tone-{{ action.tone }}"><i data-lucide="{{ action.icon }}"></i></span>
-          <small>{{ action.label }}</small>
-        </a>
-      {% endfor %}
+    {# ---- Main column: tasks + alerts --------------------------------- #}
+    <div class="pg-staff-main">
+      <section class="ui-card flush pg-staff-tasks" id="tasks">
+        <div class="ui-card-head">
+          <div>
+            <h2>Today's Tasks</h2>
+            <p>Highest priority first</p>
+          </div>
+          {% if tasks %}<span class="ui-count">{{ tasks|length }}</span>{% endif %}
+        </div>
+        {% if tasks %}
+          <div class="ui-list pg-staff-list">
+            {% for task in tasks %}
+              <a class="ui-list-row" href="{% url task.url %}">
+                <span class="pg-staff-ico tone-{{ task.tone }}"><i data-lucide="{{ task.icon }}"></i></span>
+                <span>
+                  <span class="ui-cell-title">{{ task.title }}</span>
+                  <span class="ui-cell-sub">{{ task.meta }}</span>
+                </span>
+                <span class="pg-staff-row-end">
+                  <b class="ui-tag {% if task.priority == 'high' %}bad{% elif task.priority == 'medium' %}warn{% endif %}">
+                    {% if task.priority == 'high' %}High Priority{% elif task.priority == 'medium' %}Medium{% else %}Low{% endif %}
+                  </b>
+                  <i data-lucide="chevron-right" class="pg-staff-chev"></i>
+                </span>
+              </a>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="ui-empty">
+            <i data-lucide="check-check"></i>
+            <strong>Nothing pending</strong>
+            <span>Your queue is clear. New work will show up here as it arrives.</span>
+          </div>
+        {% endif %}
+      </section>
+
+      {% if alerts %}
+        <section class="ui-card pg-staff-alerts">
+          <div class="ui-card-head">
+            <div>
+              <h2>Important Alerts</h2>
+              <p>Things that need a follow-up</p>
+            </div>
+            <span class="ui-count">{{ alerts|length }}</span>
+          </div>
+          <div class="ui-stack">
+            {% for alert in alerts %}
+              <a class="ui-alert pg-staff-alert {% if alert.tone == 'danger' %}bad{% elif alert.tone == 'warning' %}warn{% elif alert.tone == 'success' %}good{% else %}info{% endif %}" href="{% url alert.url %}">
+                <i data-lucide="{{ alert.icon }}"></i>
+                <span class="pg-staff-alert-body">
+                  <strong>{{ alert.title }}</strong>
+                  <small>{{ alert.detail }}</small>
+                </span>
+                <span class="pg-staff-alert-cta">{{ alert.action }} <i data-lucide="chevron-right"></i></span>
+              </a>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
     </div>
-  </section>
 
+    {# ---- Side column: attendance, payroll, quick actions ------------- #}
+    <div class="pg-staff-side">
+      <section class="ui-card pg-staff-attend is-{{ hero.state }}">
+        <div class="ui-card-head">
+          <div class="pg-staff-attend-title">
+            <span class="pg-staff-attend-mark" aria-hidden="true">
+              <i data-lucide="{% if hero.state == 'in' %}check{% elif hero.state == 'done' %}flag{% elif hero.state == 'disabled' %}circle-slash{% else %}clock{% endif %}"></i>
+            </span>
+            <div>
+              <p class="ui-eyebrow">Attendance</p>
+              <h2>
+                {% if hero.state == 'in' %}Checked In
+                {% elif hero.state == 'done' %}Checked Out
+                {% elif hero.state == 'unassigned' %}Not assigned
+                {% elif hero.state == 'disabled' %}Not required
+                {% else %}Not checked in{% endif %}
+              </h2>
+            </div>
+          </div>
+          {% if hero.state == 'in' %}<span class="ui-tag good">On shift</span>
+          {% elif hero.state == 'done' %}<span class="ui-tag">Done</span>
+          {% elif hero.state == 'unassigned' %}<span class="ui-tag warn">Action needed</span>
+          {% elif hero.state == 'disabled' %}<span class="ui-tag">Off</span>
+          {% else %}<span class="ui-tag info">Pending</span>{% endif %}
+        </div>
+
+        {% if hero.state == 'in' or hero.state == 'done' %}
+          <p class="pg-staff-attend-time">
+            {{ hero.record.clock_in_at|time:"h:i A" }}
+            {% if hero.record.clock_out_at %}<span>&rarr; {{ hero.record.clock_out_at|time:"h:i A" }}</span>{% endif %}
+          </p>
+        {% elif hero.state == 'unassigned' %}
+          <p class="ui-sub">Ask your manager to assign you to a property.</p>
+        {% elif hero.state == 'disabled' %}
+          <p class="ui-sub">Attendance tracking isn't required for your role.</p>
+        {% else %}
+          <p class="ui-sub">Clock in to start your day.</p>
+        {% endif %}
+
+        {% if hero.property %}
+          <p class="pg-staff-attend-place">
+            <i data-lucide="map-pin"></i>{{ hero.property.name }}
+            {% if hero.geofenced %}<em>· within {{ hero.radius_m }}m</em>{% endif %}
+          </p>
+        {% endif %}
+
+        {% if hero.is_flagged %}
+          <p class="ui-alert bad">
+            <i data-lucide="flag"></i> <span>Are you still there? Clocked in since {{ hero.record.clock_in_at|time:"h:i A" }} — this shift has been flagged for your manager to review.</span>
+          </p>
+        {% elif hero.is_stale %}
+          <p class="ui-alert warn" data-attendance-stale
+             data-stale-property="{{ hero.property.name }}" data-stale-since="{{ hero.record.clock_in_at|time:'h:i A' }}">
+            <i data-lucide="alarm-clock"></i> <span>Are you still there? You've been clocked in since {{ hero.record.clock_in_at|time:"h:i A" }} — clock out if your shift has ended.</span>
+          </p>
+        {% endif %}
+
+        {% if hero.can_clock_in or hero.can_clock_out %}
+          <p class="ui-alert bad pg-staff-status" id="status-{{ hero.assignment.property_id }}" role="status"></p>
+          {% if hero.can_clock_in %}
+            <button class="ui-btn primary lg block attendance-btn" type="button" data-action="clock-in"
+                    data-url="{% url 'attendance:clock_in' hero.assignment.property_id %}"
+                    data-csrf="{{ csrf_token }}" data-status-target="status-{{ hero.assignment.property_id }}"
+                    data-confirm="Check in at {{ hero.property.name }}?">
+              <i data-lucide="log-in"></i> Check In
+            </button>
+          {% else %}
+            <button class="ui-btn lg block attendance-btn" type="button" data-action="clock-out"
+                    data-url="{% url 'attendance:clock_out' hero.assignment.property_id %}"
+                    data-csrf="{{ csrf_token }}" data-status-target="status-{{ hero.assignment.property_id }}"
+                    data-confirm="Check out of {{ hero.property.name }}?">
+              <i data-lucide="log-out"></i> Check Out
+            </button>
+          {% endif %}
+        {% endif %}
+
+        {% if hero.state != 'disabled' and hero.state != 'unassigned' %}
+          <button class="ui-btn subtle block" type="button" data-enable-push
+                  data-save-url="{% url 'attendance:save_push_subscription' %}"
+                  data-csrf="{{ csrf_token }}" data-vapid-key="{{ vapid_public_key }}">
+            <i data-lucide="bell"></i> Enable clock-out reminders
+          </button>
+          <p class="ui-help pg-staff-push" id="push-status" role="status"></p>
+        {% endif %}
+      </section>
+
+      <section class="ui-card pg-staff-payroll" id="payroll">
+        <div class="ui-card-head">
+          <div>
+            <h2>Payroll &amp; Payout</h2>
+            <p>Your hours and payouts</p>
+          </div>
+          <a href="{% url 'attendance:payroll' %}">View details <i data-lucide="chevron-right"></i></a>
+        </div>
+        <div class="pg-staff-payroll-body">
+          {% if payroll.payout %}
+            <p class="ui-eyebrow">This Month Earnings</p>
+            <strong>&#8377;{{ payroll.payout.earned|floatformat:0 }}</strong>
+            <p class="pg-staff-payroll-meta">
+              &#8377;{{ payroll.payout.paid|floatformat:0 }} paid
+              {% if payroll.payout.last_paid_on %}on {{ payroll.payout.last_paid_on|date:"d M Y" }}{% endif %}
+              · &#8377;{{ payroll.payout.pending|floatformat:0 }} pending
+            </p>
+          {% else %}
+            <p class="ui-eyebrow">{{ payroll.month_label }} &middot; completed hours</p>
+            <strong>{{ payroll.month_hours }}h</strong>
+            <p class="pg-staff-payroll-meta">
+              {{ payroll.days_present }} day{{ payroll.days_present|pluralize }} present
+              {% if hero.state == 'in' %}&middot; today still running{% else %}&middot; {{ payroll.week_hours }}h this week{% endif %}
+            </p>
+          {% endif %}
+        </div>
+        <a class="ui-btn block" href="{% url 'attendance:payroll' %}">
+          {% if payroll.payout %}Payout History{% else %}Timesheet{% endif %} <i data-lucide="chevron-right"></i>
+        </a>
+        {% if not payroll.payout %}
+          <p class="ui-help">Payout tracking isn't configured yet — this shows your verified hours.</p>
+        {% endif %}
+      </section>
+
+      <section class="ui-card pg-staff-actions">
+        <div class="ui-card-head"><h2>Quick Actions</h2></div>
+        <div class="pg-staff-action-grid">
+          {% for action in quick_actions %}
+            <a class="pg-staff-action" href="{% url action.url %}">
+              <span class="pg-staff-ico tone-{{ action.tone }}"><i data-lucide="{{ action.icon }}"></i></span>
+              <small>{{ action.label }}</small>
+            </a>
+          {% endfor %}
+        </div>
+      </section>
+    </div>
+
+  </div>
 </div>
 {% endblock %}
 

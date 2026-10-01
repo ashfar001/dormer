@@ -2,19 +2,30 @@
 {% load static %}
 {% block title %}Guest Purchase - Dormer PMS{% endblock %}
 {% block content %}
-<section class="inventory-center convenience-inventory">
-  <header class="inventory-header">
+<section class="ui-page pg-inv pg-pos">
+  <header class="ui-page-head">
     <div>
-      <p class="section-kicker">Convenience Sale</p>
+      <a class="ui-back" href="{% url 'inventory:dashboard' %}"><i data-lucide="arrow-left"></i> Back to Inventory</a>
+      <p class="ui-eyebrow">Convenience Sale</p>
       <h1>Guest Purchase</h1>
-      <p>Scan barcode or search products to add them to the cart and generate bills.</p>
+      <p class="ui-sub">Pick a guest, add products, then charge now or add them to the guest's open bill.</p>
     </div>
-    <a class="button ghost compact" href="{% url 'inventory:dashboard' %}"><i data-lucide="chevron-left"></i> Back to Inventory</a>
   </header>
 
   <div class="pos-layout">
     <!-- ════ MAIN AREA ════ -->
     <div class="pos-main">
+
+      <!-- ─── Open bills: guests with a running tab ─── -->
+      <section class="pos-openbills" aria-labelledby="posOpenBillsTitle">
+        <div class="pos-openbills-head">
+          <h2 id="posOpenBillsTitle"><i data-lucide="receipt-text"></i> Open bills <span class="pos-count-badge" id="posOpenBillsCount">0</span></h2>
+          <span class="pos-openbills-sum">Outstanding <b id="posOpenBillsSum">₹0.00</b></span>
+        </div>
+        <div class="pos-openbills-track" id="posOpenBills">
+          <p class="pos-openbills-empty">No open bills. Use <b>Add to open bill</b> for a checked-in guest to start one.</p>
+        </div>
+      </section>
 
       <!-- ─── Slim control bar (scan + search + categories) ─── -->
       <div class="pos-controlbar">
@@ -38,9 +49,6 @@
 
       <!-- ─── Product catalog ─── -->
       <section class="pos-products-section">
-        <div class="pos-products-header">
-          <h2>Products</h2>
-        </div>
         <div class="pos-product-grid" id="posProductGrid">
           {% for item in products %}
           <div class="pos-product-card {% if item.stock_status == 'out' %}out-of-stock{% endif %}"
@@ -84,7 +92,7 @@
         <div class="pos-pagination" id="posPagination"></div>
       </section>
 
-      <!-- ─── Recent transactions (collapsed to keep the sales area the focus) ─── -->
+      <!-- ─── Recent transactions ─── -->
       <details class="pos-recent">
         <summary>
           <span><i data-lucide="receipt"></i> Recent Transactions</span>
@@ -96,18 +104,21 @@
             <span>Guest</span>
             <span>Items</span>
             <span>Total</span>
-            <span>Payment</span>
-            <span>Time</span>
+            <span>Status</span>
+            <span>Updated</span>
             <span>Actions</span>
           </div>
           {% for purchase in recent_purchases %}
           <div class="pos-txn-row">
             <span><b>{{ purchase.bill_number }}</b></span>
             <span>{{ purchase.guest.name|default:"Walk-in" }}</span>
-            <span>{{ purchase.items.count }} items</span>
+            <span>{{ purchase.item_count }} items</span>
             <span>₹{{ purchase.total }}</span>
-            <span>{{ purchase.get_payment_method_display }}</span>
-            <span>{{ purchase.created_at|date:"d M Y, h:i A" }}</span>
+            <span>
+              {% if purchase.is_open %}<span class="pos-status-pill open">Open bill</span>
+              {% else %}<span class="pos-status-pill paid">Paid · {{ purchase.get_payment_method_display }}</span>{% endif %}
+            </span>
+            <span>{{ purchase.updated_at|date:"d M Y, h:i A" }}</span>
             <span><a href="{% url 'inventory:purchase_bill' pk=purchase.pk %}" title="View bill"><i data-lucide="eye"></i></a></span>
           </div>
           {% empty %}
@@ -120,73 +131,101 @@
 
     <!-- ════ CART SIDEBAR ════ -->
     <aside class="pos-cart" id="posCart">
-      <div class="pos-cart-head">
-        <h3>Cart (<span id="posCartCount">0</span> Items)</h3>
-        <button class="pos-cart-clear" type="button" data-pos-clear>Clear Cart</button>
-      </div>
-
-      <div class="pos-cart-items" id="posCartItems">
-        <p class="pos-cart-empty" id="posCartEmpty">Your cart is empty</p>
-      </div>
-
-      <!-- Guest linking -->
-      <div class="pos-guest-section">
-        <label>Select Guest</label>
-        <div id="posGuestSelected" style="display:none;"></div>
-        <div class="pos-guest-wrap" id="posGuestWrap">
-          <input type="text" id="posGuestInput" class="pos-guest-input" placeholder="Search by name, phone, guest ID, passport, or room" autocomplete="off">
-          <i data-lucide="user"></i>
-          <div class="pos-guest-results" id="posGuestResults" style="display:none;"></div>
+      <div class="pos-cart-scroll">
+        <!-- 1. Customer -->
+        <div class="pos-guest-section">
+          <label for="posGuestInput">Customer</label>
+          <div id="posGuestSelected" hidden></div>
+          <div class="pos-guest-wrap" id="posGuestWrap">
+            <input type="text" id="posGuestInput" class="pos-guest-input" placeholder="Guest name, ticket, phone or room — blank for walk-in" autocomplete="off">
+            <i data-lucide="user-search"></i>
+            <div class="pos-guest-results" id="posGuestResults" hidden></div>
+          </div>
         </div>
+
+        <!-- 2. Existing open bill for the selected guest -->
+        <details class="pos-openbill-panel" id="posOpenBill" hidden>
+          <summary>
+            <span><i data-lucide="receipt-text"></i> On open bill <small id="posOpenBillNumber"></small></span>
+            <b id="posOpenBillTotal">₹0.00</b>
+          </summary>
+          <div class="pos-openbill-rounds" id="posOpenBillRounds"></div>
+        </details>
+
+        <!-- 3. New items -->
+        <div class="pos-cart-head">
+          <h3>New items (<span id="posCartCount">0</span>)</h3>
+          <button class="pos-cart-clear" type="button" data-pos-clear>Clear</button>
+        </div>
+        <div class="pos-cart-items" id="posCartItems"></div>
+
+        <!-- 4. How to handle it -->
+        <div class="pos-mode" role="radiogroup" aria-label="How is the guest paying?">
+          <button class="pos-mode-btn" type="button" data-mode="bill" role="radio">
+            <i data-lucide="notebook-pen"></i>
+            <span>Add to open bill<small>Guest pays later</small></span>
+          </button>
+          <button class="pos-mode-btn" type="button" data-mode="charge" role="radio">
+            <i data-lucide="wallet"></i>
+            <span>Charge now<small>Cash, UPI or card</small></span>
+          </button>
+        </div>
+        <p class="pos-mode-hint" id="posModeHint" hidden></p>
+
+        <div class="pos-charge-options" id="posChargeOptions">
+          <div class="pos-method-seg" role="radiogroup" aria-label="Payment method">
+            <button class="pos-method-btn active" type="button" data-method="cash"><i data-lucide="banknote"></i> Cash</button>
+            <button class="pos-method-btn" type="button" data-method="upi"><i data-lucide="smartphone"></i> UPI</button>
+            <button class="pos-method-btn" type="button" data-method="card"><i data-lucide="credit-card"></i> Card</button>
+          </div>
+          <label class="pos-include-bill" id="posIncludeBillWrap" hidden>
+            <input type="checkbox" id="posIncludeBill" checked>
+            <span>Also settle open bill (<b id="posIncludeBillAmt">₹0.00</b>)</span>
+          </label>
+          <div class="pos-billing-row">
+            <span>Discount %</span>
+            <span class="pos-discount-wrap">
+              <input type="number" id="posDiscount" class="pos-discount-input" value="0" min="0" max="100" step="1">
+              <span id="posDiscountAmt">−₹0.00</span>
+            </span>
+          </div>
+        </div>
+
+        <details class="pos-notes">
+          <summary>Add a note</summary>
+          <textarea id="posNotes" placeholder="Optional note for this bill…" rows="2"></textarea>
+        </details>
       </div>
 
-      <!-- Billing -->
-      <div class="pos-billing">
-        <div class="pos-billing-row">
-          <span>Subtotal</span>
-          <span id="posSubtotal">₹0.00</span>
+      <!-- 5. Totals + action, pinned to the bottom of the sidebar -->
+      <div class="pos-cart-foot">
+        <div class="pos-billing">
+          <div class="pos-billing-row" id="posRowOpenBill" hidden>
+            <span>Open bill</span><span id="posSumOpenBill">₹0.00</span>
+          </div>
+          <div class="pos-billing-row">
+            <span>New items</span><span id="posSubtotal">₹0.00</span>
+          </div>
+          <div class="pos-billing-row" id="posRowDiscount" hidden>
+            <span>Discount</span><span id="posSumDiscount">−₹0.00</span>
+          </div>
+          <div class="pos-billing-row total">
+            <span id="posTotalLabel">Total due now</span>
+            <span id="posTotal">₹0.00</span>
+          </div>
         </div>
-        <div class="pos-billing-row">
-          <span>Discount %</span>
-          <span class="pos-discount-wrap">
-            <input type="number" id="posDiscount" class="pos-discount-input" value="0" min="0" max="100" step="1">
-            <span id="posDiscountAmt">₹0.00</span>
-          </span>
-        </div>
-        <div class="pos-billing-row total">
-          <span>Total Amount</span>
-          <span id="posTotal">₹0.00</span>
-        </div>
+        <button class="pos-confirm-btn" id="posConfirmBtn" type="button" disabled>
+          <i data-lucide="check-circle-2"></i> <span id="posConfirmLabel">Add items to start</span>
+        </button>
       </div>
-
-      <!-- Payment method -->
-      <div class="pos-payment-section">
-        <label>Payment Method</label>
-        <div class="pos-payment-grid four">
-          <button class="pos-pay-btn active" data-method="cash" type="button"><i data-lucide="banknote"></i> Cash</button>
-          <button class="pos-pay-btn" data-method="upi" type="button"><i data-lucide="smartphone"></i> UPI</button>
-          <button class="pos-pay-btn" data-method="card" type="button"><i data-lucide="credit-card"></i> Card</button>
-          <button class="pos-pay-btn" data-method="room_bill" type="button"><i data-lucide="bed-double"></i> Room Bill</button>
-        </div>
-      </div>
-
-      <!-- Notes -->
-      <div class="pos-notes">
-        <label>Notes (Optional)</label>
-        <textarea id="posNotes" placeholder="Add notes here…" rows="2"></textarea>
-      </div>
-
-      <!-- Confirm -->
-      <button class="pos-confirm-btn" id="posConfirmBtn" type="button" disabled>
-        <i data-lucide="check-circle-2"></i>
-        Confirm Sale &amp; Generate Bill
-      </button>
     </aside>
   </div>
 </section>
 
-<!-- Toast -->
-<div class="pos-toast" id="posToast"></div>
+<div class="pos-toast" id="posToast" role="status" aria-live="polite"></div>
+
+{{ open_bills|json_script:"posInitialOpenBills" }}
+{{ preselect_guest|json_script:"posPreselectGuest" }}
 
 <script>
 (function () {
@@ -194,67 +233,218 @@
 
   const CSRF = '{{ csrf_token }}';
   const API = {
-    search: '{% url "inventory:pos_product_search" %}',
     barcode: '{% url "inventory:pos_barcode_add" %}',
     guests: '{% url "inventory:pos_guest_search" %}',
     sale: '{% url "inventory:pos_api_sale" %}',
+    openBills: '{% url "inventory:pos_open_bills" %}',
+    openBillDetail: function (id) { return '{% url "inventory:pos_open_bill_detail" guest_id=0 %}'.replace('/0/', '/' + id + '/'); },
+    settle: function (id) { return '{% url "inventory:pos_settle_open_bill" guest_id=0 %}'.replace('/0/', '/' + id + '/'); },
   };
   const FALLBACK_IMAGE = '{% static "resources/products/generic.png" %}';
 
   /* ── State ── */
   const state = {
-    cart: [],          // [{id, name, sku, price, stock, image, qty}]
-    guestId: null,
-    guestName: '',
-    paymentMethod: 'cash',
+    cart: [],            // [{id, name, price, stock, image, qty}]
+    guest: null,         // {id, name, phone, active_stay, room, open_bill_total}
+    openBill: null,      // {bill_number, subtotal, total, rounds: [...]}
+    mode: 'charge',      // 'bill' | 'charge'
+    method: 'cash',
+    includeOpenBill: true,
     currentCategory: '',
     searchQuery: '',
     page: 1,
     perPage: 10,
   };
 
-  /* ── DOM refs ── */
-  const $grid = document.getElementById('posProductGrid');
-  const $cartItems = document.getElementById('posCartItems');
-  const $cartCount = document.getElementById('posCartCount');
-  const $cartEmpty = document.getElementById('posCartEmpty');
-  const $subtotal = document.getElementById('posSubtotal');
-  const $discount = document.getElementById('posDiscount');
-  const $discountAmt = document.getElementById('posDiscountAmt');
-  const $total = document.getElementById('posTotal');
-  const $confirm = document.getElementById('posConfirmBtn');
-  const $barcodeInput = document.getElementById('posBarcodeInput');
-  const $searchInput = document.getElementById('posSearchInput');
-  const $guestInput = document.getElementById('posGuestInput');
-  const $guestResults = document.getElementById('posGuestResults');
-  const $guestWrap = document.getElementById('posGuestWrap');
-  const $guestSelected = document.getElementById('posGuestSelected');
-  const $pagination = document.getElementById('posPagination');
-  const $toast = document.getElementById('posToast');
+  const $ = function (id) { return document.getElementById(id); };
+  const $grid = $('posProductGrid');
+  const $cartItems = $('posCartItems');
+  const $discount = $('posDiscount');
+  const $confirm = $('posConfirmBtn');
+  const $barcodeInput = $('posBarcodeInput');
+  const $searchInput = $('posSearchInput');
+  const $guestInput = $('posGuestInput');
+  const $guestResults = $('posGuestResults');
+  const $guestWrap = $('posGuestWrap');
+  const $guestSelected = $('posGuestSelected');
+  const $pagination = $('posPagination');
+  const $toast = $('posToast');
   const allCards = Array.from($grid.querySelectorAll('.pos-product-card'));
 
-  /* ── Toast ── */
+  /* ── Helpers ── */
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function money(n) { return '₹' + (Number(n) || 0).toFixed(2); }
+  function icons() { if (window.lucide) window.lucide.createIcons(); }
+  function timeAgo(iso) {
+    const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+    if (mins < 1) return 'just now';
+    if (mins < 60) return mins + 'm ago';
+    const hrs = Math.round(mins / 60);
+    if (hrs < 24) return hrs + 'h ago';
+    return Math.round(hrs / 24) + 'd ago';
+  }
+  function clock(iso) {
+    return new Date(iso).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+  function initials(name) {
+    return (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(function (p) { return p[0]; }).join('').toUpperCase();
+  }
   function toast(msg, isError) {
     $toast.textContent = msg;
     $toast.classList.toggle('error', !!isError);
     $toast.classList.add('show');
-    setTimeout(function () { $toast.classList.remove('show'); }, 2800);
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { $toast.classList.remove('show'); }, 2800);
+  }
+  function readJSON(id) {
+    try { return JSON.parse($(id).textContent); } catch (e) { return null; }
   }
 
-  /* ── Pagination ── */
+  /* ════ Open bills strip ════ */
+  function renderOpenBills(bills) {
+    const $track = $('posOpenBills');
+    $('posOpenBillsCount').textContent = bills.length;
+    $('posOpenBillsSum').textContent = money(bills.reduce(function (s, b) { return s + Number(b.total); }, 0));
+    if (!bills.length) {
+      $track.innerHTML = '<p class="pos-openbills-empty">No open bills. Use <b>Add to open bill</b> for a checked-in guest to start one.</p>';
+      return;
+    }
+    $track.innerHTML = bills.map(function (b) {
+      const active = state.guest && state.guest.id === b.guest_id ? ' active' : '';
+      return '<button type="button" class="pos-openbill-card' + active + '" data-guest-id="' + b.guest_id + '">' +
+        '<span class="pos-avatar">' + esc(initials(b.guest_name)) + '</span>' +
+        '<span class="pos-openbill-meta"><b>' + esc(b.guest_name) + ' <span class="guest-ticket sm">' + esc(b.ticket) + '</span></b>' +
+        '<small>' + esc(b.active_stay ? (b.room || 'Checked in') : 'Checked out') + ' · ' + b.item_count + ' item' + (b.item_count === 1 ? '' : 's') + '</small></span>' +
+        '<span class="pos-openbill-amt"><b>' + money(b.total) + '</b><small>' + esc(timeAgo(b.updated_at)) + '</small></span>' +
+        '</button>';
+    }).join('');
+  }
+  function refreshOpenBills() {
+    return fetch(API.openBills).then(function (r) { return r.json(); }).then(function (d) {
+      state.openBillList = d.bills;
+      renderOpenBills(d.bills);
+    });
+  }
+  $('posOpenBills').addEventListener('click', function (e) {
+    const card = e.target.closest('[data-guest-id]');
+    if (!card) return;
+    const id = parseInt(card.dataset.guestId, 10);
+    const bill = (state.openBillList || []).find(function (b) { return b.guest_id === id; });
+    if (!bill) return;
+    selectGuest({
+      id: id,
+      name: bill.guest_name,
+      ticket: bill.ticket,
+      room: bill.room,
+      active_stay: bill.active_stay,
+      open_bill_total: bill.total,
+    });
+  });
+
+  /* ════ Guest selection ════ */
+  function selectGuest(g) {
+    state.guest = g;
+    state.openBill = null;
+    state.mode = g.active_stay ? 'bill' : 'charge';
+    state.includeOpenBill = true;
+    $guestResults.hidden = true;
+    $guestWrap.hidden = true;
+    $guestSelected.hidden = false;
+    const tag = g.active_stay
+      ? '<span class="pos-chip room"><i data-lucide="bed-double"></i> ' + esc(g.room || 'Checked in') + '</span>'
+      : '<span class="pos-chip muted">Not checked in · pay now</span>';
+    $guestSelected.innerHTML = '<div class="pos-selected-guest">' +
+      '<span class="pos-avatar">' + esc(initials(g.name)) + '</span>' +
+      '<span class="pos-selected-meta"><b>' + esc(g.name) + ' <span class="guest-ticket sm">' + esc(g.ticket) + '</span></b>' + tag + '</span>' +
+      '<button type="button" data-pos-clear-guest aria-label="Remove guest">×</button></div>';
+    renderOpenBills(state.openBillList || []);
+    render();
+    icons();
+    if (Number(g.open_bill_total) > 0) loadOpenBill(g.id);
+  }
+
+  function clearGuest() {
+    state.guest = null;
+    state.openBill = null;
+    state.mode = 'charge';
+    $guestSelected.hidden = true;
+    $guestSelected.innerHTML = '';
+    $guestWrap.hidden = false;
+    $guestInput.value = '';
+    renderOpenBills(state.openBillList || []);
+    render();
+  }
+
+  function loadOpenBill(guestId) {
+    fetch(API.openBillDetail(guestId)).then(function (r) { return r.json(); }).then(function (d) {
+      if (!state.guest || state.guest.id !== guestId) return;
+      state.openBill = d.bill;
+      render();
+    });
+  }
+
+  function renderOpenBillPanel() {
+    const $panel = $('posOpenBill');
+    const bill = state.openBill;
+    if (!bill) { $panel.hidden = true; return; }
+    $panel.hidden = false;
+    $('posOpenBillNumber').textContent = bill.bill_number;
+    $('posOpenBillTotal').textContent = money(bill.total);
+    $('posOpenBillRounds').innerHTML = bill.rounds.map(function (rnd) {
+      return '<div class="pos-round"><div class="pos-round-head"><span>' + esc(clock(rnd.time)) + '</span><span>' + money(rnd.total) + '</span></div>' +
+        rnd.items.map(function (it) {
+          return '<div class="pos-round-line"><span>' + esc(it.quantity) + ' × ' + esc(it.name) + '</span><span>' + money(it.total) + '</span></div>';
+        }).join('') + '</div>';
+    }).join('');
+  }
+
+  $guestSelected.addEventListener('click', function (e) {
+    if (e.target.closest('[data-pos-clear-guest]')) clearGuest();
+  });
+
+  let guestTimer;
+  $guestInput.addEventListener('input', function () {
+    clearTimeout(guestTimer);
+    const q = this.value.trim();
+    if (q.length < 2) { $guestResults.hidden = true; return; }
+    guestTimer = setTimeout(function () {
+      fetch(API.guests + '?q=' + encodeURIComponent(q))
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          state.guestResults = data.guests;
+          if (!data.guests.length) {
+            $guestResults.innerHTML = '<p class="pos-guest-none">No matching guest — sell as walk-in.</p>';
+            $guestResults.hidden = false;
+            return;
+          }
+          $guestResults.innerHTML = data.guests.map(function (g, i) {
+            const open = Number(g.open_bill_total) > 0 ? '<span class="pos-chip warn">Open ' + money(g.open_bill_total) + '</span>' : '';
+            const where = g.active_stay ? esc(g.room || 'Checked in') : 'Not checked in';
+            return '<button class="pos-guest-option' + (g.active_stay ? '' : ' inactive') + '" type="button" data-index="' + i + '">' +
+              '<span><b>' + esc(g.name) + ' <span class="guest-ticket sm">' + esc(g.ticket) + '</span></b><small>' + where + ' · ' + esc(g.phone || 'No phone') + '</small></span>' + open + '</button>';
+          }).join('');
+          $guestResults.hidden = false;
+        });
+    }, 250);
+  });
+  $guestResults.addEventListener('click', function (e) {
+    const opt = e.target.closest('.pos-guest-option');
+    if (!opt) return;
+    selectGuest(state.guestResults[parseInt(opt.dataset.index, 10)]);
+  });
+
+  /* ════ Product grid ════ */
   function paginate() {
-    const visible = allCards.filter(function (c) { return c.style.display !== 'none'; });
-    const total = visible.length;
-    const pages = Math.ceil(total / state.perPage) || 1;
+    const visible = allCards.filter(function (c) { return !c.hidden; });
+    const pages = Math.ceil(visible.length / state.perPage) || 1;
     if (state.page > pages) state.page = pages;
     visible.forEach(function (c, i) {
-      c.style.visibility = (i >= (state.page - 1) * state.perPage && i < state.page * state.perPage) ? '' : 'hidden';
-      c.style.position = (i >= (state.page - 1) * state.perPage && i < state.page * state.perPage) ? '' : 'absolute';
-      c.style.width = (i >= (state.page - 1) * state.perPage && i < state.page * state.perPage) ? '' : '0';
-      c.style.height = (i >= (state.page - 1) * state.perPage && i < state.page * state.perPage) ? '' : '0';
-      c.style.overflow = (i >= (state.page - 1) * state.perPage && i < state.page * state.perPage) ? '' : 'hidden';
+      c.classList.toggle('is-offpage', !(i >= (state.page - 1) * state.perPage && i < state.page * state.perPage));
     });
-    // Build pagination
     let html = '';
     if (pages > 1) {
       html += '<button class="pos-page-btn" data-pos-page="' + (state.page - 1) + '"' + (state.page <= 1 ? ' disabled' : '') + '><i data-lucide="chevron-left"></i></button>';
@@ -264,204 +454,204 @@
       html += '<button class="pos-page-btn" data-pos-page="' + (state.page + 1) + '"' + (state.page >= pages ? ' disabled' : '') + '><i data-lucide="chevron-right"></i></button>';
     }
     $pagination.innerHTML = html;
-    if (window.lucide) window.lucide.createIcons();
+    icons();
   }
 
-  /* ── Filter products (client-side) ── */
   function filterProducts() {
     const q = state.searchQuery.toLowerCase();
     const cat = state.currentCategory;
     allCards.forEach(function (card) {
-      const name = (card.dataset.name || '').toLowerCase();
-      const sku = (card.dataset.sku || '').toLowerCase();
-      const barcode = (card.dataset.barcode || '').toLowerCase();
-      const category = card.dataset.category || '';
-      const matchSearch = !q || name.includes(q) || sku.includes(q) || barcode.includes(q);
-      const matchCat = !cat || category === cat;
-      card.style.display = (matchSearch && matchCat) ? '' : 'none';
+      const hay = [card.dataset.name, card.dataset.sku, card.dataset.barcode].join(' ').toLowerCase();
+      card.hidden = !((!q || hay.includes(q)) && (!cat || card.dataset.category === cat));
     });
     state.page = 1;
     paginate();
   }
 
-  /* ── Cart rendering ── */
-  function renderCart() {
-    if (state.cart.length === 0) {
-      $cartItems.innerHTML = '<p class="pos-cart-empty">Your cart is empty</p>';
-      $cartCount.textContent = '0';
-      $confirm.disabled = true;
-    } else {
-      $cartCount.textContent = state.cart.length;
-      $confirm.disabled = false;
-      let html = '';
-      state.cart.forEach(function (item, idx) {
-        const lineTotal = (parseFloat(item.price) * item.qty).toFixed(2);
-        html += '<div class="pos-cart-item">';
-        html += '<div class="pos-cart-item-img">';
-        html += '<img src="' + (item.image || FALLBACK_IMAGE) + '" alt="">';
-        html += '</div>';
-        html += '<div class="pos-cart-item-info"><h4>' + item.name + '</h4><span>₹' + parseFloat(item.price).toFixed(2) + '</span></div>';
-        html += '<div class="pos-cart-item-controls">';
-        html += '<button class="pos-qty-btn" type="button" data-pos-qty="' + idx + '" data-delta="-1">−</button>';
-        html += '<span class="pos-cart-qty">' + item.qty + '</span>';
-        html += '<button class="pos-qty-btn" type="button" data-pos-qty="' + idx + '" data-delta="1">+</button>';
-        html += '<span class="pos-cart-line-total">₹' + lineTotal + '</span>';
-        html += '<button class="pos-cart-remove" type="button" data-pos-remove="' + idx + '"><i data-lucide="trash-2"></i></button>';
-        html += '</div></div>';
-      });
-      $cartItems.innerHTML = html;
-    }
-    updateTotals();
-    if (window.lucide) window.lucide.createIcons();
-  }
-
-  function updateTotals() {
-    const subtotal = state.cart.reduce(function (s, i) { return s + parseFloat(i.price) * i.qty; }, 0);
-    const discountPct = parseFloat($discount.value) || 0;
-    const discountAmt = subtotal * discountPct / 100;
-    const total = Math.max(subtotal - discountAmt, 0);
-    $subtotal.textContent = '₹' + subtotal.toFixed(2);
-    $discountAmt.textContent = '₹' + discountAmt.toFixed(2);
-    $total.textContent = '₹' + total.toFixed(2);
-  }
-
-  /* ── Cart actions ── */
-  function addToCart(cardEl) {
-    const id = parseInt(cardEl.dataset.id);
-    const stock = parseFloat(cardEl.dataset.stock);
+  /* ════ Cart ════ */
+  function addProductToCart(product) {
+    const id = parseInt(product.id, 10);
+    const stock = parseFloat(product.stock);
     const existing = state.cart.find(function (i) { return i.id === id; });
     if (existing) {
-      if (existing.qty >= stock) {
-        toast('Cannot add more — only ' + stock + ' in stock', true);
-        return;
-      }
-      existing.qty++;
-    } else {
-      if (stock <= 0) { toast('Product is out of stock', true); return; }
-      state.cart.push({
-        id: id,
-        name: cardEl.dataset.name,
-        sku: cardEl.dataset.sku,
-        price: cardEl.dataset.price,
-        stock: stock,
-        image: cardEl.dataset.image,
-        qty: 1,
-      });
-    }
-    renderCart();
-    toast(cardEl.dataset.name + ' added to cart');
-  }
-
-  function addProductToCart(product) {
-    const existing = state.cart.find(function (i) { return i.id === product.id; });
-    const stock = parseFloat(product.stock);
-    if (existing) {
-      if (existing.qty >= stock) { toast('Max stock reached', true); return; }
+      if (existing.qty >= stock) { toast('Only ' + stock + ' in stock', true); return; }
       existing.qty++;
     } else {
       if (stock <= 0) { toast('Out of stock', true); return; }
-      state.cart.push({
-        id: product.id,
-        name: product.name,
-        sku: product.sku,
-        price: product.price,
-        stock: stock,
-        image: product.image,
-        qty: 1,
-      });
+      state.cart.push({ id: id, name: product.name, price: parseFloat(product.price), stock: stock, image: product.image, qty: 1 });
     }
-    renderCart();
-    toast(product.name + ' added to cart');
+    render();
+    toast(product.name + ' added');
   }
 
-  function changeQty(idx, delta) {
+  function setQty(idx, qty) {
     const item = state.cart[idx];
     if (!item) return;
-    const newQty = item.qty + delta;
-    if (newQty <= 0) { state.cart.splice(idx, 1); }
-    else if (newQty > item.stock) { toast('Only ' + item.stock + ' in stock', true); return; }
-    else { item.qty = newQty; }
-    renderCart();
+    if (!(qty > 0)) { state.cart.splice(idx, 1); }
+    else if (qty > item.stock) { item.qty = item.stock; toast('Only ' + item.stock + ' in stock', true); }
+    else { item.qty = Math.floor(qty); }
+    render();
   }
 
-  function removeFromCart(idx) {
-    state.cart.splice(idx, 1);
-    renderCart();
+  function renderCartItems() {
+    $('posCartCount').textContent = state.cart.reduce(function (s, i) { return s + i.qty; }, 0);
+    if (!state.cart.length) {
+      $cartItems.innerHTML = '<p class="pos-cart-empty">Tap <b>Add</b> on a product or scan a barcode.</p>';
+      return;
+    }
+    $cartItems.innerHTML = state.cart.map(function (item, idx) {
+      return '<div class="pos-cart-item">' +
+        '<div class="pos-cart-item-img"><img src="' + esc(item.image || FALLBACK_IMAGE) + '" alt=""></div>' +
+        '<div class="pos-cart-item-info"><h4>' + esc(item.name) + '</h4><span>' + money(item.price) + ' each</span></div>' +
+        '<div class="pos-cart-item-controls">' +
+          '<button class="pos-qty-btn" type="button" data-pos-qty="' + idx + '" data-delta="-1" aria-label="Decrease">−</button>' +
+          '<input class="pos-cart-qty-input" type="number" min="0" max="' + item.stock + '" value="' + item.qty + '" data-pos-qty-input="' + idx + '" aria-label="Quantity">' +
+          '<button class="pos-qty-btn" type="button" data-pos-qty="' + idx + '" data-delta="1" aria-label="Increase">+</button>' +
+        '</div>' +
+        '<span class="pos-cart-line-total">' + money(item.price * item.qty) + '</span>' +
+        '<button class="pos-cart-remove" type="button" data-pos-remove="' + idx + '" aria-label="Remove"><i data-lucide="x"></i></button>' +
+        '</div>';
+    }).join('');
   }
 
-  function clearCart() {
-    state.cart = [];
-    renderCart();
+  /* ════ Totals, mode and the main action ════ */
+  function totals() {
+    const items = state.cart.reduce(function (s, i) { return s + i.price * i.qty; }, 0);
+    const bill = state.openBill;
+    const billSub = bill ? Number(bill.subtotal) : 0;
+    if (state.mode === 'bill') {
+      return { items: items, openBill: bill ? Number(bill.total) : 0, discount: 0, due: 0, after: (bill ? Number(bill.total) : 0) + items };
+    }
+    const includeBill = bill && state.includeOpenBill;
+    const base = items + (includeBill ? billSub : 0);
+    const pct = Math.min(Math.max(parseFloat($discount.value) || 0, 0), 100);
+    const discount = Math.round(base * pct) / 100;
+    return { items: items, openBill: includeBill ? billSub : 0, discount: discount, due: Math.max(base - discount, 0) };
   }
 
+  function render() {
+    const g = state.guest;
+    const canTab = !!(g && g.active_stay);
+    if (state.mode === 'bill' && !canTab) state.mode = 'charge';
+
+    renderCartItems();
+    renderOpenBillPanel();
+
+    document.querySelectorAll('.pos-mode-btn').forEach(function (b) {
+      const on = b.dataset.mode === state.mode;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', on);
+      if (b.dataset.mode === 'bill') b.disabled = !canTab;
+    });
+    const $hint = $('posModeHint');
+    $hint.hidden = canTab;
+    $hint.textContent = g ? g.name + ' is not checked in, so they pay now.' : 'Walk-in sale. Select a checked-in guest to use an open bill.';
+
+    const charge = state.mode === 'charge';
+    $('posChargeOptions').hidden = !charge;
+    $('posIncludeBillWrap').hidden = !(charge && state.openBill);
+    if (state.openBill) $('posIncludeBillAmt').textContent = money(state.openBill.subtotal);
+
+    const t = totals();
+    $('posSubtotal').textContent = money(t.items);
+    $('posRowOpenBill').hidden = !t.openBill;
+    $('posSumOpenBill').textContent = money(t.openBill);
+    $('posRowDiscount').hidden = !t.discount;
+    $('posSumDiscount').textContent = '−' + money(t.discount);
+    $('posDiscountAmt').textContent = '−' + money(t.discount);
+    $('posTotalLabel').textContent = charge ? 'Total due now' : 'Open bill after this';
+    $('posTotal').textContent = money(charge ? t.due : t.after);
+
+    // One primary action, labelled for exactly what will happen.
+    let label = 'Add items to start';
+    let enabled = false;
+    const first = g ? g.name.split(' ')[0] : '';
+    if (!charge) {
+      enabled = state.cart.length > 0;
+      if (enabled) label = 'Add ' + money(t.items) + ' to ' + first + "'s bill";
+    } else if (state.cart.length) {
+      enabled = true;
+      label = 'Charge ' + money(t.due) + ' · ' + state.method.toUpperCase();
+    } else if (state.openBill && state.includeOpenBill) {
+      enabled = true;
+      label = 'Settle bill ' + money(t.due) + ' · ' + state.method.toUpperCase();
+    }
+    $('posConfirmLabel').textContent = label;
+    $confirm.disabled = !enabled;
+    $confirm.classList.toggle('is-bill', !charge);
+    icons();
+  }
+
+  /* ════ Events ════ */
   $grid.addEventListener('click', function (e) {
     const addBtn = e.target.closest('[data-pos-add]');
     if (!addBtn) return;
-    addToCart(addBtn.closest('.pos-product-card'));
+    addProductToCart(addBtn.closest('.pos-product-card').dataset);
   });
 
   $cartItems.addEventListener('click', function (e) {
     const qtyBtn = e.target.closest('[data-pos-qty]');
     if (qtyBtn) {
-      changeQty(parseInt(qtyBtn.dataset.posQty), parseInt(qtyBtn.dataset.delta));
+      const idx = parseInt(qtyBtn.dataset.posQty, 10);
+      setQty(idx, state.cart[idx].qty + parseInt(qtyBtn.dataset.delta, 10));
       return;
     }
     const removeBtn = e.target.closest('[data-pos-remove]');
-    if (removeBtn) {
-      removeFromCart(parseInt(removeBtn.dataset.posRemove));
-    }
+    if (removeBtn) setQty(parseInt(removeBtn.dataset.posRemove, 10), 0);
+  });
+  $cartItems.addEventListener('change', function (e) {
+    const input = e.target.closest('[data-pos-qty-input]');
+    if (input) setQty(parseInt(input.dataset.posQtyInput, 10), parseFloat(input.value));
+  });
+  $cartItems.addEventListener('focusin', function (e) {
+    if (e.target.matches('[data-pos-qty-input]')) e.target.select();
   });
 
-  document.querySelector('[data-pos-clear]')?.addEventListener('click', clearCart);
+  document.querySelector('[data-pos-clear]').addEventListener('click', function () { state.cart = []; render(); });
+
+  document.querySelectorAll('.pos-mode-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () { state.mode = this.dataset.mode; render(); });
+  });
+  document.querySelectorAll('.pos-method-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('.pos-method-btn').forEach(function (b) { b.classList.remove('active'); });
+      this.classList.add('active');
+      state.method = this.dataset.method;
+      render();
+    });
+  });
+  $('posIncludeBill').addEventListener('change', function () { state.includeOpenBill = this.checked; render(); });
+  $discount.addEventListener('input', render);
 
   $pagination.addEventListener('click', function (e) {
     const pageBtn = e.target.closest('[data-pos-page]');
     if (!pageBtn || pageBtn.disabled) return;
-    state.page = parseInt(pageBtn.dataset.posPage);
+    state.page = parseInt(pageBtn.dataset.posPage, 10);
     paginate();
   });
 
-  $guestSelected.addEventListener('click', function (e) {
-    if (!e.target.closest('[data-pos-clear-guest]')) return;
-    clearGuest();
-  });
-
-  /* ── Barcode scanner ── */
   $barcodeInput.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      const val = this.value.trim();
-      if (!val) return;
-      fetch(API.barcode + '?barcode=' + encodeURIComponent(val))
-        .then(function (r) { return r.json(); })
-        .then(function (data) {
-          if (data.found) {
-            addProductToCart(data.product);
-          } else {
-            toast(data.error || 'Product not found', true);
-          }
-          $barcodeInput.value = '';
-          $barcodeInput.focus();
-        })
-        .catch(function () {
-          toast('Scanner error', true);
-          $barcodeInput.value = '';
-        });
-    }
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const val = this.value.trim();
+    if (!val) return;
+    fetch(API.barcode + '?barcode=' + encodeURIComponent(val))
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (data.found) addProductToCart(data.product);
+        else toast(data.error || 'Product not found', true);
+      })
+      .catch(function () { toast('Scanner error', true); })
+      .finally(function () { $barcodeInput.value = ''; $barcodeInput.focus(); });
   });
 
-  /* ── Product search ── */
   let searchTimer;
   $searchInput.addEventListener('input', function () {
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(function () {
-      state.searchQuery = $searchInput.value.trim();
-      filterProducts();
-    }, 200);
+    searchTimer = setTimeout(function () { state.searchQuery = $searchInput.value.trim(); filterProducts(); }, 200);
   });
 
-  /* ── Category pills ── */
-  document.getElementById('posCategoryPills').addEventListener('click', function (e) {
+  $('posCategoryPills').addEventListener('click', function (e) {
     const pill = e.target.closest('.pos-pill');
     if (!pill) return;
     this.querySelectorAll('.pos-pill').forEach(function (p) { p.classList.remove('active'); });
@@ -470,130 +660,77 @@
     filterProducts();
   });
 
-  /* ── Guest search ── */
-  let guestTimer;
-  $guestInput.addEventListener('input', function () {
-    clearTimeout(guestTimer);
-    const q = this.value.trim();
-    if (q.length < 2) { $guestResults.style.display = 'none'; return; }
-    guestTimer = setTimeout(function () {
-      fetch(API.guests + '?q=' + encodeURIComponent(q))
-        .then(function (r) { return r.json(); })
-        .then(function (data) {
-          if (data.guests.length === 0) {
-            $guestResults.style.display = 'none';
-            return;
-          }
-          let html = '';
-          data.guests.forEach(function (g) {
-            html += '<button class="pos-guest-option" type="button" data-id="' + g.id + '" data-name="' + g.name + '">' + g.name + '<small>' + (g.phone || 'No phone') + '</small></button>';
-          });
-          $guestResults.innerHTML = html;
-          $guestResults.style.display = '';
-        });
-    }, 250);
-  });
-
-  $guestResults.addEventListener('click', function (e) {
-    const opt = e.target.closest('.pos-guest-option');
-    if (!opt) return;
-    state.guestId = parseInt(opt.dataset.id);
-    state.guestName = opt.dataset.name;
-    $guestResults.style.display = 'none';
-    $guestWrap.style.display = 'none';
-    $guestSelected.style.display = '';
-    $guestSelected.innerHTML = '<div class="pos-selected-guest"><span>' + state.guestName + '</span><button type="button" data-pos-clear-guest>×</button></div>';
-  });
-
-  /* ── Payment method ── */
-  document.querySelectorAll('.pos-pay-btn[data-method]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      document.querySelectorAll('.pos-pay-btn').forEach(function (b) { b.classList.remove('active'); });
-      this.classList.add('active');
-      state.paymentMethod = this.dataset.method;
-    });
-  });
-
-  /* ── Discount ── */
-  $discount.addEventListener('input', updateTotals);
-
-  /* ── Confirm sale ── */
+  /* ════ Submit ════ */
   $confirm.addEventListener('click', function () {
-    if (state.cart.length === 0) return;
-
-    const subtotal = state.cart.reduce(function (s, i) { return s + parseFloat(i.price) * i.qty; }, 0);
-    const discountPct = parseFloat($discount.value) || 0;
-    const discountAmt = subtotal * discountPct / 100;
-    const total = subtotal - discountAmt;
-
-    window.showConfirmDialog(
-      'Complete this sale for ₹' + total.toFixed(2) + ' via ' + state.paymentMethod.toUpperCase() + '? This charges the guest and cannot be undone.',
-      function () { submitSale(discountAmt); },
-    );
+    const t = totals();
+    const g = state.guest;
+    let message;
+    if (state.mode === 'bill') {
+      message = 'Add ' + money(t.items) + ' to ' + g.name + "'s open bill? Nothing is charged now. The bill will be " + money(t.after) + '.';
+    } else if (!state.cart.length) {
+      message = 'Settle ' + g.name + "'s open bill for " + money(t.due) + ' by ' + state.method.toUpperCase() + '?';
+    } else {
+      message = 'Charge ' + money(t.due) + ' by ' + state.method.toUpperCase() + (t.openBill ? ', including the open bill' : '') + '?';
+    }
+    window.showConfirmDialog(message, submit);
   });
 
-  function submitSale(discountAmt) {
-    $confirm.disabled = true;
-    $confirm.innerHTML = '<i data-lucide="loader-2" class="animate-spin"></i> Processing…';
-    if (window.lucide) window.lucide.createIcons();
+  function setBusy(busy) {
+    $confirm.disabled = busy;
+    if (busy) { $('posConfirmLabel').textContent = 'Processing…'; } else { render(); }
+  }
 
-    const payload = {
-      cart: state.cart.map(function (i) { return { product_id: i.id, quantity: i.qty }; }),
-      guest_id: state.guestId,
-      payment_method: state.paymentMethod,
-      discount: discountAmt.toFixed(2),
-      notes: document.getElementById('posNotes').value,
-    };
-
-    fetch(API.sale, {
+  function submit() {
+    const t = totals();
+    const settleOnly = state.mode === 'charge' && !state.cart.length;
+    const url = settleOnly ? API.settle(state.guest.id) : API.sale;
+    const payload = settleOnly
+      ? { payment_method: state.method, discount: t.discount.toFixed(2), notes: $('posNotes').value }
+      : {
+          cart: state.cart.map(function (i) { return { product_id: i.id, quantity: i.qty }; }),
+          guest_id: state.guest ? state.guest.id : null,
+          payment_method: state.mode === 'bill' ? 'room_bill' : state.method,
+          settle_open_bill: state.mode === 'charge' && !!t.openBill,
+          discount: t.discount.toFixed(2),
+          notes: $('posNotes').value,
+        };
+    setBusy(true);
+    fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
       body: JSON.stringify(payload),
     })
-    .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
-    .then(function (res) {
-      if (res.ok && res.data.success) {
-        toast('Sale completed: ' + res.data.bill_number);
-        setTimeout(function () { window.location.href = res.data.redirect; }, 600);
-      } else {
-        toast(res.data.error || 'Sale failed', true);
-        $confirm.disabled = false;
-        $confirm.innerHTML = '<i data-lucide="check-circle-2"></i> Confirm Sale & Generate Bill';
-        if (window.lucide) window.lucide.createIcons();
-      }
-    })
-    .catch(function () {
-      toast('Network error', true);
-      $confirm.disabled = false;
-      $confirm.innerHTML = '<i data-lucide="check-circle-2"></i> Confirm Sale & Generate Bill';
-      if (window.lucide) window.lucide.createIcons();
-    });
-  }
-
-  /* ── Auto-focus barcode ── */
-  setTimeout(function () { $barcodeInput.focus(); }, 300);
-
-  /* ── Public API ── */
-  window.POS = {
-    addToCart: addToCart,
-    changeQty: changeQty,
-    removeFromCart: removeFromCart,
-    clearCart: clearCart,
-    setPage: function (p) { state.page = p; paginate(); },
-    clearGuest: clearGuest,
-  };
-
-  function clearGuest() {
-    state.guestId = null;
-    state.guestName = '';
-    $guestSelected.style.display = 'none';
-    $guestWrap.style.display = '';
-    $guestInput.value = '';
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+      .then(function (res) {
+        if (!(res.ok && res.data.success)) {
+          toast(res.data.error || 'Sale failed', true);
+          setBusy(false);
+          return;
+        }
+        if (res.data.open) {
+          // Stay on the till: the guest keeps shopping on their open bill.
+          toast('Added to ' + state.guest.name + "'s bill · now " + money(res.data.total));
+          state.cart = [];
+          $('posNotes').value = '';
+          state.guest.open_bill_total = res.data.total;
+          loadOpenBill(state.guest.id);
+          refreshOpenBills();
+          setBusy(false);
+        } else {
+          toast('Paid · ' + res.data.bill_number);
+          setTimeout(function () { window.location.href = res.data.redirect; }, 600);
+        }
+      })
+      .catch(function () { toast('Network error', true); setBusy(false); });
   }
 
   /* ── Init ── */
+  state.openBillList = readJSON('posInitialOpenBills') || [];
+  renderOpenBills(state.openBillList);
   filterProducts();
-  renderCart();
+  const preselect = readJSON('posPreselectGuest');
+  if (preselect) selectGuest(preselect); else render();
+  setTimeout(function () { $barcodeInput.focus(); }, 300);
 })();
 </script>
 {% endblock %}

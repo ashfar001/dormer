@@ -1,26 +1,38 @@
 {% extends "core/base.html" %}
 {% block title %}{{ title }} - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header"><div><p class="section-kicker">Settings</p><h1>{{ title }}</h1></div></section>
-<section class="premium-card form-card-narrow">
-  {% if presets %}
-    <div class="ds-field">
-      <label for="staff-preset-select">Apply preset</label>
-      <select id="staff-preset-select">
-        <option value="">— Choose a preset —</option>
-        {% for preset in presets %}
-          <option value="{{ preset.pk }}" data-role="{{ preset.role }}" data-property="{{ preset.property_id|default:'' }}">{{ preset.name }} ({{ preset.get_role_display }}{% if preset.property %} — {{ preset.property.name }}{% endif %})</option>
-        {% endfor %}
-      </select>
+<div class="ui-page ca-page ca-form-page">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'core:staff' %}"><i data-lucide="arrow-left"></i> Staff</a>
+      <p class="ui-eyebrow">Settings</p>
+      <h1>{{ title }}</h1>
     </div>
-  {% endif %}
-  <form method="post" class="ds-form">
-    {% csrf_token %}
-    {% include "core/partials/form_fields.html" %}
-    <input type="hidden" name="preset" id="id_preset_used" value="">
-    <button class="button primary" type="submit"><i data-lucide="user-cog"></i> Save</button>
-  </form>
-</section>
+  </header>
+  <section class="ui-card ca-form-card">
+    {% if presets %}
+      <div class="ui-field ds-field ca-preset-picker">
+        <label for="staff-preset-select">Apply preset</label>
+        <select id="staff-preset-select">
+          <option value="">— Choose a preset —</option>
+          {% for preset in presets %}
+            <option value="{{ preset.pk }}" data-role="{{ preset.role }}" data-property="{{ preset.property_id|default:'' }}">{{ preset.name }} ({{ preset.get_role_display }}{% if preset.property %} — {{ preset.property.name }}{% endif %})</option>
+          {% endfor %}
+        </select>
+        <p class="ui-help">Prefills role and property below. You can still adjust them before saving.</p>
+      </div>
+    {% endif %}
+    <form method="post" class="ui-form">
+      {% csrf_token %}
+      {% include "core/partials/form_fields.html" %}
+      <input type="hidden" name="preset" id="id_preset_used" value="">
+      <div class="ui-form-actions">
+        <a class="ui-btn subtle" href="{% url 'core:staff' %}">Cancel</a>
+        <button class="ui-btn primary" type="submit"><i data-lucide="user-cog"></i> Save</button>
+      </div>
+    </form>
+  </section>
+</div>
 {% if presets %}
 <script>
 document.getElementById('staff-preset-select').addEventListener('change', function () {

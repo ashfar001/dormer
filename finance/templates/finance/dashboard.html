@@ -1,98 +1,159 @@
 {% extends "core/base.html" %}
 {% block title %}Finance - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Finance</p>
-    <h1>Payments & Daily Closing</h1>
-    <p>Collect guest payments, watch shift totals, and close the day with clean audit history.</p>
+<div class="ui-page pg-fin pg-fin-dash">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Finance</p>
+      <h1>Payments &amp; Daily Closing</h1>
+      <p class="ui-sub">Collect guest payments, watch shift totals, and close the day with clean audit history.</p>
+    </div>
+    <div class="ui-actions">
+      <a class="ui-btn" href="{% url 'finance:add_expense' %}"><i data-lucide="receipt"></i> Add expense</a>
+      <a class="ui-btn" href="{% url 'finance:add_closing' %}"><i data-lucide="calculator"></i> Daily closing</a>
+      <a class="ui-btn primary" href="{% url 'finance:add_payment' %}"><i data-lucide="wallet-cards"></i> Collect payment</a>
+    </div>
+  </header>
+
+  {% include "finance/_tabs.html" with active_tab="dashboard" %}
+
+  {% if not closed_today %}
+    <p class="ui-alert warn"><i data-lucide="lock-open"></i><span>Today's books aren't closed yet. <a href="{% url 'finance:add_closing' %}">Do the daily closing</a> once the day's payments and expenses are in.</span></p>
+  {% endif %}
+
+  <section class="ui-kpis fin-kpis" aria-label="Finance at a glance">
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="indian-rupee"></i> Today revenue</span>
+      <span class="ui-kpi-value">₹{{ today_revenue }}</span>
+      <span class="ui-kpi-sub">Collected payments</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="receipt"></i> Today expenses</span>
+      <span class="ui-kpi-value">₹{{ today_expenses }}</span>
+      <span class="ui-kpi-sub">Recorded spends</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="scale"></i> Net today</span>
+      <span class="ui-kpi-value {% if net_today >= 0 %}fin-pos{% else %}fin-neg{% endif %}">₹{{ net_today }}</span>
+      <span class="ui-kpi-sub">Revenue minus expenses</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="calendar-range"></i> Month revenue</span>
+      <span class="ui-kpi-value">₹{{ month_revenue }}</span>
+      <span class="ui-kpi-sub">{{ current_date|date:"F" }} so far</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="calendar-minus"></i> Month expenses</span>
+      <span class="ui-kpi-value">₹{{ month_expenses }}</span>
+      <span class="ui-kpi-sub">{{ current_date|date:"F" }} so far</span>
+    </div>
+    <a class="ui-kpi" href="{% url 'reception:active_stays' %}">
+      <span class="ui-kpi-label"><i data-lucide="alarm-clock"></i> Outstanding dues</span>
+      <span class="ui-kpi-value">₹{{ outstanding_amount }}</span>
+      <span class="ui-kpi-sub">{{ pending_payments }} unpaid/partial stays</span>
+    </a>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="undo-2"></i> Refunds</span>
+      <span class="ui-kpi-value">₹{{ refunds }}</span>
+      <span class="ui-kpi-sub">Refunded value</span>
+    </div>
+  </section>
+
+  <div class="ui-grid main-side">
+    <div class="ui-stack fin-main">
+      <article class="ui-card">
+        <div class="ui-card-head">
+          <div><h2>Revenue — last 7 days</h2><p>Collected payments by day</p></div>
+          <div class="fin-legend"><span><i class="fin-key-line"></i>Revenue</span></div>
+        </div>
+        <div class="fin-chart"><canvas id="financeRevenueTrend" role="img" aria-label="Collected revenue by day, last 7 days"></canvas></div>
+      </article>
+
+      <article class="ui-card flush">
+        <div class="ui-card-head">
+          <div><h2>Recent payments</h2><p>Cash, UPI, card, online</p></div>
+          <a href="{% url 'finance:payment_list' %}">View all <i data-lucide="arrow-up-right"></i></a>
+        </div>
+        <div class="ui-table-wrap">
+          <table class="ui-table payment-ledger">
+            <thead>
+              <tr><th>Guest</th><th class="num">Amount</th><th>Method</th><th>Status</th><th>Time</th><th><span class="visually-hidden">Action</span></th></tr>
+            </thead>
+            <tbody>
+            {% for payment in payments %}
+              <tr>
+                <td><span class="ui-cell-title">{{ payment.guest|default:"Walk-in" }}</span></td>
+                <td class="num">₹{{ payment.amount }}</td>
+                <td><span class="ui-tag">{{ payment.get_method_display }}</span></td>
+                <td><span class="ui-tag {% if payment.status_css_class == 'good-status' %}good{% elif payment.status_css_class == 'danger-status' %}bad{% elif payment.status_css_class == 'warn' %}warn{% endif %}">{{ payment.get_status_display }}</span></td>
+                <td class="ui-muted">{{ payment.paid_at|date:"d M H:i" }}</td>
+                <td><div class="row-actions"><a class="ui-btn sm" href="{% url 'finance:payment_detail' payment.pk %}">View</a></div></td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="6"><div class="ui-empty"><i data-lucide="wallet"></i><strong>No payments recorded</strong><span>Use Collect payment to add the first desk transaction.</span></div></td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </div>
+
+    <aside class="ui-stack fin-side">
+      <article class="ui-card">
+        <div class="ui-card-head">
+          <div><h2>Recent expenses</h2><p>Operational spends</p></div>
+          <a href="{% url 'finance:expense_list' %}">View all <i data-lucide="arrow-up-right"></i></a>
+        </div>
+        <div class="ui-list">
+          {% for expense in expenses %}
+            <div class="ui-list-row">
+              <span class="ui-avatar fin-avatar-warn"><i data-lucide="receipt"></i></span>
+              <div><span class="ui-cell-title">{{ expense.paid_to }}</span><span class="ui-cell-sub">{{ expense.get_category_display }} · ₹{{ expense.amount }}</span></div>
+              <time class="ui-muted fin-time">{{ expense.spent_at|time:"H:i" }}</time>
+            </div>
+          {% empty %}<p class="ui-empty">No expenses recorded.</p>{% endfor %}
+        </div>
+      </article>
+
+      <article class="ui-card">
+        <div class="ui-card-head">
+          <div><h2>Daily closings</h2><p>Latest shift/day close records</p></div>
+          <a href="{% url 'finance:closing_list' %}">View all <i data-lucide="arrow-up-right"></i></a>
+        </div>
+        <div class="ui-list">
+          {% for closing in closings %}
+            <div class="ui-list-row">
+              <span class="ui-avatar"><i data-lucide="lock"></i></span>
+              <div><span class="ui-cell-title">{{ closing.business_date }}</span><span class="ui-cell-sub">Net ₹{{ closing.net_total }}</span></div>
+              <time class="ui-muted fin-time">{{ closing.closed_at|time:"H:i" }}</time>
+            </div>
+          {% empty %}<p class="ui-empty">No closings yet.</p>{% endfor %}
+        </div>
+      </article>
+
+      <article class="ui-card">
+        <div class="ui-card-head"><div><h2>Reports</h2><p>Deeper analysis &amp; exports</p></div></div>
+        <div class="ui-list">
+          <a class="ui-list-row" href="{% url 'reports:revenue' %}">
+            <span class="ui-avatar"><i data-lucide="wallet"></i></span>
+            <div><span class="ui-cell-title">Revenue Report</span><span class="ui-cell-sub">Revenue vs. expenses by date range</span></div>
+            <i data-lucide="chevron-right" class="fin-chev"></i>
+          </a>
+          <a class="ui-list-row" href="{% url 'reports:guests' %}">
+            <span class="ui-avatar"><i data-lucide="users-round"></i></span>
+            <div><span class="ui-cell-title">Guests Report</span><span class="ui-cell-sub">Arrivals by source &amp; nationality</span></div>
+            <i data-lucide="chevron-right" class="fin-chev"></i>
+          </a>
+          <a class="ui-list-row" href="{% url 'reports:operations' %}">
+            <span class="ui-avatar"><i data-lucide="activity"></i></span>
+            <div><span class="ui-cell-title">Operations Report</span><span class="ui-cell-sub">Housekeeping &amp; maintenance log</span></div>
+            <i data-lucide="chevron-right" class="fin-chev"></i>
+          </a>
+        </div>
+      </article>
+    </aside>
   </div>
-  <div class="header-actions">
-    <a class="button ghost compact" href="{% url 'finance:add_expense' %}">Add expense</a>
-    <a class="button ghost compact" href="{% url 'finance:add_closing' %}">Daily closing</a>
-    <a class="button primary compact" href="{% url 'finance:add_payment' %}">Collect payment</a>
-  </div>
-</section>
-
-{% include "finance/_tabs.html" with active_tab="dashboard" %}
-
-{% if not closed_today %}
-  <p class="warning">Today's books aren't closed yet. <a href="{% url 'finance:add_closing' %}">Do the daily closing</a> once the day's payments and expenses are in.</p>
-{% endif %}
-
-<section class="kpi-grid">
-  <article class="kpi-card good"><small>Today Revenue</small><strong>₹{{ today_revenue }}</strong><span>Collected payments</span></article>
-  <article class="kpi-card urgent"><small>Today Expenses</small><strong>₹{{ today_expenses }}</strong><span>Recorded spends</span></article>
-  <article class="kpi-card {% if net_today >= 0 %}good{% else %}urgent{% endif %}"><small>Net Today</small><strong>₹{{ net_today }}</strong><span>Revenue minus expenses</span></article>
-  <article class="kpi-card"><small>Month Revenue</small><strong>₹{{ month_revenue }}</strong><span>{{ current_date|date:"F" }} so far</span></article>
-  <article class="kpi-card urgent"><small>Month Expenses</small><strong>₹{{ month_expenses }}</strong><span>{{ current_date|date:"F" }} so far</span></article>
-  <article class="kpi-card"><small>Outstanding Dues</small><strong>₹{{ outstanding_amount }}</strong><span>{{ pending_payments }} unpaid/partial stays</span></article>
-  <article class="kpi-card urgent"><small>Refunds</small><strong>₹{{ refunds }}</strong><span>refunded value</span></article>
-</section>
-
-<section class="ops-grid finance-grid">
-  <div class="ops-left">
-    <section class="panel">
-      <div class="panel-head"><div><h2>Revenue — Last 7 Days</h2><p>Collected payments by day</p></div></div>
-      <div class="revenue-chart-canvas-wrap"><canvas id="financeRevenueTrend"></canvas></div>
-    </section>
-    <section class="panel">
-      <div class="panel-head"><div><h2>Recent Payments</h2><p>Cash, UPI, card, online</p></div><a class="review-button" href="{% url 'finance:payment_list' %}">View all</a></div>
-      <div class="pms-table-wrap">
-        <table class="pms-table payment-ledger">
-          <thead>
-            <tr>
-              <th>Guest</th>
-              <th>Amount</th>
-              <th>Method</th>
-              <th>Status</th>
-              <th>Time</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-        {% for payment in payments %}
-            <tr>
-              <td><strong>{{ payment.guest|default:"Walk-in" }}</strong></td>
-              <td class="number-cell">₹{{ payment.amount }}</td>
-              <td><b class="status-badge">{{ payment.get_method_display }}</b></td>
-              <td><b class="status-badge {{ payment.status_css_class }}">{{ payment.get_status_display }}</b></td>
-              <td>{{ payment.paid_at|date:"d M H:i" }}</td>
-              <td><a class="review-button" href="{% url 'finance:payment_detail' payment.pk %}">View</a></td>
-            </tr>
-        {% empty %}<tr><td colspan="6"><p class="empty">No payments recorded. Use Collect payment to add the first desk transaction.</p></td></tr>{% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </div>
-  <aside class="ops-right">
-    <section class="panel">
-      <div class="panel-head"><div><h2>Recent Expenses</h2><p>Operational spends</p></div><a class="review-button" href="{% url 'finance:expense_list' %}">View all</a></div>
-      <div class="activity-feed">
-        {% for expense in expenses %}
-          <article><span class="feed-dot"></span><div><strong>{{ expense.paid_to }}</strong><p>{{ expense.get_category_display }} / {{ expense.amount }}</p></div><time>{{ expense.spent_at|time:"H:i" }}</time></article>
-        {% empty %}<p class="empty">No expenses recorded.</p>{% endfor %}
-      </div>
-    </section>
-    <section class="panel">
-      <div class="panel-head"><div><h2>Daily Closings</h2><p>Latest shift/day close records</p></div><a class="review-button" href="{% url 'finance:closing_list' %}">View all</a></div>
-      <div class="activity-feed">
-        {% for closing in closings %}
-          <article><span class="feed-dot"></span><div><strong>{{ closing.business_date }}</strong><p>Net {{ closing.net_total }}</p></div><time>{{ closing.closed_at|time:"H:i" }}</time></article>
-        {% empty %}<p class="empty">No closings yet.</p>{% endfor %}
-      </div>
-    </section>
-    <section class="panel">
-      <div class="panel-head"><div><h2>Reports</h2><p>Deeper analysis &amp; exports</p></div></div>
-      <div class="activity-feed">
-        <article><span class="feed-dot"></span><div><strong><a href="{% url 'reports:revenue' %}">Revenue Report</a></strong><p>Revenue vs. expenses by date range</p></div></article>
-        <article><span class="feed-dot"></span><div><strong><a href="{% url 'reports:guests' %}">Guests Report</a></strong><p>Arrivals by source &amp; nationality</p></div></article>
-        <article><span class="feed-dot"></span><div><strong><a href="{% url 'reports:operations' %}">Operations Report</a></strong><p>Housekeeping &amp; maintenance log</p></div></article>
-      </div>
-    </section>
-  </aside>
-</section>
+</div>
 
 {{ revenue_trend_labels|json_script:"finance-trend-labels" }}
 {{ revenue_trend_values|json_script:"finance-trend-values" }}
@@ -104,26 +165,108 @@ document.addEventListener('DOMContentLoaded', function () {
     var el = document.getElementById(id);
     return el ? JSON.parse(el.textContent) : [];
   }
+  var css = getComputedStyle(document.documentElement);
+  function token(name, fallback) { return css.getPropertyValue(name).trim() || fallback; }
+  var C = {
+    s1: token('--ui-series-1', '#2a78d6'),
+    muted: token('--ui-muted', '#8a94a6'),
+    grid: token('--ui-hairline', '#eff1f6'),
+  };
+  function inr(n) { return '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN'); }
+  function inrShort(n) {
+    if (n >= 100000) return '₹' + (n / 100000).toFixed(n >= 1000000 ? 0 : 1) + 'L';
+    if (n >= 1000) return '₹' + (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k';
+    return '₹' + Math.round(n);
+  }
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+  function tooltip(context) {
+    var chart = context.chart;
+    var tip = chart.canvas.parentNode.querySelector('.fin-tooltip');
+    if (!tip) {
+      tip = el('div', 'fin-tooltip');
+      tip.setAttribute('role', 'status');
+      chart.canvas.parentNode.appendChild(tip);
+    }
+    var model = context.tooltip;
+    if (!model.opacity || !model.dataPoints || !model.dataPoints.length) { tip.classList.remove('show'); return; }
+    tip.replaceChildren();
+    tip.appendChild(el('div', 'fin-tooltip-title', model.dataPoints[0].label));
+    var row = el('div', 'fin-tooltip-row');
+    row.appendChild(el('i', 'fin-key-line'));
+    row.appendChild(el('strong', null, inr(model.dataPoints[0].raw)));
+    row.appendChild(el('span', null, 'Revenue'));
+    tip.appendChild(row);
+    tip.style.left = Math.min(Math.max(model.caretX, 80), chart.width - 80) + 'px';
+    tip.style.top = Math.max(model.caretY, chart.chartArea.top + 40) + 'px';
+    tip.classList.add('show');
+  }
+  var crosshair = {
+    id: 'finCrosshair',
+    afterDatasetsDraw: function (chart) {
+      var active = chart.tooltip && chart.tooltip.getActiveElements();
+      if (!active || !active.length) return;
+      var x = active[0].element.x, area = chart.chartArea, ctx = chart.ctx;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x, area.top);
+      ctx.lineTo(x, area.bottom);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = C.muted;
+      ctx.setLineDash([3, 3]);
+      ctx.stroke();
+      ctx.restore();
+    },
+  };
   new Chart(canvas, {
     type: 'line',
     data: {
       labels: readJSON('finance-trend-labels'),
       datasets: [{
+        label: 'Revenue',
         data: readJSON('finance-trend-values'),
-        borderColor: '#0b0f8a',
-        backgroundColor: 'rgba(11,15,138,0.08)',
-        borderWidth: 2.5,
-        pointRadius: 3,
-        pointBackgroundColor: '#0b0f8a',
-        tension: .35,
+        borderColor: C.s1,
+        borderWidth: 2,
+        pointRadius: 0,
+        pointHoverRadius: 5,
+        pointHoverBackgroundColor: C.s1,
+        pointHoverBorderColor: '#fff',
+        pointHoverBorderWidth: 2,
+        tension: .3,
+        cubicInterpolationMode: 'monotone',
         fill: true,
+        backgroundColor: function (ctx) {
+          var area = ctx.chart.chartArea;
+          if (!area) return 'transparent';
+          var g = ctx.chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+          g.addColorStop(0, C.s1 + '2e');
+          g.addColorStop(1, C.s1 + '00');
+          return g;
+        },
       }],
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
+      animation: { duration: 350 },
+      interaction: { mode: 'index', intersect: false },
+      layout: { padding: { top: 6 } },
+      plugins: { legend: { display: false }, tooltip: { enabled: false, external: tooltip } },
+      scales: {
+        x: { grid: { display: false }, border: { color: C.grid }, ticks: { maxRotation: 0, autoSkip: true, color: C.muted, font: { size: 11 } } },
+        y: {
+          beginAtZero: true,
+          border: { display: false },
+          grid: { color: C.grid, drawTicks: false },
+          ticks: { padding: 8, maxTicksLimit: 5, color: C.muted, font: { size: 11 }, callback: function (v) { return inrShort(v); } },
+        },
+      },
     },
+    plugins: [crosshair],
   });
 });
 </script>

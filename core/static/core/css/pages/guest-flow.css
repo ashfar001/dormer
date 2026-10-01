@@ -1,0 +1,545 @@
+/* Page styles for the guest-flow area — owned by that area's redesign. Build on theme.css tokens (--ui-*) and ui-* classes. */
+
+/* ════════════════════════════════════════════════════════════════
+   1. Guest self check-in flow (public, phone-first)
+   Wrapper: <section class="ci-screen gf">. Restyles the ci-* markup
+   (base rules live in design-system.css) to the dashboard look.
+   Everything is scoped under .gf so nothing leaks.
+   ════════════════════════════════════════════════════════════════ */
+
+.gf.ci-screen {
+  justify-content: flex-start;
+  gap: 16px;
+  min-height: 100dvh;
+  padding: 32px 16px 48px;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font-variant-numeric: tabular-nums;
+}
+/* If a signed-in staff member opens a flow page, it sits inside the app shell */
+.app-shell .gf.ci-screen { min-height: 0; padding-top: 8px; background: transparent; }
+
+.gf .ci-card,
+.gf .ci-welcome-card {
+  width: 100%;
+  max-width: 480px;
+  align-items: stretch;
+  gap: 0;
+  padding: 24px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow);
+  overflow: visible;
+}
+
+/* Brand row: logo left, "secure" tag right */
+.gf .gf-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.gf .gf-brand .ci-logo { width: 44px; height: auto; margin: 0; }
+
+/* ── Step progress: segmented bar + label under each segment ── */
+.gf .gf-progress { display: grid; gap: 8px; margin-bottom: 22px; }
+.gf .gf-step-count { margin: 0; color: var(--ui-muted); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.gf .ci-steps {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+}
+.gf .ci-step {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3px;
+  height: auto;
+  padding: 10px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ui-muted);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gf .ci-step::before {
+  content: "";
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 4px;
+  border-radius: 999px;
+  background: #e4e7f0;
+}
+.gf .ci-step .lucide { width: 12px; height: 12px; flex: none; stroke-width: 3; color: var(--ui-primary); }
+.gf .ci-step.done { color: var(--ui-text-2); background: none; border: 0; }
+.gf .ci-step.done::before { background: var(--ui-primary); }
+.gf .ci-step.active { color: var(--ui-primary); background: none; border: 0; }
+.gf .ci-step.active::before { background: var(--ui-primary); box-shadow: 0 0 0 3px var(--ui-primary-soft); }
+/* Long (foreign guest) flow: only the current step keeps its label */
+.gf .ci-steps:has(> .ci-step:nth-child(5)) { gap: 4px; }
+.gf .ci-steps:has(> .ci-step:nth-child(5)) .ci-step:not(.active) { color: transparent; }
+.gf .ci-steps:has(> .ci-step:nth-child(5)) .ci-step:not(.active) .lucide { display: none; }
+.gf .ci-steps:has(> .ci-step:nth-child(5)) .ci-step.active { overflow: visible; }
+
+/* ── Body typography ── */
+.gf .ci-body { gap: 0; }
+.gf .ci-kicker { margin: 0 0 6px; color: var(--ui-muted); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.gf .ci-heading { margin: 0 0 6px; color: var(--ui-text); font-size: 24px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; }
+.gf .ci-sub { margin: 0 0 20px; color: var(--ui-text-2); font-size: 14px; line-height: 1.5; }
+.gf .ci-sub strong { color: var(--ui-text); }
+
+/* ── Forms: big touch targets, 16px text (no iOS zoom) ── */
+.gf .ci-form { gap: 16px; }
+.gf .ci-details-form { gap: 16px; }
+.gf .ci-field-grid { gap: 14px 12px; }
+.gf .ci-label { gap: 6px; color: var(--ui-text-2); font-size: 12.5px; font-weight: 700; }
+.gf .ci-label :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]), select, textarea),
+.gf .ci-form :is(input[type="text"], input[type="tel"], input[type="email"], input[type="number"], input[type="date"], select, textarea):not([name="otp_code"]) {
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: 16px;
+  font-weight: 500;
+  box-shadow: none;
+}
+.gf .ci-label :is(textarea),
+.gf .ci-form textarea { min-height: 88px; resize: vertical; }
+.gf .ci-label :is(input, select, textarea):hover,
+.gf .ci-form :is(input, select, textarea):hover { border-color: var(--ui-border-strong); }
+.gf .ci-label :is(input, select, textarea):focus,
+.gf .ci-form :is(input, select, textarea):focus { outline: none; border-color: var(--ui-primary); box-shadow: var(--ui-focus-ring); }
+
+.gf .ci-phone-field {
+  grid-template-columns: 64px 1fr;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+}
+.gf .ci-phone-field:hover { border-color: var(--ui-border-strong); }
+.gf .ci-phone-field:focus-within { border-color: var(--ui-primary); box-shadow: var(--ui-focus-ring); }
+.gf .ci-phone-field span { border-right: 1px solid var(--ui-border); background: var(--ui-sunken); color: var(--ui-text); font-size: 15px; }
+.gf .ci-phone-field input { min-height: 52px !important; font-size: 17px !important; letter-spacing: .02em; }
+
+.gf .ci-checkbox-label { color: var(--ui-text); font-size: 14px; font-weight: 600; min-height: 44px; }
+.gf .ci-checkbox-label input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--ui-primary); }
+
+.gf .ci-field-error { color: var(--ui-bad); font-size: 12.5px; font-weight: 600; }
+
+/* ── OTP boxes ── */
+.gf .otp-row { gap: 8px; margin: 4px 0; }
+.gf .otp-row span {
+  width: 52px;
+  height: 60px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: 24px;
+  font-weight: 800;
+  cursor: text;
+  transition: border-color .15s, box-shadow .15s;
+}
+.gf .otp-row span:not(:empty) { background: var(--ui-sunken); }
+.gf .otp-row span.active { border-color: var(--ui-primary); box-shadow: var(--ui-focus-ring); background: var(--ui-surface); }
+.gf .ci-resend { color: var(--ui-text-2); font-size: 13px; }
+.gf .ci-resend-link { display: inline-block; padding: 6px 2px; color: var(--ui-primary); font-weight: 700; text-decoration: none; }
+.gf .ci-resend b { color: var(--ui-text); }
+
+/* ── Dev OTP panel (DEBUG only) ── */
+.gf .dev-otp-panel {
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  border: 1px dashed #f0c27a;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-warn-bg);
+}
+.gf .dev-otp-badge { margin-bottom: 10px; padding: 3px 8px; border-radius: 999px; background: var(--ui-warn); font-size: 11px; letter-spacing: .04em; }
+.gf .dev-otp-label { color: var(--ui-warn); font-size: 11px; letter-spacing: .04em; }
+.gf .dev-otp-value { color: #7c3f05; }
+.gf .dev-otp-code, .gf .dev-otp-timer { color: var(--ui-warn); }
+.gf .dev-otp-warning { color: #7c3f05; }
+
+/* ── Micro notes, alerts ── */
+.gf .ci-security-micro { gap: 8px; color: var(--ui-text-2); font-size: 12.5px; }
+.gf .ci-security-micro .lucide { color: var(--ui-primary); }
+.gf .ci-security-micro--green .lucide { color: var(--ui-good); }
+
+.gf .ci-alert {
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-sunken);
+  color: var(--ui-text-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.gf .ci-alert .lucide { width: 16px; height: 16px; margin-top: 1px; }
+.gf .ci-alert--good { border-color: #c8ecd6; background: var(--ui-good-bg); color: #14532d; }
+.gf .ci-alert--warn { border-color: #fde3b5; background: var(--ui-warn-bg); color: #7c3f05; }
+.gf .ci-form .ci-alert, .gf .ci-scan-choice .ci-alert { margin: 0; }
+
+/* ── Buttons ── */
+.gf .ci-btn-primary {
+  min-height: 52px;
+  margin-top: 4px;
+  padding: 0 20px;
+  border: 1px solid var(--ui-primary);
+  border-radius: 12px;
+  background: var(--ui-primary);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  box-shadow: none;
+  transition: filter .15s, box-shadow .15s;
+}
+.gf .ci-btn-primary:hover { background: var(--ui-primary); filter: brightness(1.15); transform: none; box-shadow: none; }
+.gf .ci-btn-primary:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--ui-primary-soft); }
+.gf .ci-btn-secondary {
+  min-height: 48px;
+  padding: 0 18px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+.gf .ci-btn-secondary:hover { border-color: var(--ui-border-strong); background: var(--ui-sunken); }
+.gf :is(.ci-btn-primary, .ci-btn-secondary) .lucide { width: 18px; height: 18px; }
+
+.gf .ci-terms { margin: 18px 0 0; color: var(--ui-muted); font-size: 12px; }
+.gf .ci-terms a { color: var(--ui-primary); text-decoration: none; }
+.gf .ci-terms a:hover { text-decoration: underline; }
+.gf .ci-terms .lucide { width: 12px; height: 12px; vertical-align: -1px; margin-right: 2px; }
+
+/* ── Welcome screen ── */
+.gf .ci-welcome-card { padding: 24px; }
+.gf .ci-welcome-copy { margin: 8px 0 0; text-align: left; }
+.gf .ci-welcome-copy .ci-heading { font-size: 28px; }
+.gf .ci-trust-grid-inner { gap: 10px; margin: 20px 0; }
+.gf .ci-trust-grid-inner article {
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--ui-hairline);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-sunken);
+}
+.gf .ci-trust-grid-inner strong { color: var(--ui-text); font-size: 13px; }
+.gf .ci-trust-grid-inner span { color: var(--ui-text-2); font-size: 12px; }
+.gf .ci-trust-grid-inner .lucide {
+  box-sizing: content-box;
+  width: 16px; height: 16px;
+  margin-bottom: 4px;
+  padding: 7px;
+  border-radius: 9px;
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+}
+.gf .ci-help-link {
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-primary);
+}
+.gf .ci-help-link:hover { background: var(--ui-primary-soft); }
+.gf .ci-help-link small { color: var(--ui-muted); font-size: 12px; }
+.gf .ci-footer { margin-top: 8px; color: var(--ui-muted); font-size: 11px; }
+
+/* ── ID-type chooser ── */
+.gf .ci-id-type-grid { gap: 8px; margin-top: 2px; }
+.gf .ci-id-type-box {
+  min-height: 48px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: 14px;
+}
+.gf .ci-id-type-box:hover { border-color: var(--ui-border-strong); }
+.gf .ci-id-type-box:focus-within { box-shadow: var(--ui-focus-ring); }
+.gf .ci-id-type-box.selected { border-color: var(--ui-primary); background: var(--ui-primary-soft); color: var(--ui-primary); box-shadow: none; font-weight: 700; }
+
+/* ── Upload zones ── */
+.gf .ci-upload-zone {
+  position: relative;
+  gap: 12px;
+  padding: 16px;
+  border: 1px dashed var(--ui-border-strong);
+  border-radius: var(--ui-radius);
+  background: var(--ui-sunken);
+}
+.gf .ci-upload-label strong { color: var(--ui-text); font-size: 14px; }
+.gf .ci-upload-actions { gap: 10px; }
+.gf .ci-upload-btn {
+  min-height: 96px;
+  gap: 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: 13px;
+  text-align: center;
+}
+.gf .ci-upload-btn:hover { border-color: var(--ui-primary); box-shadow: var(--ui-focus-ring); }
+.gf .ci-upload-btn .lucide,
+.gf .ci-upload-btn--gallery .lucide {
+  box-sizing: content-box;
+  width: 20px; height: 20px;
+  padding: 9px;
+  border-radius: 50%;
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+}
+.gf .ci-upload-preview {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ui-good-bg);
+  color: var(--ui-good);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* ── Passport scan choice ── */
+.gf .ci-scan-choice { gap: 10px; margin: 0; }
+.gf .ci-confidence-low { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--ui-warn-bg); color: var(--ui-warn); font-size: 11px; }
+.gf #scanLoading { margin-bottom: 16px; }
+.gf #scanLoading .lucide { animation: gf-spin 1s linear infinite; }
+
+/* ── Review screen ── */
+.gf .ci-review-section {
+  margin: 0 0 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+}
+.gf .ci-review-head { margin: 0 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--ui-hairline); }
+.gf .ci-review-head h3 { display: flex; align-items: center; gap: 8px; color: var(--ui-text); font-size: 14px; font-weight: 700; }
+.gf .ci-review-head h3 .lucide { width: 16px; height: 16px; color: var(--ui-muted); }
+.gf .ci-review-head a { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 10px; border-radius: 8px; color: var(--ui-primary); font-size: 12px; }
+.gf .ci-review-head a:hover { background: var(--ui-primary-soft); }
+.gf .ci-review-head a .lucide { width: 13px; height: 13px; }
+.gf .ci-review-list { gap: 8px 12px; font-size: 13px; }
+.gf .ci-review-list dt { color: var(--ui-muted); font-weight: 600; }
+.gf .ci-review-list dd { color: var(--ui-text); font-weight: 600; overflow-wrap: anywhere; }
+
+/* ── Status / waiting screen ── */
+.gf .ci-status-body { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.gf .ci-status-body > .ui-tag { margin: 0 0 12px; }
+.gf .ci-status-badge { width: 64px; height: 64px; margin: 4px auto 12px; background: var(--ui-good-bg); color: var(--ui-good); }
+.gf .ci-status-badge.muted { background: var(--ui-sunken); color: var(--ui-muted); }
+.gf .ci-status-badge.bad { background: var(--ui-bad-bg); color: var(--ui-bad); }
+.gf .ci-status-badge.pending { background: var(--ui-primary-soft); color: var(--ui-primary); }
+.gf .ci-status-badge.pending .lucide { animation: gf-spin 1.6s linear infinite; }
+.gf .ci-status-body .ci-heading { font-size: 22px; }
+.gf .ci-status-body .ci-sub { margin: 0 0 18px; }
+
+/* Guest ticket — the most important thing on the approved screen */
+.gf .gf-ticket {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 0 0 14px;
+  padding: 18px 16px;
+  border: 1px dashed var(--ui-primary);
+  border-radius: var(--ui-radius);
+  background: var(--ui-primary-soft);
+}
+.gf .gf-ticket-label { display: inline-flex; align-items: center; gap: 6px; color: var(--ui-primary); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.gf .gf-ticket-label .lucide { width: 15px; height: 15px; }
+.gf .gf-ticket-code {
+  color: var(--ui-primary);
+  font-family: ui-monospace, 'SF Mono', 'Fira Code', Menlo, monospace;
+  font-size: clamp(32px, 10vw, 42px);
+  font-weight: 800;
+  letter-spacing: .14em;
+  line-height: 1.1;
+  user-select: all;
+}
+.gf .gf-ticket small { color: var(--ui-text-2); font-size: 12px; }
+
+.gf .ci-review-grid {
+  gap: 0;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+}
+.gf .ci-review-grid div { min-height: 44px; padding: 10px 14px; border-bottom: 1px solid var(--ui-hairline); font-size: 13px; }
+.gf .ci-review-grid div:last-child { border-bottom: 0; }
+.gf .ci-review-grid span { color: var(--ui-muted); font-weight: 600; text-align: left; }
+.gf .ci-review-grid strong { color: var(--ui-text); overflow-wrap: anywhere; }
+.gf .gf-note div { flex-direction: column; align-items: flex-start; gap: 4px; }
+.gf .gf-note strong { text-align: left; font-weight: 600; }
+
+.gf .ci-timeline { gap: 0; margin: 0 0 16px; text-align: left; }
+.gf .ci-timeline article { position: relative; gap: 12px; min-height: 36px; color: var(--ui-muted); font-size: 13px; }
+.gf .ci-timeline article .lucide {
+  box-sizing: content-box;
+  width: 14px; height: 14px;
+  padding: 4px;
+  border: 1px solid var(--ui-border);
+  border-radius: 50%;
+  background: var(--ui-surface);
+  color: var(--ui-muted);
+}
+.gf .ci-timeline article:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 11px; top: 29px;
+  width: 2px; height: 10px;
+  background: var(--ui-border);
+}
+.gf .ci-timeline article.done { color: var(--ui-text); }
+.gf .ci-timeline article.done .lucide { border-color: var(--ui-good-bg); background: var(--ui-good-bg); color: var(--ui-good); }
+.gf .ci-timeline article.done::after { background: #c8ecd6; }
+.gf .ci-timeline article.active { color: var(--ui-primary); }
+.gf .ci-timeline article.active .lucide { border-color: var(--ui-primary-soft); background: var(--ui-primary-soft); color: var(--ui-primary); animation: gf-spin 1.6s linear infinite; }
+
+.gf .ci-status-actions { gap: 8px; }
+
+@keyframes gf-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .gf .lucide { animation: none !important; }
+}
+
+/* ── Phones ── */
+@media (max-width: 520px) {
+  .gf.ci-screen { padding: 16px 16px 32px; }
+  .gf .ci-card, .gf .ci-welcome-card { width: 100%; max-width: 100%; padding: 20px 16px; border-radius: var(--ui-radius); }
+  .gf .ci-heading { font-size: 22px; }
+  .gf .ci-welcome-copy .ci-heading { font-size: 24px; }
+  .gf .ci-step { font-size: 10.5px; }
+  .gf .otp-row { gap: 6px; }
+  .gf .otp-row span { width: auto; flex: 1 1 0; max-width: 52px; height: 56px; font-size: 22px; }
+  .gf .ci-review-list { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+}
+@media (max-width: 360px) {
+  .gf .ci-field-grid { grid-template-columns: minmax(0, 1fr); }
+  .gf .ci-label--full { grid-column: auto; }
+}
+
+/* ════════════════════════════════════════════════════════════════
+   2. Guest Files vault (staff, inside the app shell)
+   ════════════════════════════════════════════════════════════════ */
+
+.pg-vault .vault-filter-card { gap: 0; }
+.pg-vault .vault-filter-bar .ui-search { flex: 1 1 100%; }
+.pg-vault .vault-filter-field { display: inline-flex; align-items: center; gap: 6px; color: var(--ui-muted); font-size: 12px; font-weight: 700; }
+.pg-vault .vault-filter-field input { height: 38px; padding: 0 10px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-surface); color: var(--ui-text); font: inherit; font-size: 13px; }
+.pg-vault .vault-filter-bar :is(input, select):focus { outline: none; border-color: var(--ui-primary); box-shadow: var(--ui-focus-ring); }
+.pg-vault .vault-toolbar {
+  flex-wrap: wrap;
+  margin: 14px -20px 0;
+  padding: 12px 20px 0;
+  border-top: 1px solid var(--ui-hairline);
+}
+.pg-vault .vault-total-count { display: inline-flex; align-items: center; gap: 8px; color: var(--ui-text-2); font-size: 13px; font-weight: 600; }
+
+.pg-vault .vault-selection-bar {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--ui-primary);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+  box-shadow: var(--ui-shadow);
+  font-size: 13px;
+  font-weight: 600;
+}
+.pg-vault .vault-selection-bar strong { font-size: 15px; font-weight: 800; }
+
+.pg-vault .vault-category { margin: 0; }
+.pg-vault .vault-category-head { align-items: center; margin: 0; }
+.pg-vault .vault-category-head h2 { display: flex; align-items: center; gap: 8px; color: var(--ui-text); font-size: 13px; font-weight: 800; letter-spacing: .04em; }
+.pg-vault .vault-category-head h2 .lucide { width: 16px; height: 16px; color: var(--ui-muted); }
+
+.pg-vault .vault-file-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.pg-vault .vault-file-card {
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  transition: border-color .15s, box-shadow .15s;
+}
+.pg-vault .vault-file-card:hover { border-color: var(--ui-border-strong); box-shadow: var(--ui-shadow); transform: none; }
+.pg-vault .vault-file-card:has(.vault-file-checkbox:checked) { border-color: var(--ui-primary); box-shadow: var(--ui-focus-ring); }
+.pg-vault .vault-file-select {
+  top: 16px; left: 16px;
+  display: grid; place-items: center;
+  width: 28px; height: 28px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .92);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .15);
+  cursor: pointer;
+}
+.pg-vault .vault-file-select input { width: 16px; height: 16px; accent-color: var(--ui-primary); }
+.pg-vault .vault-file-thumb { height: 140px; border: 1px solid var(--ui-hairline); border-radius: 8px; background: var(--ui-sunken); }
+.pg-vault .vault-file-thumb--pdf, .pg-vault .vault-file-thumb--other { color: var(--ui-muted); }
+.pg-vault .vault-file-meta { gap: 3px; min-width: 0; }
+.pg-vault .vault-file-name { color: var(--ui-text); font-size: 13px; font-weight: 700; }
+.pg-vault .vault-file-guest { color: var(--ui-text-2); font-size: 12px; font-weight: 600; }
+.pg-vault .vault-file-sub, .pg-vault .vault-file-meta time { color: var(--ui-muted); font-size: 11.5px; }
+.pg-vault .vault-file-actions { gap: 6px; }
+.pg-vault .vault-file-actions .ui-btn { flex: 1 1 0; }
+
+/* Lightbox: kit modal with image stage */
+.pg-vault dialog.vault-lightbox { display: none; background: var(--ui-surface); }
+.pg-vault dialog.vault-lightbox[open] { display: block; }
+.pg-vault .vault-lightbox-body { position: relative; display: flex; align-items: center; justify-content: center; min-height: 240px; padding: 4px 20px 20px; background: var(--ui-surface); }
+.pg-vault .vault-lightbox img {
+  max-width: calc(100% - 96px);
+  max-height: 70vh;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-sunken);
+  object-fit: contain;
+}
+.pg-vault .vault-lightbox-close { position: static; background: var(--ui-surface); color: var(--ui-text-2); }
+.pg-vault .vault-lightbox-nav { position: absolute; top: 50%; transform: translateY(-50%); background: var(--ui-surface); color: var(--ui-text); box-shadow: var(--ui-shadow); }
+.pg-vault .vault-lightbox-prev { left: 16px; }
+.pg-vault .vault-lightbox-next { right: 16px; }
+
+@media (max-width: 720px) {
+  .pg-vault .vault-filter-bar > * { flex: 1 1 calc(50% - 8px); }
+  .pg-vault .vault-filter-field input { flex: 1; min-width: 0; }
+  .pg-vault .vault-toolbar { margin: 14px -16px 0; padding: 12px 16px 0; }
+  .pg-vault .vault-file-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .pg-vault .vault-lightbox img { max-width: calc(100% - 72px); }
+  .pg-vault .vault-lightbox-prev { left: 8px; }
+  .pg-vault .vault-lightbox-next { right: 8px; }
+}
+
+/* ════════════════════════════════════════════════════════════════
+   3. Guest Files re-auth checkpoint
+   ════════════════════════════════════════════════════════════════ */
+.pg-vault-reauth { justify-items: center; padding: 24px 0; }
+.pg-vault-reauth-card { width: min(440px, 100%); gap: 16px; padding: 28px 24px; }
+.pg-vault-reauth-card h1 { color: var(--ui-text); font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+.pg-vault-reauth-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--ui-warn-bg); color: var(--ui-warn); }
+.pg-vault-reauth-icon .lucide { width: 24px; height: 24px; }
+.pg-vault-reauth-card .ui-alert { margin: 0; }
+.pg-vault-reauth-foot { padding-top: 12px; border-top: 1px solid var(--ui-hairline); }
+.pg-vault-reauth-foot .ui-back { margin: 0; }

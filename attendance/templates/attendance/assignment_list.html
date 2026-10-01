@@ -1,57 +1,76 @@
 {% extends "core/base.html" %}
 {% block title %}Staff Assignments - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Management</p>
-    <h1>Attendance — Staff Assignments</h1>
-    <p>Which staff can clock in at which property, and how.</p>
-  </div>
-  <div class="header-actions">
-    <a class="button ghost compact" href="{% url 'attendance:records' %}"><i data-lucide="calendar-clock"></i> Attendance records</a>
-    <a class="button primary compact" href="{% url 'attendance:add_assignment' %}"><i data-lucide="plus"></i> Assign staff</a>
-  </div>
-</section>
+<div class="ui-page pg-att pg-att-assignments">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Management</p>
+      <h1>Attendance — Staff Assignments</h1>
+      <p class="ui-sub">Which staff can clock in at which property, and how.</p>
+    </div>
+    <div class="ui-actions">
+      <a class="ui-btn" href="{% url 'attendance:records' %}"><i data-lucide="calendar-clock"></i> Attendance records</a>
+      <a class="ui-btn primary" href="{% url 'attendance:add_assignment' %}"><i data-lucide="plus"></i> Assign staff</a>
+    </div>
+  </header>
 
-{% include "core/partials/settings_tabs.html" with active_tab="attendance" %}
+  {% include "core/partials/settings_tabs.html" with active_tab="attendance" %}
 
-<section class="ops-grid">
-  <article class="panel">
-    <div class="panel-head"><div><h2>Assignments</h2></div></div>
-    <div class="pms-table-wrap">
-      <table class="pms-table settings-ledger">
-        <thead><tr><th>Staff</th><th>Property</th><th>Mode</th><th>Status</th><th>Action</th></tr></thead>
+  <section class="ui-card flush">
+    <div class="ui-card-head">
+      <div>
+        <h2>Assignments</h2>
+        <p>Use "Test notification" to check a staff member's reminder setup.</p>
+      </div>
+      <span class="ui-count">{{ assignments|length }}</span>
+    </div>
+    <div class="ui-table-wrap">
+      <table class="ui-table settings-ledger">
+        <thead><tr><th>Staff</th><th>Property</th><th>Mode</th><th>Status</th><th class="pg-att-actions-col">Action</th></tr></thead>
         <tbody>
         {% for assignment in assignments %}
           <tr>
-            <td><strong>{{ assignment.staff.user.username }}</strong></td>
+            <td>
+              <span class="pg-att-person">
+                <span class="ui-avatar round" aria-hidden="true">{{ assignment.staff.user.username|first|upper }}</span>
+                <span class="ui-cell-title">{{ assignment.staff.user.username }}</span>
+              </span>
+            </td>
             <td>{{ assignment.property.name }}</td>
-            <td>{{ assignment.get_attendance_mode_display }}</td>
-            <td><b class="status-badge {% if assignment.is_active %}good-status{% else %}danger-status{% endif %}">{% if assignment.is_active %}Active{% else %}Deactivated{% endif %}</b></td>
+            <td><span class="ui-tag"><i data-lucide="{% if assignment.attendance_mode == 'clock_in_out' %}arrow-left-right{% else %}log-in{% endif %}"></i> {{ assignment.get_attendance_mode_display }}</span></td>
+            <td><b class="ui-tag status-badge {% if assignment.is_active %}good good-status{% else %}bad danger-status{% endif %}">{% if assignment.is_active %}Active{% else %}Deactivated{% endif %}</b></td>
             <td class="table-actions">
-              <a class="review-button" href="{% url 'attendance:edit_assignment' assignment.pk %}">Edit</a>
-              <button class="button ghost compact test-push-btn" type="button"
-                data-url="{% url 'attendance:test_push_notification' assignment.staff_id %}"
-                data-csrf="{{ csrf_token }}" data-status-target="push-status-{{ assignment.staff_id }}">
-                Test notification
-              </button>
-              {% if assignment.is_active %}
-                <form method="post" action="{% url 'attendance:deactivate_assignment' assignment.pk %}" style="display:contents" data-confirm="Deactivate {{ assignment.staff.user.username }}'s assignment to {{ assignment.property.name }}?">
-                  {% csrf_token %}
-                  <button class="button ghost compact" type="submit">Deactivate</button>
-                </form>
-              {% endif %}
-              <p class="muted" id="push-status-{{ assignment.staff_id }}" style="margin:4px 0 0"></p>
+              <div class="row-actions">
+                <a class="ui-btn sm review-button" href="{% url 'attendance:edit_assignment' assignment.pk %}"><i data-lucide="pencil"></i> Edit</a>
+                <button class="ui-btn sm test-push-btn" type="button"
+                  data-url="{% url 'attendance:test_push_notification' assignment.staff_id %}"
+                  data-csrf="{{ csrf_token }}" data-status-target="push-status-{{ assignment.staff_id }}">
+                  <i data-lucide="bell-ring"></i> Test notification
+                </button>
+                {% if assignment.is_active %}
+                  <form method="post" action="{% url 'attendance:deactivate_assignment' assignment.pk %}" style="display:contents" data-confirm="Deactivate {{ assignment.staff.user.username }}'s assignment to {{ assignment.property.name }}?">
+                    {% csrf_token %}
+                    <button class="ui-btn sm danger" type="submit">Deactivate</button>
+                  </form>
+                {% endif %}
+              </div>
+              <p class="ui-help pg-att-push-status" id="push-status-{{ assignment.staff_id }}" role="status"></p>
             </td>
           </tr>
         {% empty %}
-          <tr><td colspan="5"><p class="empty">No staff assignments yet.</p></td></tr>
+          <tr><td colspan="5">
+            <div class="ui-empty">
+              <i data-lucide="user-cog"></i>
+              <strong>No staff assignments yet</strong>
+              <span>Assign staff to a property so they can clock in.</span>
+            </div>
+          </td></tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
-  </article>
-</section>
+  </section>
+</div>
 <script>
 document.querySelectorAll('.test-push-btn').forEach(function (button) {
   button.addEventListener('click', function () {

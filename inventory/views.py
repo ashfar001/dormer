@@ -13,17 +13,18 @@ from django.db import transaction as db_transaction
 from django.db.models import Count, DecimalField, ExpressionWrapper, F, Q, Sum
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.permissions import Role, role_required, scope_queryset
 from audit.utils import log_action
 from core.pagination import paginate
-from finance.models import Payment
 from properties.models import Property
 
-from .forms import ExcelImportForm, GuestPurchaseForm, InventoryItemForm, InventoryTransactionForm, SupplierForm
-from .models import GuestPurchase, GuestPurchaseItem, InventoryItem, InventoryTransaction, Supplier
+from . import services as pos_services
+from .forms import ExcelImportForm, InventoryItemForm, InventoryTransactionForm, SupplierForm
+from .models import GuestPurchase, InventoryItem, InventoryTransaction, Supplier
 
 
 REUSABLE_ASSET_KEYWORDS = [
@@ -527,6 +528,52 @@ def export_report(request):
     return response
 
 
+def _open_bills_qs(request):
+    return scope_queryset(request, (
+        GuestPurchase.objects.filter(payment_status=GuestPurchase.PaymentStatus.PENDING, guest__isnull=False)
+        .select_related('guest', 'stay__bed__room')
+        .annotate(item_count=Count('items'))
+        .order_by('-updated_at')
+    ))
+
+
+def _stay_room_label(stay):
+    if stay is None or not stay.bed_id:
+        return ''
+    return f'{stay.bed.room.name} / {stay.bed.label}'
+
+
+def _open_bill_summaries(request):
+    """One row per guest with an open bill (legacy duplicates summed)."""
+    rows = {}
+    for bill in _open_bills_qs(request):
+        row = rows.get(bill.guest_id)
+        if row is None:
+            rows[bill.guest_id] = {
+                'guest_id': bill.guest_id,
+                'guest_name': bill.guest.name,
+                'ticket': bill.guest.ticket_code,
+                'room': _stay_room_label(bill.stay),
+                'active_stay': bill.stay is not None and bill.stay.status == bill.stay.Status.APPROVED,
+                'bill_number': bill.bill_number,
+                'total': bill.total,
+                'item_count': bill.item_count,
+                'updated_at': bill.updated_at,
+            }
+        else:
+            row['total'] += bill.total
+            row['item_count'] += bill.item_count
+    return list(rows.values())
+
+
+def _serialize_open_bill_summary(row):
+    return {
+        **row,
+        'total': str(row['total']),
+        'updated_at': timezone.localtime(row['updated_at']).isoformat(),
+    }
+
+
 @role_required(*POS_ROLES)
 def guest_purchase(request):
     products = scope_queryset(request, _convenience_products(
@@ -536,14 +583,20 @@ def guest_purchase(request):
     products = _attach_product_images(list(products))
     recent_purchases = scope_queryset(request, (
         GuestPurchase.objects.select_related('guest', 'staff')
-        .prefetch_related('items__product')
-        .order_by('-created_at')
+        .annotate(item_count=Count('items'))
+        .order_by('-updated_at')
     ))[:20]
     categories = InventoryItem.Category.choices
+    preselect_guest = None
+    guest_param = request.GET.get('guest', '')
+    if guest_param.isdigit():
+        preselect_guest = _pos_guest_payload(request, int(guest_param))
     return render(request, 'inventory/guest_purchase.html', {
         'products': products,
         'categories': categories,
         'recent_purchases': recent_purchases,
+        'open_bills': _open_bill_summaries(request),
+        'preselect_guest': preselect_guest,
     })
 
 
@@ -605,80 +658,128 @@ def pos_barcode_add(request):
     })
 
 
+def _scoped_guests(request):
+    from guests.models import Guest
+    return scope_queryset(request, Guest.objects.all(), field='stays__property').distinct()
+
+
+def _guest_payload(guest, active_stays, open_totals):
+    stay = active_stays.get(guest.pk)
+    return {
+        'id': guest.pk,
+        'name': guest.name,
+        'ticket': guest.ticket_code,
+        'phone': guest.mobile_number,
+        'id_number': guest.id_number,
+        'active_stay': stay is not None,
+        'room': _stay_room_label(stay),
+        'open_bill_total': str(open_totals.get(guest.pk, Decimal('0'))),
+    }
+
+
+def _active_stays_and_open_totals(request, guest_ids):
+    from guests.models import GuestStay
+    stays = scope_queryset(request, (
+        GuestStay.objects.filter(guest_id__in=guest_ids, status=GuestStay.Status.APPROVED)
+        .select_related('bed__room')
+        .order_by('approved_at', 'pk')
+    ))
+    active_stays = {stay.guest_id: stay for stay in stays}  # latest approval wins
+    open_totals = dict(
+        scope_queryset(request, GuestPurchase.objects.filter(
+            guest_id__in=guest_ids, payment_status=GuestPurchase.PaymentStatus.PENDING,
+        ))
+        .order_by().values_list('guest_id').annotate(total=Sum('total'))
+    )
+    return active_stays, open_totals
+
+
+def _pos_guest_payload(request, guest_id):
+    guest = _scoped_guests(request).filter(pk=guest_id).first()
+    if guest is None:
+        return None
+    active_stays, open_totals = _active_stays_and_open_totals(request, [guest.pk])
+    return _guest_payload(guest, active_stays, open_totals)
+
+
 @role_required(*POS_ROLES)
 def pos_guest_search(request):
-    from guests.models import Guest
     query = request.GET.get('q', '').strip()
-    guests = scope_queryset(request, Guest.objects.all(), field='stays__property').distinct()
+    guests = _scoped_guests(request)
     if query:
+        from guests.models import ticket_q
         guests = guests.filter(
             Q(name__icontains=query)
+            | ticket_q(query)
             | Q(mobile_number__icontains=query)
             | Q(id_number__icontains=query)
             | Q(stays__bed__room__name__icontains=query)
             | Q(stays__bed__label__icontains=query)
         ).distinct()
-    data = [
-        {
-            'id': g.pk,
-            'name': g.name,
-            'phone': g.mobile_number,
-            'id_number': g.id_number,
-        }
-        for g in guests[:15]
-    ]
-    return JsonResponse({'guests': data})
+    guests = list(guests[:30])
+    active_stays, open_totals = _active_stays_and_open_totals(request, [g.pk for g in guests])
+    data = [_guest_payload(g, active_stays, open_totals) for g in guests]
+    # Checked-in guests first — they're the ones who can run an open bill.
+    data.sort(key=lambda g: not g['active_stay'])
+    return JsonResponse({'guests': data[:15]})
 
 
-def _create_pos_payment(property_obj, guest, total, payment_method, notes, staff):
-    """Record the finance-side payment for a POS sale, with model validation."""
-    finance_method = {
-        GuestPurchase.PaymentMethod.CASH: Payment.Method.CASH,
-        GuestPurchase.PaymentMethod.UPI: Payment.Method.UPI,
-        GuestPurchase.PaymentMethod.CARD: Payment.Method.CARD,
-    }.get(payment_method, Payment.Method.CASH)
-    payment = Payment(
-        property=property_obj,
-        guest=guest,
-        amount=total,
-        method=finance_method,
-        status=Payment.Status.COLLECTED,
-        reference='Inventory sale',
-        notes=notes or 'Guest convenience product purchase',
-        collected_by=staff,
+@role_required(*POS_ROLES)
+def pos_open_bills(request):
+    return JsonResponse({'bills': [_serialize_open_bill_summary(row) for row in _open_bill_summaries(request)]})
+
+
+@role_required(*POS_ROLES)
+def pos_open_bill_detail(request, guest_id):
+    bills = list(
+        _open_bills_qs(request).filter(guest_id=guest_id)
+        .prefetch_related('items__product', 'items__added_by')
     )
-    payment.full_clean()
-    payment.save()
-    return payment
+    if not bills:
+        return JsonResponse({'bill': None})
+    rounds = []
+    for bill in bills:
+        for rnd in bill.item_rounds():
+            rounds.append({
+                'time': rnd['time'].isoformat(),
+                'total': str(rnd['total']),
+                'items': [
+                    {
+                        'name': item.product.name,
+                        'quantity': str(item.quantity.normalize()),
+                        'unit_price': str(item.unit_price),
+                        'total': str(item.total_price),
+                    }
+                    for item in rnd['items']
+                ],
+            })
+    rounds.sort(key=lambda r: r['time'])
+    newest = bills[0]
+    return JsonResponse({'bill': {
+        'id': newest.pk,
+        'bill_number': newest.bill_number,
+        'subtotal': str(sum((b.subtotal for b in bills), Decimal('0'))),
+        'total': str(sum((b.total for b in bills), Decimal('0'))),
+        'rounds': rounds,
+    }})
 
 
-def _record_sale_lines(purchase, lines, property_obj, guest, payment, staff):
-    """Create purchase line items and stock movements for locked products.
+def _parse_discount(value):
+    try:
+        discount = Decimal(str(value or 0))
+    except InvalidOperation:
+        raise ValidationError('Invalid discount.')
+    if discount < 0:
+        raise ValidationError('Discount cannot be negative.')
+    return discount
 
-    Callers must hold ``select_for_update`` locks on the products and run
-    inside a transaction; quantities are re-checked here under the lock.
-    """
-    for product, quantity in lines:
-        if product.current_stock < quantity:
-            raise ValidationError(f'Only {product.current_stock} {product.unit} of {product.name} in stock.')
-        GuestPurchaseItem.objects.create(
-            purchase=purchase,
-            product=product,
-            quantity=quantity,
-            unit_price=product.selling_price,
-            total_price=product.selling_price * quantity,
-        )
-        InventoryTransaction.objects.create(
-            property=property_obj,
-            item=product,
-            movement_type=InventoryTransaction.MovementType.SALE,
-            quantity=quantity,
-            reason=InventoryTransaction.Reason.SOLD_TO_GUEST,
-            guest=guest,
-            payment=payment,
-            created_by=staff,
-            notes=f'Sale bill {purchase.bill_number}',
-        )
+
+def _pos_guest_for_property(guest_id, property_obj):
+    from guests.models import Guest
+    guest = Guest.objects.filter(pk=guest_id, stays__property=property_obj).distinct().first()
+    if guest is None:
+        raise ValidationError('Guest not found for this property.')
+    return guest
 
 
 @role_required(*POS_ROLES, require_property=True)
@@ -689,84 +790,86 @@ def pos_api_sale(request):
         body = json.loads(request.body)
     except (json.JSONDecodeError, ValueError):
         return JsonResponse({'error': 'Invalid JSON.'}, status=400)
-    cart = body.get('cart', [])
-    if not cart:
+    cart = body.get('cart') or []
+    include_open_bill = bool(body.get('settle_open_bill'))
+    if not cart and not include_open_bill:
         return JsonResponse({'error': 'Cart is empty.'}, status=400)
-    guest_id = body.get('guest_id')
     payment_method = body.get('payment_method', 'cash')
-    try:
-        discount = Decimal(str(body.get('discount', 0)))
-    except InvalidOperation:
-        return JsonResponse({'error': 'Invalid discount.'}, status=400)
-    if discount < 0:
-        return JsonResponse({'error': 'Discount cannot be negative.'}, status=400)
-    notes = body.get('notes', '')
-    guest = None
-    if guest_id:
-        from guests.models import Guest
-        guest = Guest.objects.filter(pk=guest_id, stays__property=property_obj).distinct().first()
-        if guest is None:
-            return JsonResponse({'error': 'Guest not found for this property.'}, status=400)
-    quantities = {}
-    for item in cart:
-        try:
-            qty = Decimal(str(item.get('quantity', 1)))
-        except InvalidOperation:
-            return JsonResponse({'error': 'Invalid quantity.'}, status=400)
-        if qty <= 0:
-            return JsonResponse({'error': 'Quantity must be greater than zero.'}, status=400)
-        product_id = item.get('product_id')
-        quantities[product_id] = quantities.get(product_id, Decimal('0')) + qty
-    valid_methods = dict(GuestPurchase.PaymentMethod.choices)
-    if payment_method not in valid_methods:
+    if payment_method not in dict(GuestPurchase.PaymentMethod.choices):
         payment_method = 'cash'
+    notes = body.get('notes', '')
+    quantities = {}
     try:
+        discount = _parse_discount(body.get('discount'))
+        guest = _pos_guest_for_property(body['guest_id'], property_obj) if body.get('guest_id') else None
+        for item in cart:
+            try:
+                qty = Decimal(str(item.get('quantity', 1)))
+            except InvalidOperation:
+                raise ValidationError('Invalid quantity.')
+            if qty <= 0:
+                raise ValidationError('Quantity must be greater than zero.')
+            product_id = item.get('product_id')
+            quantities[product_id] = quantities.get(product_id, Decimal('0')) + qty
         with db_transaction.atomic():
-            products = list(
-                InventoryItem.objects.select_for_update().filter(
-                    pk__in=quantities.keys(), property=property_obj, is_archived=False, is_active=True,
+            lines = pos_services.lock_sale_lines(property_obj, quantities) if quantities else []
+            if payment_method == GuestPurchase.PaymentMethod.ROOM_BILL:
+                purchase = pos_services.add_to_open_bill(property_obj, guest, lines, request.user)
+            else:
+                purchase = pos_services.sell_now(
+                    property_obj, guest, lines, payment_method, discount, notes, request.user,
+                    include_open_bill=include_open_bill,
                 )
-            )
-            if len(products) != len(quantities):
-                found = {p.pk for p in products}
-                missing = next(pk for pk in quantities if pk not in found)
-                raise ValidationError(f'Product ID {missing} not found.')
-            lines = [(product, quantities[product.pk]) for product in products]
-            subtotal = sum((p.selling_price * q for p, q in lines), Decimal('0'))
-            total = max(subtotal - discount, Decimal('0'))
-            payment = None
-            if payment_method != GuestPurchase.PaymentMethod.ROOM_BILL and total > 0:
-                payment = _create_pos_payment(property_obj, guest, total, payment_method, notes, request.user)
-            purchase = GuestPurchase.objects.create(
-                property=property_obj,
-                guest=guest,
-                staff=request.user,
-                payment=payment,
-                bill_number=GuestPurchase.next_bill_number(),
-                subtotal=subtotal,
-                discount=discount,
-                total=total,
-                payment_method=payment_method,
-                payment_status=(
-                    GuestPurchase.PaymentStatus.PENDING
-                    if payment_method == GuestPurchase.PaymentMethod.ROOM_BILL
-                    else GuestPurchase.PaymentStatus.COLLECTED
-                ),
-            )
-            _record_sale_lines(purchase, lines, property_obj, guest, payment, request.user)
     except ValidationError as exc:
         return JsonResponse({'error': exc.messages[0]}, status=400)
-    log_action(request, 'inventory.guest_purchase', obj=purchase, property=property_obj)
+    if purchase.is_open:
+        log_action(request, 'inventory.open_bill_add', obj=purchase, property=property_obj,
+                   metadata={'items': len(lines), 'bill_total': str(purchase.total)})
+    elif include_open_bill and purchase.stay_id:
+        log_action(request, 'inventory.open_bill_settled', obj=purchase, property=property_obj,
+                   metadata={'total': str(purchase.total), 'method': purchase.payment_method})
+    else:
+        log_action(request, 'inventory.guest_purchase', obj=purchase, property=property_obj)
     return JsonResponse({
         'success': True,
+        'open': purchase.is_open,
         'bill_number': purchase.bill_number,
-        'redirect': f'/inventory/purchase/{purchase.pk}/bill/',
+        'total': str(purchase.total),
+        'redirect': reverse('inventory:purchase_bill', args=[purchase.pk]),
+    })
+
+
+@role_required(*POS_ROLES, require_property=True)
+@require_POST
+def pos_settle_open_bill(request, guest_id):
+    property_obj = request.active_property
+    try:
+        body = json.loads(request.body or '{}')
+    except (json.JSONDecodeError, ValueError):
+        return JsonResponse({'error': 'Invalid JSON.'}, status=400)
+    try:
+        discount = _parse_discount(body.get('discount'))
+        guest = _pos_guest_for_property(guest_id, property_obj)
+        with db_transaction.atomic():
+            bill = pos_services.settle_open_bill(
+                property_obj, guest, body.get('payment_method', 'cash'), discount,
+                body.get('notes', ''), request.user,
+            )
+    except ValidationError as exc:
+        return JsonResponse({'error': exc.messages[0]}, status=400)
+    log_action(request, 'inventory.open_bill_settled', obj=bill, property=property_obj,
+               metadata={'total': str(bill.total), 'method': bill.payment_method})
+    return JsonResponse({
+        'success': True,
+        'bill_number': bill.bill_number,
+        'total': str(bill.total),
+        'redirect': reverse('inventory:purchase_bill', args=[bill.pk]),
     })
 
 
 @role_required(*POS_ROLES)
 def purchase_bill(request, pk):
-    purchases = scope_queryset(request, GuestPurchase.objects.select_related('guest', 'property', 'staff').prefetch_related('items__product'))
+    purchases = scope_queryset(request, GuestPurchase.objects.select_related('guest', 'property', 'staff', 'settled_by', 'stay__bed__room').prefetch_related('items__product', 'items__added_by'))
     purchase = get_object_or_404(purchases, pk=pk)
     return render(request, 'inventory/purchase_bill.html', {'purchase': purchase})
 
@@ -1017,36 +1120,3 @@ def _apply_stock_update_rows(rows, property_obj, staff):
             )
             updated += 1
     return {'created': 0, 'updated': updated, 'skipped': skipped, 'errors': 0}
-
-
-def _create_guest_purchase(form, property_obj, staff):
-    quantities = {}
-    for product, quantity in form.line_items():
-        quantities[product.pk] = quantities.get(product.pk, Decimal('0')) + quantity
-    discount = form.cleaned_data.get('discount') or Decimal('0')
-    payment_method = form.cleaned_data['payment_method']
-    guest = form.cleaned_data.get('guest')
-    with db_transaction.atomic():
-        products = list(
-            InventoryItem.objects.select_for_update().filter(pk__in=quantities.keys(), property=property_obj)
-        )
-        lines = [(product, quantities[product.pk]) for product in products]
-        subtotal = sum((product.selling_price * quantity for product, quantity in lines), Decimal('0'))
-        total = max(subtotal - discount, Decimal('0'))
-        payment = None
-        if payment_method != GuestPurchase.PaymentMethod.ROOM_BILL and total > 0:
-            payment = _create_pos_payment(property_obj, guest, total, payment_method, '', staff)
-        purchase = GuestPurchase.objects.create(
-            property=property_obj,
-            guest=guest,
-            staff=staff,
-            payment=payment,
-            bill_number=GuestPurchase.next_bill_number(),
-            subtotal=subtotal,
-            discount=discount,
-            total=total,
-            payment_method=payment_method,
-            payment_status=GuestPurchase.PaymentStatus.PENDING if payment_method == GuestPurchase.PaymentMethod.ROOM_BILL else GuestPurchase.PaymentStatus.COLLECTED,
-        )
-        _record_sale_lines(purchase, lines, property_obj, guest, payment, staff)
-    return purchase

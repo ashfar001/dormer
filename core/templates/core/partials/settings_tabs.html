@@ -1,5 +1,5 @@
-<nav class="report-tabs settings-tabs" aria-label="Settings sections">
+<nav class="ui-tabs settings-tabs ca-settings-tabs" aria-label="Settings sections">
   {% for url_name, slug, label, icon in settings_sections %}
-    <a href="{% url url_name %}" {% if active_tab == slug %}class="active"{% endif %}><i data-lucide="{{ icon }}"></i> {{ label }}</a>
+    <a href="{% url url_name %}"{% if active_tab == slug %} class="active" aria-current="page"{% endif %}><i data-lucide="{{ icon }}"></i> {{ label }}</a>
   {% endfor %}
 </nav>

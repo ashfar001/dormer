@@ -1,39 +1,28 @@
-<section class="stat-grid">
-  <div class="stat-tile green no-icon">
-    <span class="stat-label">Available</span>
-    <span class="stat-value">{{ available_beds }}</span>
+{% if notice %}
+  <div class="ds-toast bed-mgmt-notice {{ notice.level }} is-visible" role="status">
+    <span>{{ notice.text }}</span>
+    <button type="button" class="ds-toast-close" aria-label="Dismiss">&times;</button>
   </div>
-  <div class="stat-tile blue no-icon">
-    <span class="stat-label">Occupied</span>
-    <span class="stat-value">{{ occupied_beds }}</span>
-  </div>
-  <div class="stat-tile amber no-icon">
-    <span class="stat-label">Cleaning</span>
-    <span class="stat-value">{{ cleaning_beds }}</span>
-  </div>
-  <div class="stat-tile red no-icon">
-    <span class="stat-label">Maintenance</span>
-    <span class="stat-value">{{ maintenance_beds }}</span>
-  </div>
-  <div class="stat-tile purple no-icon">
-    <span class="stat-label">Reserved</span>
-    <span class="stat-value">{{ reserved_beds }}</span>
-  </div>
-  <div class="stat-tile no-icon">
-    <span class="stat-label">Blocked</span>
-    <span class="stat-value">{{ blocked_beds }}</span>
-  </div>
+{% endif %}
+
+<section class="ui-kpis pg-bed-kpis" aria-label="Bed status summary">
+  <div class="ui-kpi"><span class="ui-kpi-label"><span class="pg-dot is-available" aria-hidden="true"></span> Available</span><span class="ui-kpi-value">{{ available_beds }}</span></div>
+  <div class="ui-kpi"><span class="ui-kpi-label"><span class="pg-dot is-occupied" aria-hidden="true"></span> Occupied</span><span class="ui-kpi-value">{{ occupied_beds }}</span></div>
+  <div class="ui-kpi"><span class="ui-kpi-label"><span class="pg-dot is-cleaning" aria-hidden="true"></span> Cleaning</span><span class="ui-kpi-value">{{ cleaning_beds }}</span></div>
+  <div class="ui-kpi"><span class="ui-kpi-label"><span class="pg-dot is-maintenance" aria-hidden="true"></span> Maintenance</span><span class="ui-kpi-value">{{ maintenance_beds }}</span></div>
+  <div class="ui-kpi"><span class="ui-kpi-label"><span class="pg-dot is-reserved" aria-hidden="true"></span> Reserved</span><span class="ui-kpi-value">{{ reserved_beds }}</span></div>
+  <div class="ui-kpi"><span class="ui-kpi-label"><span class="pg-dot is-blocked" aria-hidden="true"></span> Blocked</span><span class="ui-kpi-value">{{ blocked_beds }}</span></div>
 </section>
 
-<section class="room-map-board">
-  <div class="panel-head">
+<section class="room-map-board ui-card">
+  <div class="panel-head ui-card-head">
     <div>
       <h2>Bed Map</h2>
       <p>Click a bed's status to update it, or select beds to change several at once.</p>
     </div>
     <div class="room-map-board-head-actions">
       <button type="button" class="link-button" data-select-all-beds>Select all {{ total_beds }} beds</button>
-      <span>{{ total_beds }} beds</span>
+      <span class="ui-tag">{{ total_beds }} beds</span>
     </div>
   </div>
   <div class="room-map-grid">
@@ -111,8 +100,8 @@
   </div>
 </form>
 
-<section class="panel">
-  <div class="panel-head">
+<section class="panel ui-card flush pg-rooms-card">
+  <div class="panel-head ui-card-head">
     <div>
       <h2>Rooms</h2>
       <p>Capacity and occupancy at a glance. Change bed status from the map above.</p>
@@ -167,6 +156,23 @@
 </section>
 
 <script>
+// ── Inline notice (bed status changes) ── this partial is swapped in by
+// data-partial-swap (see app.js) rather than reloading the page, so it
+// carries its own small self-dismissing toast instead of relying on the
+// page-level Django-messages stack in base.html, which only reads
+// messages at initial page load.
+(function () {
+  var notice = document.querySelector('.bed-mgmt-notice');
+  if (!notice) return;
+  var dismiss = function () {
+    notice.classList.remove('is-visible');
+    window.setTimeout(function () { notice.remove(); }, 250);
+  };
+  var closeBtn = notice.querySelector('.ds-toast-close');
+  if (closeBtn) closeBtn.addEventListener('click', dismiss);
+  window.setTimeout(dismiss, 5000);
+})();
+
 // ── Dropdown toggle ── same pattern as bookings/templates/bookings/dashboard.html.
 document.querySelectorAll('[data-dropdown-trigger]').forEach(function(btn) {
   btn.addEventListener('click', function(e) {
@@ -262,7 +268,7 @@ document.addEventListener('click', function() {
 
 <style>
   .action-dropdown-menu .danger-option,
-  .action-dropdown-menu .danger-option i { color: var(--red, #d92d20); }
+  .action-dropdown-menu .danger-option i { color: var(--ui-bad, #b91c1c); }
 
   /* ── Bed Map header ── */
   .room-map-board-head-actions {
@@ -276,7 +282,7 @@ document.addEventListener('click', function() {
     padding: 0;
     font-size: 13px;
     font-weight: 800;
-    color: var(--ops-blue, #1f5eff);
+    color: var(--ui-primary, #0b0f8a);
     cursor: pointer;
   }
   .link-button:hover { text-decoration: underline; }
@@ -348,19 +354,19 @@ document.addEventListener('click', function() {
     transition: opacity .1s, transform .1s;
   }
   .bed-tile-check input:checked + .bed-tile-check-box {
-    background: var(--ops-blue, #1f5eff);
-    border-color: var(--ops-blue, #1f5eff);
+    background: var(--ui-primary, #0b0f8a);
+    border-color: var(--ui-primary, #0b0f8a);
   }
   .bed-tile-check input:checked + .bed-tile-check-box i,
   .bed-tile-check input:checked + .bed-tile-check-box svg { opacity: 1; transform: scale(1); }
-  .bed-tile-check input:focus-visible + .bed-tile-check-box { outline: 2px solid var(--ops-blue, #1f5eff); outline-offset: 2px; }
-  .bed-tile-check:hover .bed-tile-check-box { border-color: var(--ops-blue, #1f5eff); transform: scale(1.05); }
+  .bed-tile-check input:focus-visible + .bed-tile-check-box { outline: 2px solid var(--ui-primary, #0b0f8a); outline-offset: 2px; }
+  .bed-tile-check:hover .bed-tile-check-box { border-color: var(--ui-primary, #0b0f8a); transform: scale(1.05); }
 
   /* Selected tiles get a visible ring so a multi-selection is obvious at a
      glance across a grid of many same-colored beds, not just a tiny
      checked checkbox in the corner. */
   .bed-tile-wrap.is-selected .room-bed {
-    box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ops-blue, #1f5eff);
+    box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ui-primary, #0b0f8a);
   }
   .bed-tile-wrap.is-selected .bed-tile-edit { opacity: 1; }
 
@@ -370,7 +376,7 @@ document.addEventListener('click', function() {
     gap: 6px;
     font-size: 12px;
     font-weight: 700;
-    color: var(--ops-subtle, #64748b);
+    color: var(--ui-muted, #8a94a6);
     cursor: pointer;
     white-space: nowrap;
   }
@@ -391,10 +397,10 @@ document.addEventListener('click', function() {
     transition: background .12s, border-color .12s;
   }
   .select-all-room-box i, .select-all-room-box svg { display: block; width: 10px; height: 10px; color: #fff; stroke-width: 3; opacity: 0; transform: scale(.5); transition: opacity .1s, transform .1s; }
-  .select-all-room input:checked + .select-all-room-box { background: var(--ops-blue, #1f5eff); border-color: var(--ops-blue, #1f5eff); }
+  .select-all-room input:checked + .select-all-room-box { background: var(--ui-primary, #0b0f8a); border-color: var(--ui-primary, #0b0f8a); }
   .select-all-room input:checked + .select-all-room-box i,
   .select-all-room input:checked + .select-all-room-box svg { opacity: 1; transform: scale(1); }
-  .select-all-room input:focus-visible + .select-all-room-box { outline: 2px solid var(--ops-blue, #1f5eff); outline-offset: 2px; }
+  .select-all-room input:focus-visible + .select-all-room-box { outline: 2px solid var(--ui-primary, #0b0f8a); outline-offset: 2px; }
   .select-all-room:has(input:disabled) { cursor: not-allowed; opacity: .5; }
 
   /* ── Bulk action bar ──
@@ -420,9 +426,9 @@ document.addEventListener('click', function() {
     max-width: min(92vw, 760px);
     padding: 12px 18px;
     border-radius: 16px;
-    border: 1px solid var(--ops-border, #dce5f2);
-    background: var(--ops-panel, #fff);
-    color: var(--ops-ink, #142033);
+    border: 1px solid var(--ui-border, #e7e9f0);
+    background: var(--ui-surface, #fff);
+    color: var(--ui-text, #0f172a);
     box-shadow: 0 16px 40px rgba(15, 23, 42, .16);
     opacity: 0;
     pointer-events: none;
@@ -438,7 +444,7 @@ document.addEventListener('click', function() {
     align-items: center;
     gap: 10px;
     padding-right: 16px;
-    border-right: 1px solid var(--ops-border, #dce5f2);
+    border-right: 1px solid var(--ui-border, #e7e9f0);
   }
   .bulk-status-badge {
     display: grid;
@@ -447,7 +453,7 @@ document.addEventListener('click', function() {
     height: 24px;
     padding: 0 6px;
     border-radius: 999px;
-    background: var(--ops-blue, #1f5eff);
+    background: var(--ui-primary, #0b0f8a);
     color: #fff;
     font-size: 12px;
     font-weight: 900;
@@ -462,13 +468,13 @@ document.addEventListener('click', function() {
     padding: 4px 6px;
     margin-left: 2px;
     border-radius: 8px;
-    color: var(--ops-subtle, #64748b);
+    color: var(--ui-muted, #8a94a6);
     font-size: 12px;
     font-weight: 700;
     cursor: pointer;
     white-space: nowrap;
   }
-  .bulk-status-clear:hover { color: var(--ops-ink, #142033); background: var(--ops-canvas, #f1f5fb); }
+  .bulk-status-clear:hover { color: var(--ui-text, #0f172a); background: var(--ui-sunken, #f6f7fb); }
   .bulk-status-clear i, .bulk-status-clear svg { display: block; width: 12px; height: 12px; }
   .bulk-status-actions {
     display: flex;
@@ -476,7 +482,7 @@ document.addEventListener('click', function() {
     gap: 10px;
     flex-wrap: wrap;
   }
-  .bulk-status-actions-label { font-size: 12px; font-weight: 700; color: var(--ops-subtle, #64748b); white-space: nowrap; }
+  .bulk-status-actions-label { font-size: 12px; font-weight: 700; color: var(--ui-muted, #8a94a6); white-space: nowrap; }
   .bulk-status-chips { display: flex; gap: 6px; flex-wrap: wrap; }
   .bulk-status-chip {
     border: 1.5px solid transparent;
@@ -494,7 +500,7 @@ document.addEventListener('click', function() {
   .bulk-status-chip.status-occupied { background: var(--red-soft, #fff0f0); border-color: #ffd0d0; color: var(--red, #dc2626); }
   .bulk-status-chip.status-cleaning { background: var(--gold-soft, #fff5df); border-color: #ffe0a3; color: #9a5a00; }
   .bulk-status-chip.status-maintenance { background: #fee2e2; border-color: #fecaca; color: #991b1b; }
-  .bulk-status-chip.status-reserved { background: #eef1ff; border-color: #c7d2fe; color: var(--ops-blue, #1f5eff); }
+  .bulk-status-chip.status-reserved { background: #eef1ff; border-color: #c7d2fe; color: var(--ui-primary, #0b0f8a); }
   .bulk-status-chip.status-blocked { background: #e5e7eb; border-color: #d1d5db; color: #374151; }
 
   @media (max-width: 767px) {

@@ -1,55 +1,59 @@
 {% extends "core/base.html" %}
 {% block title %}Housekeeping - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Property Operations</p>
-    <h1>Housekeeping</h1>
-    <p>Room readiness, cleaning handoff, inspection notes, and bed status for today's reception flow.</p>
-  </div>
-</section>
-
-<section class="kpi-grid">
-  <article class="kpi-card good"><small>Rooms Ready</small><strong>{{ ready_count }}</strong><span>available beds</span></article>
-  <article class="kpi-card"><small>Cleaning</small><strong>{{ cleaning_count }}</strong><span>beds in cleaning</span></article>
-  <article class="kpi-card urgent"><small>Dirty</small><strong>{{ dirty_count }}</strong><span>occupied beds to inspect</span></article>
-  <article class="kpi-card"><small>Inspection Notes</small><strong>{{ inspection_count }}</strong><span>cleaning notes</span></article>
-</section>
-
-<section class="ops-grid">
-  <article class="panel">
-    <div class="panel-head"><div><h2>Cleaning Queue</h2><p>Beds currently marked for cleaning.</p></div></div>
-    <div class="pms-table-wrap">
-      <table class="pms-table rooms-ledger">
-        <thead><tr><th>Room</th><th>Bed</th><th>Property</th><th>Status</th><th>Action</th></tr></thead>
-        <tbody>
-        {% for bed in cleaning_beds %}
-          <tr>
-            <td><strong>{{ bed.room.name }}</strong></td>
-            <td>{{ bed.label }}</td>
-            <td>{{ bed.room.property.name }}</td>
-            <td><b class="status-badge warn">{{ bed.get_status_display }}</b></td>
-            <td><a class="review-button" href="{% url 'properties:rooms_beds' %}">Open room</a></td>
-          </tr>
-        {% empty %}
-          <tr><td colspan="5"><p class="empty">No beds are waiting for cleaning.</p></td></tr>
-        {% endfor %}
-        </tbody>
-      </table>
+<div class="ui-page ca-page ca-housekeeping">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Property Operations</p>
+      <h1>Housekeeping</h1>
+      <p class="ui-sub">Room readiness, cleaning handoff, inspection notes, and bed status for today's reception flow.</p>
     </div>
-  </article>
+  </header>
 
-  <aside class="ops-right">
-    <article class="panel">
-      <div class="panel-head"><div><h2>Inspection Notes</h2><p>Recent cleaning notes from active stays.</p></div></div>
-      <div class="activity-feed">
+  <section class="ui-kpis" aria-label="Housekeeping summary">
+    <div class="ui-kpi"><span class="ui-kpi-label"><i data-lucide="bed"></i> Rooms Ready</span><span class="ui-kpi-value">{{ ready_count }}</span><span class="ui-kpi-sub"><span class="ui-tag good">available beds</span></span></div>
+    <div class="ui-kpi"><span class="ui-kpi-label"><i data-lucide="sparkles"></i> Cleaning</span><span class="ui-kpi-value">{{ cleaning_count }}</span><span class="ui-kpi-sub">beds in cleaning</span></div>
+    <div class="ui-kpi"><span class="ui-kpi-label"><i data-lucide="triangle-alert"></i> Dirty</span><span class="ui-kpi-value">{{ dirty_count }}</span><span class="ui-kpi-sub"><span class="ui-tag warn">occupied beds to inspect</span></span></div>
+    <div class="ui-kpi"><span class="ui-kpi-label"><i data-lucide="clipboard-check"></i> Inspection Notes</span><span class="ui-kpi-value">{{ inspection_count }}</span><span class="ui-kpi-sub">cleaning notes</span></div>
+  </section>
+
+  <div class="ui-grid main-side">
+    <section class="ui-card flush">
+      <div class="ui-card-head"><div><h2>Cleaning Queue</h2><p>Beds currently marked for cleaning.</p></div></div>
+      <div class="ui-table-wrap">
+        <table class="ui-table rooms-ledger">
+          <thead><tr><th>Room</th><th>Bed</th><th>Property</th><th>Status</th><th class="ca-th-actions">Action</th></tr></thead>
+          <tbody>
+          {% for bed in cleaning_beds %}
+            <tr>
+              <td><span class="ui-cell-title">{{ bed.room.name }}</span></td>
+              <td>{{ bed.label }}</td>
+              <td>{{ bed.room.property.name }}</td>
+              <td><span class="ui-tag warn">{{ bed.get_status_display }}</span></td>
+              <td><div class="row-actions"><a class="ui-btn sm" href="{% url 'properties:rooms_beds' %}"><i data-lucide="bed-double"></i> Open room</a></div></td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5"><div class="ui-empty"><i data-lucide="check-check"></i><strong>No beds are waiting for cleaning.</strong></div></td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <aside class="ui-card">
+      <div class="ui-card-head"><div><h2>Inspection Notes</h2><p>Recent cleaning notes from active stays.</p></div></div>
+      <div class="ui-list ca-feed">
         {% for note in cleaning_notes %}
-          <article><span class="feed-icon"><i data-lucide="sparkles"></i></span><div><strong>{{ note.stay.guest.name }}</strong><p>{{ note.body|truncatechars:72 }}</p></div><time>{{ note.created_at|time:"H:i" }}</time></article>
+          <div class="ui-list-row">
+            <span class="ui-avatar"><i data-lucide="sparkles"></i></span>
+            <div><span class="ui-cell-title">{{ note.stay.guest.name }}</span><span class="ui-cell-sub ca-wrap">{{ note.body|truncatechars:72 }}</span></div>
+            <time class="ca-time">{{ note.created_at|time:"H:i" }}</time>
+          </div>
         {% empty %}
-          <p class="empty">No inspection notes yet.</p>
+          <div class="ui-empty"><i data-lucide="clipboard-list"></i>No inspection notes yet.</div>
         {% endfor %}
       </div>
-    </article>
-  </aside>
-</section>
+    </aside>
+  </div>
+</div>
 {% endblock %}

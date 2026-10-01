@@ -1,60 +1,82 @@
 {% extends "core/base.html" %}
 {% block title %}Revenue Report - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Reports</p>
-    <h1>Revenue &amp; Expenses</h1>
-    <p>{{ date_from }} to {{ date_to }}</p>
-  </div>
-  <div class="header-actions">
-    <a class="button ghost compact" href="{% url 'reports:revenue_export' %}?{{ request.GET.urlencode }}"><i data-lucide="download"></i> Export CSV</a>
-    <a class="button primary compact" href="{% url 'reports:revenue_export_pdf' %}?{{ request.GET.urlencode }}"><i data-lucide="file-text"></i> Export PDF</a>
-  </div>
-</section>
+<div class="ui-page pg-fin pg-rep">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Reports</p>
+      <h1>Revenue &amp; Expenses</h1>
+      <p class="ui-sub">{{ date_from }} to {{ date_to }}</p>
+    </div>
+    <div class="ui-actions">
+      <a class="ui-btn" href="{% url 'reports:revenue_export' %}?{{ request.GET.urlencode }}"><i data-lucide="download"></i> Export CSV</a>
+      <a class="ui-btn primary" href="{% url 'reports:revenue_export_pdf' %}?{{ request.GET.urlencode }}"><i data-lucide="file-text"></i> Export PDF</a>
+    </div>
+  </header>
 
-{% include "reports/_tabs.html" with active_tab="revenue" %}
+  {% include "reports/_tabs.html" with active_tab="revenue" %}
 
-<section class="premium-card">
-  <form method="get" class="inventory-search">
+  <form method="get" class="ui-toolbar fin-filter-bar">
+    <span class="ui-label">Date range</span>
     <input type="date" name="from" value="{{ date_from }}" aria-label="From date">
+    <span class="ui-muted fin-range-sep">to</span>
     <input type="date" name="to" value="{{ date_to }}" aria-label="To date">
-    <button class="button primary compact" type="submit">Apply</button>
+    <button class="ui-btn primary" type="submit">Apply</button>
   </form>
-</section>
 
-<section class="kpi-grid">
-  <article class="kpi-card good"><small>Revenue</small><strong>₹{{ revenue_total }}</strong><span>Collected in range</span></article>
-  <article class="kpi-card urgent"><small>Expenses</small><strong>₹{{ expense_total }}</strong><span>Recorded in range</span></article>
-  <article class="kpi-card"><small>Net</small><strong>₹{{ net_total }}</strong><span>Revenue minus expenses</span></article>
-</section>
-
-<section class="module-grid reports-grid">
-  <section class="panel">
-    <div class="panel-head"><div><h2>Revenue by Method</h2></div></div>
-    <div class="pms-table-wrap">
-      <table class="pms-table">
-        <thead><tr><th>Method</th><th>Amount</th></tr></thead>
-        <tbody>
-          {% for row in by_method %}
-            <tr><td>{{ row.method }}</td><td class="number-cell">₹{{ row.total }}</td></tr>
-          {% empty %}<tr><td colspan="2"><p class="empty">No payments in this range.</p></td></tr>{% endfor %}
-        </tbody>
-      </table>
+  <section class="ui-kpis" aria-label="Range totals">
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="indian-rupee"></i> Revenue</span>
+      <span class="ui-kpi-value">₹{{ revenue_total }}</span>
+      <span class="ui-kpi-sub">Collected in range</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="receipt"></i> Expenses</span>
+      <span class="ui-kpi-value">₹{{ expense_total }}</span>
+      <span class="ui-kpi-sub">Recorded in range</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="scale"></i> Net</span>
+      <span class="ui-kpi-value {% if net_total < 0 %}fin-neg{% endif %}">₹{{ net_total }}</span>
+      <span class="ui-kpi-sub">Revenue minus expenses</span>
     </div>
   </section>
-  <section class="panel">
-    <div class="panel-head"><div><h2>Expenses by Category</h2></div></div>
-    <div class="pms-table-wrap">
-      <table class="pms-table">
-        <thead><tr><th>Category</th><th>Amount</th></tr></thead>
-        <tbody>
-          {% for row in by_category %}
-            <tr><td>{{ row.category }}</td><td class="number-cell">₹{{ row.total }}</td></tr>
-          {% empty %}<tr><td colspan="2"><p class="empty">No expenses in this range.</p></td></tr>{% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
-</section>
+
+  <div class="ui-grid cols-2">
+    <article class="ui-card flush">
+      <div class="ui-card-head"><div><h2>Revenue by method</h2><p>Share of collected revenue</p></div></div>
+      <div class="ui-table-wrap">
+        <table class="ui-table">
+          <thead><tr><th>Method</th><th class="fin-share-col">Share</th><th class="num">Amount</th></tr></thead>
+          <tbody>
+            {% for row in by_method %}
+              <tr>
+                <td><span class="ui-cell-title">{{ row.method }}</span></td>
+                <td class="fin-share-col"><div class="fin-share"><span class="fin-meter" role="img" aria-label="{% widthratio row.total revenue_total 100 %}% of revenue"><span style="width:{% widthratio row.total revenue_total 100 %}%"></span></span><small class="ui-muted">{% widthratio row.total revenue_total 100 %}%</small></div></td>
+                <td class="num">₹{{ row.total }}</td>
+              </tr>
+            {% empty %}<tr><td colspan="3"><p class="ui-empty">No payments in this range.</p></td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </article>
+    <article class="ui-card flush">
+      <div class="ui-card-head"><div><h2>Expenses by category</h2><p>Share of recorded spend</p></div></div>
+      <div class="ui-table-wrap">
+        <table class="ui-table">
+          <thead><tr><th>Category</th><th class="fin-share-col">Share</th><th class="num">Amount</th></tr></thead>
+          <tbody>
+            {% for row in by_category %}
+              <tr>
+                <td><span class="ui-cell-title">{{ row.category }}</span></td>
+                <td class="fin-share-col"><div class="fin-share"><span class="fin-meter alt" role="img" aria-label="{% widthratio row.total expense_total 100 %}% of expenses"><span style="width:{% widthratio row.total expense_total 100 %}%"></span></span><small class="ui-muted">{% widthratio row.total expense_total 100 %}%</small></div></td>
+                <td class="num">₹{{ row.total }}</td>
+              </tr>
+            {% empty %}<tr><td colspan="3"><p class="ui-empty">No expenses in this range.</p></td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </article>
+  </div>
+</div>
 {% endblock %}

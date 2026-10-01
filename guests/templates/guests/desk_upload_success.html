@@ -2,12 +2,16 @@
 {% load static %}
 {% block title %}ID Proof Uploaded - Dormer{% endblock %}
 {% block content %}
-<section class="ci-screen">
+<section class="ci-screen gf">
   <div class="ci-card">
-    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer">
+    <header class="gf-brand">
+      <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer">
+      <span class="ui-tag primary"><i data-lucide="lock-keyhole"></i> Secure upload</span>
+    </header>
 
     <div class="ci-status-body">
       <div class="ci-status-badge"><i data-lucide="check-circle-2"></i></div>
+      <span class="ui-tag good"><i data-lucide="check"></i> Uploaded</span>
       <h1 class="ci-heading">ID Proof Uploaded</h1>
       <p class="ci-sub">{{ guest.name }}'s ID proof has been successfully uploaded.</p>
       <p class="ci-sub">You can return to the check-in screen.</p>

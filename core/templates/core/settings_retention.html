@@ -1,14 +1,16 @@
 {% extends "core/base.html" %}
 {% block title %}Retention Policies - Settings{% endblock %}
 {% block content %}
-<section class="screen-header"><div><p class="section-kicker">Configuration</p><h1>Settings</h1></div></section>
-{% include "core/partials/settings_tabs.html" with active_tab="retention" %}
-<section class="panel">
-  <div class="panel-head"><div><h2>Guest File Retention</h2><p>Configured via the GUEST_FILE_RETENTION_DAYS environment variable.</p></div></div>
-  <div class="settings-list">
-    <article><strong>Retention period</strong><span>{{ retention_days }} days</span></article>
-    <article><strong>Applies to</strong><span>Guest ID documents and reception live photos</span></article>
-    <article><strong>Cleanup</strong><span>Run automatically by the <code>delete_expired_guest_files</code> management command on a schedule</span></article>
-  </div>
-</section>
+<div class="ui-page ca-page ca-settings">
+  <header class="ui-page-head"><div><p class="ui-eyebrow">Configuration</p><h1>Settings</h1></div></header>
+  {% include "core/partials/settings_tabs.html" with active_tab="retention" %}
+  <section class="ui-card">
+    <div class="ui-card-head"><div><h2>Guest File Retention</h2><p>Configured via the GUEST_FILE_RETENTION_DAYS environment variable.</p></div></div>
+    <dl class="ca-kv">
+      <div><dt>Retention period</dt><dd><span class="ui-tag primary">{{ retention_days }} days</span></dd></div>
+      <div><dt>Applies to</dt><dd>Guest ID documents and reception live photos</dd></div>
+      <div><dt>Cleanup</dt><dd>Run automatically by the <code class="ca-mono">delete_expired_guest_files</code> management command on a schedule</dd></div>
+    </dl>
+  </section>
+</div>
 {% endblock %}

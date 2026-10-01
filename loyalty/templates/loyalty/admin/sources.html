@@ -1,33 +1,39 @@
 {% extends "core/base.html" %}
 {% block title %}Eligible Booking Sources - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Configuration</p>
-    <h1>Eligible Guest / Booking Sources</h1>
-    <p>Which booking sources are allowed to earn and redeem loyalty discounts. A guest whose stay came through a disabled source never sees a discount, however loyal.</p>
-  </div>
-</section>
+<div class="ui-page pg-fin pg-loyalty">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'loyalty:admin-dashboard' %}"><i data-lucide="arrow-left"></i> Loyalty &amp; Discounts</a>
+      <p class="ui-eyebrow">Configuration</p>
+      <h1>Eligible Guest / Booking Sources</h1>
+      <p class="ui-sub">Which booking sources are allowed to earn and redeem loyalty discounts. A guest whose stay came through a disabled source never sees a discount, however loyal.</p>
+    </div>
+  </header>
 
-{% include "core/partials/settings_tabs.html" with active_tab="loyalty" %}
+  {% include "core/partials/settings_tabs.html" with active_tab="loyalty" %}
 
-<section class="panel">
-  <div class="panel-head"><div><h2>Booking Sources</h2><p>Matches the same source recorded on every check-in and stay.</p></div></div>
-  <div>
-    {% for rule in rules %}
-      <div class="toggle-row">
-        <div>
-          <div class="toggle-row-label">{{ rule.get_booking_source_display }}</div>
-          {% if rule.booking_source == 'walk_in' %}<div class="toggle-row-sub">Covers both staff walk-ins and guests who self-check-in via QR with no linked booking.</div>{% endif %}
+  <section class="ui-card fin-form-card">
+    <div class="ui-card-head"><div><h2>Booking sources</h2><p>Matches the same source recorded on every check-in and stay.</p></div></div>
+    <div class="loyalty-sources">
+      {% for rule in rules %}
+        <div class="toggle-row loyalty-source-row">
+          <div>
+            <div class="toggle-row-label">{{ rule.get_booking_source_display }}</div>
+            {% if rule.booking_source == 'walk_in' %}<div class="toggle-row-sub">Covers both staff walk-ins and guests who self-check-in via QR with no linked booking.</div>{% endif %}
+          </div>
+          <div class="ui-row">
+            <span class="ui-tag {% if rule.enabled %}good{% endif %}">{% if rule.enabled %}Eligible{% else %}Off{% endif %}</span>
+            <form method="post" action="{% url 'loyalty:admin-source-toggle' rule.pk %}" class="toggle-switch-form">
+              {% csrf_token %}
+              <button class="toggle-switch{% if rule.enabled %} is-on{% endif %}" type="submit" role="switch" aria-checked="{{ rule.enabled|yesno:'true,false' }}" aria-label="{{ rule.get_booking_source_display }} loyalty eligibility"></button>
+            </form>
+          </div>
         </div>
-        <form method="post" action="{% url 'loyalty:admin-source-toggle' rule.pk %}" class="toggle-switch-form">
-          {% csrf_token %}
-          <button class="toggle-switch{% if rule.enabled %} is-on{% endif %}" type="submit" role="switch" aria-checked="{{ rule.enabled|yesno:'true,false' }}" aria-label="{{ rule.get_booking_source_display }} loyalty eligibility"></button>
-        </form>
-      </div>
-    {% empty %}
-      <p class="empty">No booking sources configured.</p>
-    {% endfor %}
-  </div>
-</section>
+      {% empty %}
+        <p class="ui-empty">No booking sources configured.</p>
+      {% endfor %}
+    </div>
+  </section>
+</div>
 {% endblock %}

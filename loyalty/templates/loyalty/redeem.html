@@ -1,60 +1,65 @@
 {% extends "core/base.html" %}
 {% block title %}Loyalty Discount - {{ guest.name }} - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Reception</p>
-    <h1>Loyalty Discount — {{ guest.name }}</h1>
-    <p class="mono-cell">{{ guest.mobile_number }}{% if stay and stay.bed %} · {{ stay.bed.room.name }} / {{ stay.bed.label }}{% endif %}</p>
-  </div>
-  <a class="button ghost compact" href="{% url 'reception:guest_register' %}"><i data-lucide="arrow-left"></i> Back to Guests</a>
-</section>
+<div class="ui-page pg-fin pg-loyalty">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'reception:guest_register' %}"><i data-lucide="arrow-left"></i> Back to Guests</a>
+      <p class="ui-eyebrow">Reception</p>
+      <h1>Loyalty Discount — {{ guest.name }}</h1>
+      <p class="ui-sub mono-cell">{{ guest.mobile_number }}{% if stay and stay.bed %} · {{ stay.bed.room.name }} / {{ stay.bed.label }}{% endif %}</p>
+    </div>
+  </header>
 
-<section class="ops-grid">
-  <article class="panel">
-    <div class="panel-head"><div><h2>Current Bill</h2><p>Any redeemed discount applies against this stay's balance.</p></div></div>
-    {% if not stay %}
-      <p class="empty">This guest has no current stay at this property — there is no bill to apply a discount to.</p>
-    {% else %}
-      <dl class="detail-list billing-list">
-        <dt>Room charges</dt>
-        <dd>{% if folio.room_line %}₹{{ folio.room_line.amount }}{% else %}<b class="status-badge warn">Pending Price</b>{% endif %}</dd>
-        {% for line in folio.purchase_lines %}
-        <dt>{{ line.label }}</dt><dd>₹{{ line.amount }}</dd>
-        {% endfor %}
-        {% if folio.discount_line %}
-        <dt>{{ folio.discount_line.label }}</dt><dd>-₹{{ folio.discount_line.amount }}</dd>
-        {% endif %}
-        <div class="billing-divider"></div>
-        <dt>Subtotal</dt><dd>₹{{ folio.grand_total }}</dd>
-        <dt>Amount Paid</dt><dd>₹{{ folio.amount_paid }}</dd>
-        <div class="billing-divider"></div>
-        <dt><strong>Balance Due</strong></dt><dd><strong>₹{{ folio.balance_due }}</strong></dd>
-      </dl>
-    {% endif %}
-  </article>
+  <div class="ui-grid main-side">
+    <article class="ui-card">
+      <div class="ui-card-head"><div><h2>Current bill</h2><p>Any redeemed discount applies against this stay's balance.</p></div></div>
+      {% if not stay %}
+        <div class="ui-empty"><i data-lucide="receipt"></i><span>This guest has no current stay at this property — there is no bill to apply a discount to.</span></div>
+      {% else %}
+        <dl class="fin-bill">
+          <div class="fin-bill-row"><dt>Room charges</dt>
+          <dd>{% if folio.room_line %}₹{{ folio.room_line.amount }}{% else %}<span class="ui-tag warn">Pending Price</span>{% endif %}</dd></div>
+          {% for line in folio.purchase_lines %}
+          <div class="fin-bill-row"><dt>{{ line.label }}</dt><dd>₹{{ line.amount }}</dd></div>
+          {% endfor %}
+          {% if folio.discount_line %}
+          <div class="fin-bill-row is-discount"><dt>{{ folio.discount_line.label }}</dt><dd>-₹{{ folio.discount_line.amount }}</dd></div>
+          {% endif %}
+          <div class="fin-bill-row is-sep"><dt>Subtotal</dt><dd>₹{{ folio.grand_total }}</dd></div>
+          <div class="fin-bill-row"><dt>Amount Paid</dt><dd>₹{{ folio.amount_paid }}</dd></div>
+          <div class="fin-bill-row is-total"><dt>Balance Due</dt><dd>₹{{ folio.balance_due }}</dd></div>
+        </dl>
+      {% endif %}
+    </article>
 
-  <aside class="ops-right">
-    <article class="panel">
-      <div class="panel-head"><div><h2>Loyalty Eligibility</h2></div></div>
-      <div id="loyalty-panel" data-partial-swap>
+    <article class="ui-card">
+      <div class="ui-card-head"><div><h2>Loyalty eligibility</h2><p>Discounts are verified by an OTP sent to the guest.</p></div></div>
+      <div id="loyalty-panel" class="loyalty-panel" data-partial-swap>
         {% if already_redeemed %}
-          <p><b class="status-badge good-status">Already redeemed</b></p>
-          <p>{{ already_redeemed.discount_percent_applied }}% off ({{ already_redeemed.tier.name }}), verified {{ already_redeemed.redeemed_at|date:"d M Y H:i" }} by {{ already_redeemed.redeemed_by.get_username|default:"—" }}.</p>
+          <div class="loyalty-flow">
+            <p><span class="ui-tag good"><i data-lucide="circle-check"></i> Already redeemed</span></p>
+            <p class="loyalty-copy">{{ already_redeemed.discount_percent_applied }}% off ({{ already_redeemed.tier.name }}), verified {{ already_redeemed.redeemed_at|date:"d M Y H:i" }} by {{ already_redeemed.redeemed_by.get_username|default:"—" }}.</p>
+          </div>
         {% elif not stay %}
-          <p class="empty">No current stay to redeem against.</p>
+          <p class="ui-empty">No current stay to redeem against.</p>
         {% elif tier %}
-          <p><span class="pill good">Loyalty discount available</span></p>
-          <p>{{ guest.name }} qualifies for <strong>{{ tier.discount_percent }}% off</strong> ({{ tier.name }}).</p>
-          <form method="post" action="{% url 'loyalty:send-otp' guest.pk %}" class="ds-form">
-            {% csrf_token %}
-            <button class="button primary" type="submit"><i data-lucide="shield-check"></i> Send OTP &amp; Apply Discount</button>
-          </form>
+          <div class="loyalty-flow">
+            <p><span class="ui-tag good"><i data-lucide="badge-percent"></i> Loyalty discount available</span></p>
+            <div class="loyalty-offer">
+              <strong>{{ tier.discount_percent }}% off</strong>
+              <span>{{ guest.name }} qualifies for <strong>{{ tier.discount_percent }}% off</strong> ({{ tier.name }}).</span>
+            </div>
+            <form method="post" action="{% url 'loyalty:send-otp' guest.pk %}" class="ds-form">
+              {% csrf_token %}
+              <button class="ui-btn primary block" type="submit"><i data-lucide="shield-check"></i> Send OTP &amp; Apply Discount</button>
+            </form>
+          </div>
         {% else %}
-          <p class="empty">{{ ineligible_reason|default:"This guest does not currently qualify for a loyalty discount." }}</p>
+          <p class="ui-alert"><i data-lucide="info"></i><span>{{ ineligible_reason|default:"This guest does not currently qualify for a loyalty discount." }}</span></p>
         {% endif %}
       </div>
     </article>
-  </aside>
-</section>
+  </div>
+</div>
 {% endblock %}

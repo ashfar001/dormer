@@ -2,12 +2,16 @@
 {% load static %}
 {% block title %}Guest QR Check-in - Dormer Community{% endblock %}
 {% block content %}
-<section class="ci-screen">
+<section class="ci-screen gf">
   {% if not show_mobile_step %}
   <!-- ── Welcome Screen ── -->
   <div class="ci-card ci-welcome-card">
-    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+    <header class="gf-brand">
+      <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+      <span class="ui-tag primary"><i data-lucide="lock-keyhole"></i> Secure check-in</span>
+    </header>
     <div class="ci-welcome-copy">
+      <p class="ci-kicker">Self check-in</p>
       <h1 class="ci-heading">Welcome to<br>Dormer Community</h1>
       <p class="ci-sub">Fast, secure and paperless self check-in. Complete your registration in less than 2 minutes.</p>
     </div>
@@ -25,14 +29,20 @@
   {% else %}
   <!-- ── Mobile Number Step ── -->
   <div class="ci-card">
-    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+    <header class="gf-brand">
+      <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer Community">
+      <span class="ui-tag primary"><i data-lucide="lock-keyhole"></i> Secure check-in</span>
+    </header>
 
-    <nav class="ci-steps" aria-label="Check-in progress">
-      <span class="ci-step active">Mobile</span>
-      <span class="ci-step">OTP</span>
-      <span class="ci-step">Details</span>
-      <span class="ci-step">ID</span>
-    </nav>
+    <div class="gf-progress">
+      <p class="gf-step-count">Step 1 of 4</p>
+      <nav class="ci-steps" aria-label="Check-in progress">
+        <span class="ci-step active" aria-current="step">Mobile</span>
+        <span class="ci-step">OTP</span>
+        <span class="ci-step">Details</span>
+        <span class="ci-step">ID</span>
+      </nav>
+    </div>
 
     <div class="ci-body">
       <p class="ci-kicker">{{ property.name }}</p>

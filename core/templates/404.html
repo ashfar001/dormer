@@ -1,10 +1,15 @@
 {% extends "core/base.html" %}
 {% block title %}Page not found - The Dormer Community{% endblock %}
 {% block content %}
-<section class="premium-card empty-module">
-  <i data-lucide="map-pin-off"></i>
-  <h2>Page not found</h2>
-  <p>The page you're looking for doesn't exist, or you may not have access to it.</p>
-  <p><a class="button" href="{% url 'core:home' %}">Back to dashboard</a></p>
+<section class="ca-center ca-status-page">
+  <div class="ui-card ca-center-card">
+    <span class="ca-status-icon warn"><i data-lucide="map-pin-off"></i></span>
+    <div class="ca-center-copy">
+      <p class="ui-eyebrow">Error 404</p>
+      <h1>Page not found</h1>
+      <p class="ui-sub">The page you're looking for doesn't exist, or you may not have access to it.</p>
+    </div>
+    <div class="ui-actions ca-center-actions"><a class="ui-btn primary" href="{% url 'core:home' %}"><i data-lucide="layout-dashboard"></i> Back to dashboard</a></div>
+  </div>
 </section>
 {% endblock %}

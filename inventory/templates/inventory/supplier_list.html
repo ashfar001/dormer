@@ -1,37 +1,40 @@
 {% extends "core/base.html" %}
 {% block title %}Suppliers - Convenience Inventory{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Convenience Inventory</p>
-    <h1>Suppliers</h1>
-    <p>Who you buy stock from — used when logging a purchase or restocking a product.</p>
-  </div>
-  <div class="header-actions">
-    <a class="button ghost compact" href="{% url 'inventory:dashboard' %}"><i data-lucide="arrow-left"></i> Back to Inventory</a>
-    <a class="button primary compact" href="{% url 'inventory:add_supplier' %}"><i data-lucide="plus"></i> Add Supplier</a>
-  </div>
-</section>
+<section class="ui-page pg-inv pg-inv-suppliers">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'inventory:dashboard' %}"><i data-lucide="arrow-left"></i> Back to Inventory</a>
+      <p class="ui-eyebrow">Convenience Inventory</p>
+      <h1>Suppliers</h1>
+      <p class="ui-sub">Who you buy stock from — used when logging a purchase or restocking a product.</p>
+    </div>
+    <div class="ui-actions">
+      <a class="ui-btn primary" href="{% url 'inventory:add_supplier' %}"><i data-lucide="plus"></i> Add Supplier</a>
+    </div>
+  </header>
 
-<section class="ops-grid">
-  <article class="panel">
-    <div class="panel-head"><div><h2>Suppliers</h2><p>{{ suppliers|length }} on file for this property.</p></div></div>
-    <div class="pms-table-wrap">
-      <table class="pms-table settings-ledger">
-        <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Products</th><th>Action</th></tr></thead>
+  <article class="ui-card flush">
+    <div class="ui-card-head">
+      <div><h2>Suppliers</h2><p>{{ suppliers|length }} on file for this property.</p></div>
+      <span class="ui-count">{{ suppliers|length }}</span>
+    </div>
+    <div class="ui-table-wrap">
+      <table class="ui-table">
+        <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th class="num">Products</th><th class="num">Action</th></tr></thead>
         <tbody>
         {% for supplier in suppliers %}
           <tr>
-            <td><strong>{{ supplier.name }}</strong>{% if supplier.address %}<p class="muted">{{ supplier.address|truncatechars:60 }}</p>{% endif %}</td>
-            <td>{% if supplier.phone %}<a href="tel:{{ supplier.phone }}">{{ supplier.phone }}</a>{% else %}<span class="empty">—</span>{% endif %}</td>
-            <td>{% if supplier.email %}<a href="mailto:{{ supplier.email }}">{{ supplier.email }}</a>{% else %}<span class="empty">—</span>{% endif %}</td>
-            <td>{{ supplier.product_count }}</td>
-            <td class="table-actions">
-              <a class="review-button" href="{% url 'inventory:edit_supplier' supplier.pk %}">Edit</a>
+            <td><span class="ui-cell-title">{{ supplier.name }}</span>{% if supplier.address %}<span class="ui-cell-sub">{{ supplier.address|truncatechars:60 }}</span>{% endif %}</td>
+            <td>{% if supplier.phone %}<a class="pg-inv-link" href="tel:{{ supplier.phone }}">{{ supplier.phone }}</a>{% else %}<span class="ui-muted">—</span>{% endif %}</td>
+            <td>{% if supplier.email %}<a class="pg-inv-link" href="mailto:{{ supplier.email }}">{{ supplier.email }}</a>{% else %}<span class="ui-muted">—</span>{% endif %}</td>
+            <td class="num">{{ supplier.product_count }}</td>
+            <td>
+              <span class="row-actions"><a class="ui-btn sm" href="{% url 'inventory:edit_supplier' supplier.pk %}"><i data-lucide="pencil"></i> Edit</a></span>
             </td>
           </tr>
         {% empty %}
-          <tr><td colspan="5"><p class="empty">No suppliers yet. Add one to start assigning products to it.</p></td></tr>
+          <tr><td colspan="5"><div class="ui-empty"><i data-lucide="truck"></i><strong>No suppliers yet</strong>Add one to start assigning products to it.</div></td></tr>
         {% endfor %}
         </tbody>
       </table>

@@ -152,6 +152,36 @@ class RoomBedCrudTests(TestCase):
         self.bed.refresh_from_db()
         self.assertEqual(self.bed.status, Bed.Status.MAINTENANCE)
 
+    def test_change_bed_status_via_fetch_returns_fragment_not_redirect(self):
+        # The Bed Map's status dropdown submits via fetch() with
+        # X-Requested-With so the page never reloads/re-scrolls — that path
+        # must answer with the re-rendered fragment (200), not a redirect.
+        self.client.login(username='recep3', password='pass12345')
+        response = self.client.post(
+            reverse('properties:set_bed_status', args=[self.bed.pk]),
+            {'status': Bed.Status.MAINTENANCE},
+            HTTP_X_REQUESTED_WITH='fetch',
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'set to Maintenance')
+        self.bed.refresh_from_db()
+        self.assertEqual(self.bed.status, Bed.Status.MAINTENANCE)
+
+    def test_bulk_status_via_fetch_returns_fragment_not_redirect(self):
+        second_bed = Bed.objects.create(room=self.room, label='B2')
+        self.client.login(username='recep3', password='pass12345')
+        response = self.client.post(
+            reverse('properties:bulk_set_bed_status'),
+            {'bed_ids': [self.bed.pk, second_bed.pk], 'status': Bed.Status.CLEANING},
+            HTTP_X_REQUESTED_WITH='fetch',
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '2 beds set to Cleaning')
+        self.bed.refresh_from_db()
+        second_bed.refresh_from_db()
+        self.assertEqual(self.bed.status, Bed.Status.CLEANING)
+        self.assertEqual(second_bed.status, Bed.Status.CLEANING)
+
     def test_property_admin_can_edit_bed(self):
         self.client.login(username='propadmin3', password='pass12345')
         response = self.client.post(reverse('properties:edit_bed', args=[self.bed.pk]), {

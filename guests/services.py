@@ -67,6 +67,8 @@ def approve_checkin(
     booking_source_other='',
     room_price=None,
     extra_bed_ids=None,
+    amount_paid=None,
+    payment_method=None,
 ):
     session = GuestCheckinSession.objects.select_for_update().select_related('guest', 'property').get(pk=session.pk)
     if session.status not in [GuestCheckinSession.Status.ID_UPLOADED, GuestCheckinSession.Status.PENDING_RECEPTION]:
@@ -148,6 +150,8 @@ def approve_checkin(
         )
     stay.extra_beds.set(extra_beds)
 
+    _record_checkin_payment(stay, payment_status, amount_paid, payment_method, receptionist)
+
     session.status = GuestCheckinSession.Status.APPROVED
     session.verification_status = 'Approved and checked in'
     session.save(update_fields=[
@@ -164,6 +168,46 @@ def approve_checkin(
         'extra_bed_ids': [extra_bed.pk for extra_bed in extra_beds],
     })
     return stay
+
+
+def _record_checkin_payment(stay, payment_status, amount_paid, payment_method, receptionist):
+    """Turn "Paid" / "Partial" chosen at approval into real money on the stay.
+
+    Previously the status was only a label: the stay said Paid while its bill
+    (which is built from actual Payment rows) still showed the full amount
+    due. Now a Payment is recorded, and the stay's payment status is derived
+    from what was actually collected, so the label and the balance agree.
+    """
+    from finance.models import Payment
+
+    if payment_status not in (GuestStay.PaymentStatus.PAID, GuestStay.PaymentStatus.PARTIAL):
+        return
+    if amount_paid is None and payment_status == GuestStay.PaymentStatus.PAID:
+        # "Paid" with no amount typed means the full room charge.
+        amount_paid = stay.room_charge_total
+        if amount_paid is None:
+            raise ValidationError('Enter the room price (or the amount paid) to mark this stay as paid.')
+    if not amount_paid or amount_paid <= 0:
+        if payment_status == GuestStay.PaymentStatus.PARTIAL:
+            raise ValidationError('Enter the amount the guest paid for a partial payment.')
+        return  # a free stay can be "paid" without any money changing hands
+
+    payment = Payment(
+        property=stay.property,
+        guest=stay.guest,
+        stay=stay,
+        amount=amount_paid,
+        method=payment_method or Payment.Method.CASH,
+        status=Payment.Status.COLLECTED,
+        reference='Collected at check-in',
+        collected_by=receptionist,
+    )
+    payment.full_clean()
+    payment.save()
+
+    _grand_total, already_paid, balance = compute_stay_balance(stay)
+    stay.payment_status = GuestStay.PaymentStatus.PAID if balance <= 0 else GuestStay.PaymentStatus.PARTIAL
+    stay.save(update_fields=['payment_status'])
 
 
 REJECTABLE_STATUSES = [

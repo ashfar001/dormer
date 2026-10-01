@@ -1,31 +1,48 @@
 {% extends "core/base.html" %}
 {% block title %}Edit Attendance Record - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Management</p>
-    <h1>Edit Attendance Record</h1>
-    <p>{{ record.staff.user.username }} &middot; {{ record.property.name }} &middot; {{ record.date|date:"d M Y" }}</p>
-  </div>
-</section>
-<section class="premium-card form-card-narrow">
-  <form method="post" class="ds-form">
-    {% csrf_token %}
-    {% include "core/partials/form_fields.html" %}
-    <button class="button primary" type="submit" data-confirm-password="Enter your password to save this change to {{ record.staff.user.username }}'s attendance record.">
-      <i data-lucide="clock"></i> Save
-    </button>
-  </form>
-</section>
+<div class="ui-page pg-att pg-att-form">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'attendance:records' %}"><i data-lucide="arrow-left"></i> Attendance records</a>
+      <p class="ui-eyebrow">Management</p>
+      <h1>Edit Attendance Record</h1>
+      <p class="ui-sub">{{ record.staff.user.username }} &middot; {{ record.property.name }} &middot; {{ record.date|date:"d M Y" }}</p>
+    </div>
+  </header>
 
-<section class="premium-card form-card-narrow" style="margin-top:16px;">
-  <h3 style="margin-top:0;">Delete this record</h3>
-  <p class="muted">Permanently removes this punch. This can't be undone.</p>
-  <form method="post" action="{% url 'attendance:delete_record' record.pk %}">
-    {% csrf_token %}
-    <button class="button danger-button" type="submit" data-confirm-password="Delete {{ record.staff.user.username }}'s attendance record for {{ record.date|date:"d M Y" }}? Enter your password to confirm.">
-      <i data-lucide="trash-2"></i> Delete Record
-    </button>
-  </form>
-</section>
+  <section class="ui-card pg-att-narrow">
+    <div class="ui-card-head">
+      <div>
+        <h2>Record details</h2>
+        <p>Saving asks for your password to confirm the change.</p>
+      </div>
+    </div>
+    <form method="post" class="ui-form ds-form">
+      {% csrf_token %}
+      {% include "core/partials/form_fields.html" %}
+      <div class="ui-form-actions">
+        <a class="ui-btn subtle" href="{% url 'attendance:records' %}">Cancel</a>
+        <button class="ui-btn primary" type="submit" data-confirm-password="Enter your password to save this change to {{ record.staff.user.username }}'s attendance record.">
+          <i data-lucide="clock"></i> Save
+        </button>
+      </div>
+    </form>
+  </section>
+
+  <section class="ui-card pg-att-narrow pg-att-danger-zone">
+    <div class="ui-card-head">
+      <div>
+        <h2>Delete this record</h2>
+        <p>Permanently removes this punch. This can't be undone.</p>
+      </div>
+    </div>
+    <form method="post" action="{% url 'attendance:delete_record' record.pk %}">
+      {% csrf_token %}
+      <button class="ui-btn danger" type="submit" data-confirm-password="Delete {{ record.staff.user.username }}'s attendance record for {{ record.date|date:"d M Y" }}? Enter your password to confirm.">
+        <i data-lucide="trash-2"></i> Delete Record
+      </button>
+    </form>
+  </section>
+</div>
 {% endblock %}

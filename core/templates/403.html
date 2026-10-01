@@ -1,10 +1,15 @@
 {% extends "core/base.html" %}
 {% block title %}Access denied - The Dormer Community{% endblock %}
 {% block content %}
-<section class="premium-card empty-module">
-  <i data-lucide="shield-off"></i>
-  <h2>You don't have access to this area</h2>
-  <p>Your role does not include permission for this page. If you believe this is a mistake, contact your property admin.</p>
-  <p><a class="button" href="{% url 'core:home' %}">Back to dashboard</a></p>
+<section class="ca-center ca-status-page">
+  <div class="ui-card ca-center-card">
+    <span class="ca-status-icon bad"><i data-lucide="shield-off"></i></span>
+    <div class="ca-center-copy">
+      <p class="ui-eyebrow">Error 403</p>
+      <h1>You don't have access to this area</h1>
+      <p class="ui-sub">Your role does not include permission for this page. If you believe this is a mistake, contact your property admin.</p>
+    </div>
+    <div class="ui-actions ca-center-actions"><a class="ui-btn primary" href="{% url 'core:home' %}"><i data-lucide="layout-dashboard"></i> Back to dashboard</a></div>
+  </div>
 </section>
 {% endblock %}

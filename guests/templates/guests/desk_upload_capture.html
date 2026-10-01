@@ -2,9 +2,12 @@
 {% load static %}
 {% block title %}Capture ID Proof - Dormer{% endblock %}
 {% block content %}
-<section class="ci-screen">
+<section class="ci-screen gf">
   <div class="ci-card">
-    <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer">
+    <header class="gf-brand">
+      <img class="ci-logo" src="{% static 'resources/logo.png' %}" alt="Dormer">
+      <span class="ui-tag primary"><i data-lucide="lock-keyhole"></i> Secure upload</span>
+    </header>
 
     <div class="ci-body">
       <p class="ci-kicker">Capture ID Proof</p>

@@ -1,19 +1,31 @@
 {% extends "core/base.html" %}
 {% block title %}Stock Movement - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header"><div><p class="section-kicker">Convenience Inventory</p><h1>Record Stock Movement</h1><p>Use Stock In for purchases, Stock Out/Sale/Damaged/Expired for reducing stock, and Adjustment to correct a miscounted total.</p></div></section>
-<div class="warning" style="margin-bottom:20px;display:flex;gap:12px;align-items:flex-start;">
-  <i data-lucide="lock" style="flex:none;margin-top:2px;"></i>
-  <div>
-    <strong>Stock action password required.</strong>
-    <p style="margin:4px 0 0;">Set by a Property Admin under Settings › System. Guest purchases (POS) don't need it.</p>
+<section class="ui-page pg-inv pg-inv-movement">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'inventory:dashboard' %}"><i data-lucide="arrow-left"></i> Inventory</a>
+      <p class="ui-eyebrow">Convenience Inventory</p>
+      <h1>Record Stock Movement</h1>
+      <p class="ui-sub">Use Stock In for purchases, Stock Out/Sale/Damaged/Expired for reducing stock, and Adjustment to correct a miscounted total.</p>
+    </div>
+  </header>
+  <div class="ui-alert warn pg-inv-narrow">
+    <i data-lucide="lock"></i>
+    <div>
+      <strong>Stock action password required.</strong>
+      <p>Set by a Property Admin under Settings › System. Guest purchases (POS) don't need it.</p>
+    </div>
   </div>
-</div>
-<section class="inventory-ledger-card convenience-inventory">
-  <form method="post" class="ds-form movement-form">
-    {% csrf_token %}
-    {% include "core/partials/form_fields.html" %}
-    <button class="button primary" type="submit">Record movement</button>
-  </form>
+  <section class="ui-card pg-inv-narrow">
+    <form method="post" class="ds-form movement-form">
+      {% csrf_token %}
+      {% include "core/partials/form_fields.html" %}
+      <div class="ui-form-actions">
+        <a class="ui-btn" href="{% url 'inventory:dashboard' %}">Cancel</a>
+        <button class="ui-btn primary" type="submit"><i data-lucide="check"></i> Record movement</button>
+      </div>
+    </form>
+  </section>
 </section>
 {% endblock %}

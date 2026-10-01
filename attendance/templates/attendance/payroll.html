@@ -1,174 +1,120 @@
 {% extends "core/base.html" %}
 {% block title %}Payroll - Dormer PMS{% endblock %}
 {% block content %}
-{% if staff_shell %}
-<div class="sd">
-  <section class="sd-section">
-    <div class="sd-greeting">
+<div class="ui-page pg-att pg-att-payroll">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">My Work</p>
       <h1>Payroll</h1>
-      <p class="sd-greeting-sub">Your verified hours and attendance history.</p>
+      <p class="ui-sub">Your verified hours and attendance history.</p>
     </div>
-    {% if 'team_attendance' in visible_nav %}
-      <a class="sd-link" href="{% url 'attendance:payouts' %}">Manage team payouts <i data-lucide="chevron-right"></i></a>
-    {% endif %}
-  </section>
-
-  <section class="sd-section">
-    <article class="sd-payroll">
-      <span class="sd-payroll-mark" aria-hidden="true"><i data-lucide="wallet"></i></span>
-      <div class="sd-payroll-body">
-        {% if recent_payouts %}
-          <small>Last Paid</small>
-          <strong>&#8377;{{ recent_payouts.0.amount|floatformat:0 }}</strong>
-          <em>on {{ recent_payouts.0.paid_on|date:"d M Y" }} &middot; {{ month_hours }}h this month</em>
-        {% else %}
-          <small>{{ month_label }} &middot; completed hours</small>
-          <strong>{{ month_hours }}h</strong>
-          <em>{{ days_present }} day{{ days_present|pluralize }} present &middot; {{ week_hours }}h this week</em>
-        {% endif %}
-      </div>
-      {% if not recent_payouts %}<p class="sd-payroll-note">Payout tracking isn't configured yet — this shows your verified hours.</p>{% endif %}
-    </article>
-  </section>
-
-  <section class="sd-section">
-    <h2 class="sd-h2">This period</h2>
-    <div class="sd-glance">
-      <article class="sd-stat">
-        <span class="sd-ico tone-primary"><i data-lucide="clock"></i></span>
-        <small>This Week</small>
-        <strong>{{ week_hours }}h</strong>
-      </article>
-      <article class="sd-stat">
-        <span class="sd-ico tone-info"><i data-lucide="calendar-clock"></i></span>
-        <small>This Month</small>
-        <strong>{{ month_hours }}h</strong>
-      </article>
-      <article class="sd-stat">
-        <span class="sd-ico tone-warning"><i data-lucide="calendar-x"></i></span>
-        <small>Leave Taken</small>
-        <strong>{{ leave_taken_this_year }}</strong>
-        <em>days this year</em>
-      </article>
-    </div>
-  </section>
-
-  <section class="sd-section">
-    <h2 class="sd-h2">{{ month_label }} Timesheet</h2>
-    {% if month_records %}
-      <div class="sd-list">
-        {% for record in month_records %}
-          <div class="sd-leave-row">
-            <span class="sd-ico tone-primary"><i data-lucide="calendar-days"></i></span>
-            <span class="sd-row-body">
-              <strong>{{ record.date|date:"D, d M" }}</strong>
-              <small>{{ record.property.name }}</small>
-            </span>
-            <span class="sd-leave-trailing">
-              {% if record.clock_out_at %}
-                <b>{{ record.hours_worked|floatformat:1 }}h</b>
-              {% else %}
-                <b class="status-badge warn">In progress</b>
-              {% endif %}
-              <time>{{ record.clock_in_at|time:"h:i A" }}{% if record.clock_out_at %} – {{ record.clock_out_at|time:"h:i A" }}{% endif %}</time>
-            </span>
-          </div>
-        {% endfor %}
-      </div>
-    {% else %}
-      <div class="sd-empty">
-        <span class="sd-ico tone-primary"><i data-lucide="calendar-x"></i></span>
-        <strong>No attendance yet this month</strong>
-        <p>Clock in from the Attendance tab to start building your timesheet.</p>
+    {% if staff_shell and 'team_attendance' in visible_nav %}
+      <div class="ui-actions">
+        <a class="ui-btn subtle" href="{% url 'attendance:payouts' %}">Manage team payouts <i data-lucide="chevron-right"></i></a>
       </div>
     {% endif %}
-  </section>
+  </header>
 
-  <section class="sd-section">
-    <h2 class="sd-h2">Payout History</h2>
+  {% if not staff_shell %}
+    {% include "attendance/_tabs.html" with active_tab="payroll" %}
+  {% endif %}
+
+  <section class="ui-kpis" aria-label="This period">
     {% if recent_payouts %}
-      <div class="sd-list">
-        {% for payout in recent_payouts %}
-          <div class="sd-leave-row">
-            <span class="sd-ico tone-success"><i data-lucide="wallet"></i></span>
-            <span class="sd-row-body">
-              <strong>&#8377;{{ payout.amount|floatformat:0 }}</strong>
-              <small>{{ payout.period_start|date:"d M" }} – {{ payout.period_end|date:"d M Y" }}</small>
-            </span>
-            <span class="sd-leave-trailing">
-              <time>{{ payout.paid_on|date:"d M Y" }}</time>
-            </span>
-          </div>
-        {% endfor %}
-      </div>
-    {% else %}
-      <div class="sd-empty">
-        <span class="sd-ico tone-success"><i data-lucide="wallet"></i></span>
-        <strong>No payouts recorded yet</strong>
-        <p>Your manager or admin logs payouts here once one is paid.</p>
+      <div class="ui-kpi pg-att-kpi-accent">
+        <span class="ui-kpi-label"><i data-lucide="wallet"></i> Last Paid</span>
+        <span class="ui-kpi-value">&#8377;{{ recent_payouts.0.amount|floatformat:0 }}</span>
+        <span class="ui-kpi-sub">on {{ recent_payouts.0.paid_on|date:"d M Y" }}</span>
       </div>
     {% endif %}
-  </section>
-</div>
-
-{% else %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">My Work</p>
-    <h1>Payroll</h1>
-    <p>Your verified hours and attendance history. Payout tracking isn't configured yet.</p>
-  </div>
-</section>
-
-{% include "attendance/_tabs.html" with active_tab="payroll" %}
-
-<section class="kpi-grid">
-  <article class="kpi-card good"><small>This Week</small><strong>{{ week_hours }}h</strong><span>hours worked</span></article>
-  <article class="kpi-card"><small>This Month</small><strong>{{ month_hours }}h</strong><span>hours worked</span></article>
-  <article class="kpi-card"><small>Days Present</small><strong>{{ days_present }}</strong><span>{{ month_label }}</span></article>
-  <article class="kpi-card"><small>Leave Taken</small><strong>{{ leave_taken_this_year }}</strong><span>days this year</span></article>
-</section>
-
-<section class="ops-grid">
-  <article class="panel">
-    <div class="panel-head"><div><h2>{{ month_label }} Timesheet</h2></div></div>
-    <div class="activity-feed">
-      {% for record in month_records %}
-        <article>
-          <span class="feed-dot"></span>
-          <div>
-            <strong>{{ record.date|date:"D, d M Y" }} · {{ record.property.name }}</strong>
-            <p>
-              {{ record.clock_in_at|time:"h:i A" }}{% if record.clock_out_at %} – {{ record.clock_out_at|time:"h:i A" }}{% endif %}
-              {% if record.clock_out_at %}<b class="status-badge good-status">{{ record.hours_worked|floatformat:1 }}h</b>{% else %}<b class="status-badge warn">In progress</b>{% endif %}
-            </p>
-          </div>
-        </article>
-      {% empty %}
-        <p class="empty">No attendance yet this month.</p>
-      {% endfor %}
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="clock"></i> This Week</span>
+      <span class="ui-kpi-value">{{ week_hours }}h</span>
+      <span class="ui-kpi-sub">hours worked</span>
     </div>
-  </article>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="calendar-clock"></i> This Month</span>
+      <span class="ui-kpi-value">{{ month_hours }}h</span>
+      <span class="ui-kpi-sub">completed hours</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="calendar-check"></i> Days Present</span>
+      <span class="ui-kpi-value">{{ days_present }}</span>
+      <span class="ui-kpi-sub">{{ month_label }}</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="calendar-x"></i> Leave Taken</span>
+      <span class="ui-kpi-value">{{ leave_taken_this_year }}</span>
+      <span class="ui-kpi-sub">days this year</span>
+    </div>
+  </section>
 
-  <aside class="ops-right">
-    <article class="panel">
-      <div class="panel-head"><div><h2>Payout History</h2></div></div>
-      <div class="activity-feed">
-        {% for payout in recent_payouts %}
-          <article>
-            <span class="feed-dot"></span>
-            <div>
-              <strong>&#8377;{{ payout.amount|floatformat:0 }}</strong>
-              <p>{{ payout.period_start|date:"d M" }} – {{ payout.period_end|date:"d M Y" }}</p>
-            </div>
-            <time>{{ payout.paid_on|date:"d M" }}</time>
-          </article>
-        {% empty %}
-          <p class="empty">No payouts recorded yet.</p>
-        {% endfor %}
+  {% if not recent_payouts %}
+    <p class="ui-alert info"><i data-lucide="info"></i> <span>Payout tracking isn't configured yet — this shows your verified hours.</span></p>
+  {% endif %}
+
+  <div class="ui-grid main-side">
+    <section class="ui-card">
+      <div class="ui-card-head">
+        <div>
+          <h2>{{ month_label }} Timesheet</h2>
+          <p>{{ days_present }} day{{ days_present|pluralize }} present &middot; {{ month_hours }}h completed</p>
+        </div>
       </div>
-    </article>
-  </aside>
-</section>
-{% endif %}
+      {% if month_records %}
+        <div class="ui-list">
+          {% for record in month_records %}
+            <div class="ui-list-row">
+              <span class="ui-avatar" aria-hidden="true"><i data-lucide="calendar-days"></i></span>
+              <span>
+                <span class="ui-cell-title">{{ record.date|date:"D, d M Y" }}</span>
+                <span class="ui-cell-sub">{{ record.property.name }} &middot; {{ record.clock_in_at|time:"h:i A" }}{% if record.clock_out_at %} – {{ record.clock_out_at|time:"h:i A" }}{% endif %}</span>
+              </span>
+              {% if record.clock_out_at %}
+                <b class="ui-tag good">{{ record.hours_worked|floatformat:1 }}h</b>
+              {% else %}
+                <b class="ui-tag warn">In progress</b>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="ui-empty">
+          <i data-lucide="calendar-x"></i>
+          <strong>No attendance yet this month</strong>
+          <span>Clock in from the Attendance page to start building your timesheet.</span>
+        </div>
+      {% endif %}
+    </section>
+
+    <section class="ui-card">
+      <div class="ui-card-head">
+        <div>
+          <h2>Payout History</h2>
+          <p>Logged by your manager or admin</p>
+        </div>
+      </div>
+      {% if recent_payouts %}
+        <div class="ui-list">
+          {% for payout in recent_payouts %}
+            <div class="ui-list-row">
+              <span class="ui-avatar pg-att-avatar-good" aria-hidden="true"><i data-lucide="wallet"></i></span>
+              <span>
+                <span class="ui-cell-title">&#8377;{{ payout.amount|floatformat:0 }}</span>
+                <span class="ui-cell-sub">{{ payout.period_start|date:"d M" }} – {{ payout.period_end|date:"d M Y" }}</span>
+              </span>
+              <time class="ui-muted pg-att-time">{{ payout.paid_on|date:"d M Y" }}</time>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="ui-empty">
+          <i data-lucide="wallet"></i>
+          <strong>No payouts recorded yet</strong>
+          <span>Your manager or admin logs payouts here once one is paid.</span>
+        </div>
+      {% endif %}
+    </section>
+  </div>
+</div>
 {% endblock %}

@@ -1,0 +1,6 @@
+<div class="ds-field ui-field{% if extra_class %} {{ extra_class }}{% endif %}">
+  <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+  {{ field }}
+  {% if field.help_text %}<p class="ui-help">{{ field.help_text }}</p>{% endif %}
+  {% if field.errors %}<p class="ds-field-error ui-error">{{ field.errors|join:", " }}</p>{% endif %}
+</div>

@@ -1,49 +1,59 @@
 {% extends "core/base.html" %}
 {% block title %}Operations Report - Dormer PMS{% endblock %}
 {% block content %}
-<section class="screen-header">
-  <div>
-    <p class="section-kicker">Reports</p>
-    <h1>Operations</h1>
-    <p>Cleaning, maintenance, and guest-issue notes, {{ date_from }} to {{ date_to }}</p>
-  </div>
-  <div class="header-actions">
-    <a class="button ghost compact" href="{% url 'reports:operations_export' %}?{{ request.GET.urlencode }}"><i data-lucide="download"></i> Export CSV</a>
-  </div>
-</section>
+<div class="ui-page pg-fin pg-rep">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Reports</p>
+      <h1>Operations</h1>
+      <p class="ui-sub">Cleaning, maintenance, and guest-issue notes, {{ date_from }} to {{ date_to }}</p>
+    </div>
+    <div class="ui-actions">
+      <a class="ui-btn" href="{% url 'reports:operations_export' %}?{{ request.GET.urlencode }}"><i data-lucide="download"></i> Export CSV</a>
+    </div>
+  </header>
 
-{% include "reports/_tabs.html" with active_tab="operations" %}
+  {% include "reports/_tabs.html" with active_tab="operations" %}
 
-<section class="premium-card">
-  <form method="get" class="inventory-search">
+  <form method="get" class="ui-toolbar fin-filter-bar">
+    <span class="ui-label">Date range</span>
     <input type="date" name="from" value="{{ date_from }}" aria-label="From date">
+    <span class="ui-muted fin-range-sep">to</span>
     <input type="date" name="to" value="{{ date_to }}" aria-label="To date">
-    <button class="button primary compact" type="submit">Apply</button>
+    <button class="ui-btn primary" type="submit">Apply</button>
   </form>
-</section>
 
-<section class="kpi-grid">
-  <article class="kpi-card urgent"><small>Beds in Maintenance</small><strong>{{ maintenance_beds_count }}</strong><span>right now</span></article>
-  <article class="kpi-card"><small>Beds in Cleaning</small><strong>{{ cleaning_beds_count }}</strong><span>right now</span></article>
-</section>
+  <section class="ui-kpis fin-kpis-narrow" aria-label="Bed status right now">
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="wrench"></i> Beds in maintenance</span>
+      <span class="ui-kpi-value">{{ maintenance_beds_count }}</span>
+      <span class="ui-kpi-sub">right now</span>
+    </div>
+    <div class="ui-kpi">
+      <span class="ui-kpi-label"><i data-lucide="sparkles"></i> Beds in cleaning</span>
+      <span class="ui-kpi-value">{{ cleaning_beds_count }}</span>
+      <span class="ui-kpi-sub">right now</span>
+    </div>
+  </section>
 
-<section class="premium-card">
-  <div class="card-head"><h2>Notes in Range</h2></div>
-  <div class="pms-table-wrap">
-    <table class="pms-table">
-      <thead><tr><th>Date</th><th>Type</th><th>Guest</th><th>Note</th><th>Staff</th></tr></thead>
-      <tbody>
-        {% for note in notes %}
-          <tr>
-            <td>{{ note.created_at|date:"d M H:i" }}</td>
-            <td><b class="status-badge">{{ note.get_note_type_display }}</b></td>
-            <td>{{ note.stay.guest.name|default:"-" }}</td>
-            <td class="truncate-cell">{{ note.body }}</td>
-            <td>{{ note.created_by.get_username|default:"-" }}</td>
-          </tr>
-        {% empty %}<tr><td colspan="5"><p class="empty">No notes in this range.</p></td></tr>{% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
+  <article class="ui-card flush">
+    <div class="ui-card-head"><div><h2>Notes in range</h2></div></div>
+    <div class="ui-table-wrap">
+      <table class="ui-table">
+        <thead><tr><th>Date</th><th>Type</th><th>Guest</th><th>Note</th><th>Staff</th></tr></thead>
+        <tbody>
+          {% for note in notes %}
+            <tr>
+              <td class="ui-muted fin-nowrap">{{ note.created_at|date:"d M H:i" }}</td>
+              <td><span class="ui-tag">{{ note.get_note_type_display }}</span></td>
+              <td>{{ note.stay.guest.name|default:"-" }}</td>
+              <td class="truncate-cell fin-note">{{ note.body }}</td>
+              <td>{{ note.created_by.get_username|default:"-" }}</td>
+            </tr>
+          {% empty %}<tr><td colspan="5"><div class="ui-empty"><i data-lucide="notebook"></i><strong>No notes in this range.</strong></div></td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+</div>
 {% endblock %}
