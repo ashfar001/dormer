@@ -175,7 +175,7 @@ class InventoryPeriodReportTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response['Content-Type'], 'application/pdf')
 
-    def test_inventory_export_excel_has_item_stock_detail_sheet(self):
+    def test_inventory_export_excel_has_stock_statement_and_summary(self):
         from openpyxl import load_workbook
         from io import BytesIO
 
@@ -188,28 +188,78 @@ class InventoryPeriodReportTests(TestCase):
         self.assertTrue(response.content.startswith(b'PK'))  # xlsx is a zip archive
 
         wb = load_workbook(BytesIO(response.content))
-        self.assertIn('Item Stock Detail', wb.sheetnames)
-        # Item Stock Detail must be the first tab, so it's what opens by
-        # default instead of the Summary totals.
-        self.assertEqual(wb.sheetnames[0], 'Item Stock Detail')
+        self.assertEqual(wb.sheetnames, ['Stock Statement', 'Summary', 'Daily Sales', 'Sales Register'])
         self.assertEqual(wb._active_sheet_index, 0)
 
-        ws = wb['Item Stock Detail']
-        values = [[cell.value for cell in row] for row in ws.iter_rows()]
-        header_row = next(row for row in values if row and row[0] == 'Item')
-        data_row = next(row for row in values if row and row[0] == 'Bottled Water')
-        self.assertIn('Category', header_row)
-        self.assertIn('Current Stock (live)', header_row)
-        self.assertIn('Purchase Price (₹)', header_row)
-        self.assertIn('Selling Price (₹)', header_row)
-        self.assertIn('Purchase Total (₹)', header_row)
-        self.assertIn('Sales Total (₹)', header_row)
-        self.assertEqual(data_row[header_row.index('Category')], 'Beverages')
-        self.assertEqual(data_row[header_row.index('Closing Qty (as of To date)')], 64)
-        self.assertEqual(data_row[header_row.index('Purchase Price (₹)')], 10)
-        self.assertEqual(data_row[header_row.index('Selling Price (₹)')], 20)
-        self.assertEqual(data_row[header_row.index('Purchase Total (₹)')], 200)
-        self.assertEqual(data_row[header_row.index('Sales Total (₹)')], 120)
+        values = [[cell.value for cell in row] for row in wb['Stock Statement'].iter_rows()]
+        header = next(row for row in values if row and row[0] == 'S.No')
+        water = next(row for row in values if row and row[1] == 'Bottled Water')
+        grand = next(row for row in values if row and row[1] == 'GRAND TOTAL')
+        col = header.index
+        self.assertEqual(water[col('Category')], 'Beverages')
+        self.assertEqual(water[col('Opening Stock')], 50)
+        self.assertEqual(water[col('Purchased')], 20)
+        self.assertEqual(water[col('Sold')], 6)
+        self.assertEqual(water[col('Closing Stock')], 64)
+        self.assertEqual(water[col('Sold?')], 'Yes')
+        self.assertAlmostEqual(water[col('% Sold')], 6 / 70)
+        self.assertEqual(water[col('Purchase Amount (₹)')], 200)
+        self.assertEqual(water[col('Sales Amount (₹)')], 120)
+        self.assertEqual(water[col('Cost of Goods Sold (₹)')], 60)  # 6 sold * ₹10 cost
+        self.assertEqual(water[col('Gross Profit (₹)')], 60)
+        self.assertNotIn('Adjustment (+/−)', header)  # ledger reconciles, so no adjustment column
+        self.assertEqual(grand[col('Sales Amount (₹)')], 120)
+
+        summary = {row[0]: row[1] for row in wb['Summary'].iter_rows(values_only=True) if row[0]}
+        self.assertEqual(summary['Sales'], 120)
+        self.assertEqual(summary['      of which collected'], 120)
+        self.assertEqual(summary['Less: Cost of goods sold'], 60)
+        self.assertEqual(summary['Gross profit'], 60)
+        self.assertAlmostEqual(summary['Gross profit margin (on sales)'], 0.5)
+
+        daily = [row for row in wb['Daily Sales'].iter_rows(values_only=True) if row[0] == 'TOTAL']
+        self.assertEqual(daily[0][4], 120)
+
+    def test_inventory_export_excel_counts_pending_bills_and_splits_internal_use(self):
+        from openpyxl import load_workbook
+        from io import BytesIO
+
+        in_range = timezone.make_aware(timezone.datetime.combine(self.in_range_day, timezone.datetime.min.time()))
+        pending = GuestPurchase.objects.create(
+            guest=self.guest, property=self.property, bill_number=GuestPurchase.next_bill_number(),
+            payment_status=GuestPurchase.PaymentStatus.PENDING,
+        )
+        GuestPurchaseItem.objects.create(purchase=pending, product=self.item, quantity=2, unit_price=20, total_price=40)
+        GuestPurchase.objects.filter(pk=pending.pk).update(created_at=in_range)
+        for movement_type, qty in ((InventoryTransaction.MovementType.SALE, 2), (InventoryTransaction.MovementType.STOCK_OUT, 3)):
+            txn = InventoryTransaction.objects.create(
+                property=self.property, item=self.item, movement_type=movement_type, quantity=qty,
+            )
+            InventoryTransaction.objects.filter(pk=txn.pk).update(movement_date=in_range)
+
+        response = self.client.get(reverse('reports:inventory_export_excel'), {'from': self.date_from, 'to': self.date_to})
+        wb = load_workbook(BytesIO(response.content))
+        values = [[cell.value for cell in row] for row in wb['Stock Statement'].iter_rows()]
+        header = next(row for row in values if row and row[0] == 'S.No')
+        water = next(row for row in values if row and row[1] == 'Bottled Water')
+        col = header.index
+        self.assertEqual(water[col('Sold')], 8)  # 6 paid + 2 pending
+        self.assertEqual(water[col('Internal Use')], 3)
+        self.assertEqual(water[col('Sales Amount (₹)')], 160)
+        self.assertEqual(water[col('Cost of Goods Sold (₹)')], 80)  # internal use isn't charged against sales
+
+        summary = {row[0]: row[1] for row in wb['Summary'].iter_rows(values_only=True) if row[0]}
+        self.assertEqual(summary['Sales'], 160)
+        self.assertEqual(summary['      of which pending (unpaid)'], 40)
+        self.assertEqual(summary['Less: Internal use'], 3)
+
+    def test_inventory_report_offers_today_and_this_week_presets(self):
+        response = self.client.get(reverse('reports:inventory'))
+        labels = [label for label, _, _ in response.context['presets']]
+        for label in ('Today', 'This week', 'This month', 'Last month', 'Last 30 days', 'This year'):
+            self.assertIn(label, labels)
+        today = timezone.localdate().isoformat()
+        self.assertIn(('Today', today, today), response.context['presets'])
 
     def test_a_property_scoped_receptionist_cannot_reach_inventory_report(self):
         recep = get_user_model().objects.create_user(username='inv_recep', password='pass12345')

@@ -14,7 +14,7 @@ from inventory.models import GuestPurchase, GuestPurchaseItem, InventoryItem, In
 from integrations.models import AIReportInsight
 from properties.models import Bed
 
-from .excel import render_workbook_xlsx
+from .inventory_excel import render_inventory_xlsx
 from .pdf import render_multi_table_pdf, render_table_pdf
 
 REPORT_ROLES = (Role.ACCOUNTANT,)
@@ -41,11 +41,16 @@ def _month_bounds(today, months_back=0):
 
 def _date_range_presets(today):
     """(label, from, to) tuples for the report page's quick-range links."""
-    this_month_start, this_month_end = _month_bounds(today)
+    this_month_start, _ = _month_bounds(today)
     last_month_start, last_month_end = _month_bounds(today, months_back=1)
     year_start = date_cls(today.year, 1, 1)
+    week_start = today - timezone.timedelta(days=today.weekday())  # Monday
     return [
-        ('This month', this_month_start.isoformat(), this_month_end.isoformat()),
+        ('Today', today.isoformat(), today.isoformat()),
+        ('This week', week_start.isoformat(), today.isoformat()),
+        ('Last 7 days', (today - timezone.timedelta(days=6)).isoformat(), today.isoformat()),
+        # Capped at today, so "closing stock" is as of now rather than a future month-end.
+        ('This month', this_month_start.isoformat(), today.isoformat()),
         ('Last month', last_month_start.isoformat(), last_month_end.isoformat()),
         ('This year', year_start.isoformat(), today.isoformat()),
         ('Last 30 days', (today - timezone.timedelta(days=30)).isoformat(), today.isoformat()),
@@ -161,6 +166,7 @@ def _item_stock_ledger(item, txns_for_item, date_from_d, date_to_d):
 
     stock_in_qty = sum(t.quantity for t in in_range if t.movement_type in _STOCK_IN_TYPES)
     sold_qty = sum(t.quantity for t in in_range if t.movement_type in _STOCK_OUT_TYPES)
+    used_qty = sum(t.quantity for t in in_range if t.movement_type == InventoryTransaction.MovementType.STOCK_OUT)
     wastage_qty = sum(t.quantity for t in in_range if t.movement_type in _WASTAGE_TYPES)
     purchase_value = sum(
         t.quantity * (t.purchase_price or item.purchase_price)
@@ -174,6 +180,7 @@ def _item_stock_ledger(item, txns_for_item, date_from_d, date_to_d):
         'opening_qty': opening_qty,
         'stock_in_qty': stock_in_qty,
         'sold_qty': sold_qty,
+        'used_qty': used_qty,
         'wastage_qty': wastage_qty,
         'closing_qty': closing_qty,
         'purchase_value': purchase_value,
@@ -222,15 +229,21 @@ def _inventory_period_rows(request):
         if ledger['wastage_qty']:
             wastage_register.append({'item': item, 'qty': ledger['wastage_qty'], 'value': ledger['wastage_value']})
 
-    sale_items = list(scope_queryset(
+    # Every bill in range, paid or not — the Excel counts pending bills as
+    # sales too (the stock has left either way); the page KPIs below stay
+    # on collected bills only.
+    all_sale_items = list(scope_queryset(
         request,
         GuestPurchaseItem.objects.select_related('product', 'purchase', 'purchase__guest').filter(
             purchase__created_at__date__gte=date_from_d,
             purchase__created_at__date__lte=date_to_d,
-            purchase__payment_status=GuestPurchase.PaymentStatus.COLLECTED,
         ),
         field='purchase__property',
     ).order_by('-purchase__created_at'))
+    sale_items = [
+        line for line in all_sale_items
+        if line.purchase.payment_status == GuestPurchase.PaymentStatus.COLLECTED
+    ]
 
     sales_by_product = defaultdict(lambda: {'qty': 0, 'revenue': 0})
     sales_by_item_id = defaultdict(lambda: {'qty': 0, 'revenue': 0})
@@ -255,6 +268,7 @@ def _inventory_period_rows(request):
                 'opening_qty': item_ledgers[item.pk]['opening_qty'],
                 'stock_in_qty': item_ledgers[item.pk]['stock_in_qty'],
                 'sold_qty': item_ledgers[item.pk]['sold_qty'],
+                'used_qty': item_ledgers[item.pk]['used_qty'],
                 'wastage_qty': item_ledgers[item.pk]['wastage_qty'],
                 'closing_qty': item_ledgers[item.pk]['closing_qty'],
                 'closing_value': item_ledgers[item.pk]['closing_qty'] * item.purchase_price,
@@ -290,6 +304,7 @@ def _inventory_period_rows(request):
         'wastage_register': sorted(wastage_register, key=lambda r: r['value'], reverse=True),
         'sales_by_product': sorted(sales_by_product.items(), key=lambda r: r[1]['revenue'], reverse=True),
         'sale_items': sale_items,
+        'all_sale_items': all_sale_items,
         'kpis': {
             'opening_value': opening_value,
             'closing_value': closing_value,
@@ -386,109 +401,7 @@ def inventory_export_pdf(request):
 @role_required(*REPORT_ROLES)
 def inventory_export_excel(request):
     data = _inventory_period_rows(request)
-    kpis = data['kpis']
-    subtitle = f"{data['date_from']} to {data['date_to']}"
-
-    sheets = [
-        {
-            # First tab, so it's what actually opens when the file is
-            # double-clicked — the item-level detail is the primary ask,
-            # not the totals.
-            'name': 'Item Stock Detail',
-            'subtitle': f'Every item, every category — {subtitle}',
-            'headers': [
-                'Item', 'Category', 'Opening Qty', 'Stock In Qty', 'Sold Qty', 'Wastage Qty',
-                'Closing Qty (as of To date)', 'Current Stock (live)',
-                'Purchase Price (₹)', 'Selling Price (₹)',
-                'Purchase Total (₹)', 'Sales Total (₹)', 'Closing Stock Value (₹)',
-            ],
-            'rows': [
-                [
-                    r['item'].name, r['category_label'], r['opening_qty'], r['stock_in_qty'], r['sold_qty'],
-                    r['wastage_qty'], r['closing_qty'], r['current_stock'],
-                    r['purchase_price'], r['selling_price'],
-                    r['purchase_total'], r['sales_total'], r['closing_value'],
-                ]
-                for r in data['item_detail_rows']
-            ],
-        },
-        {
-            'name': 'Summary',
-            'subtitle': subtitle,
-            'headers': ['Metric', 'Amount (₹)'],
-            'rows': [
-                ['Opening stock value', kpis['opening_value']],
-                ['Purchases (stock in)', kpis['purchase_value']],
-                ['Sales revenue', kpis['sales_revenue']],
-                ['Cost of goods sold (at current purchase price)', kpis['cogs']],
-                ['Wastage (damaged / expired)', kpis['wastage_value']],
-                ['Closing stock value', kpis['closing_value']],
-                ['Gross profit', kpis['gross_profit']],
-            ],
-        },
-        {
-            'name': 'Stock Movement by Category',
-            'subtitle': subtitle,
-            'headers': ['Category', 'Opening Qty', 'Stock In Qty', 'Sold Qty', 'Wastage Qty', 'Closing Qty'],
-            'rows': [
-                [dict(InventoryItem.Category.choices).get(cat, cat), row['opening_qty'], row['stock_in_qty'],
-                 row['sold_qty'], row['wastage_qty'], row['closing_qty']]
-                for cat, row in data['category_summary']
-            ],
-        },
-        {
-            'name': 'Sales Register',
-            'subtitle': subtitle,
-            'headers': ['Bill No', 'Date', 'Guest', 'Product', 'Qty', 'Unit Price', 'Total'],
-            'rows': [
-                [
-                    line.purchase.bill_number,
-                    timezone.localtime(line.purchase.created_at).strftime('%Y-%m-%d %H:%M'),
-                    line.purchase.guest.name if line.purchase.guest else 'Walk-in',
-                    line.product.name,
-                    line.quantity,
-                    line.unit_price,
-                    line.total_price,
-                ]
-                for line in data['sale_items']
-            ],
-            'totals_row': ['', '', '', '', '', 'Total', kpis['sales_revenue']],
-        },
-        {
-            'name': 'Purchase Register',
-            'subtitle': subtitle,
-            'headers': ['Product', 'Category', 'Supplier', 'Qty In', 'Value (₹)'],
-            'rows': [
-                [r['item'].name, r['item'].get_category_display(), r['supplier'], r['qty'], r['value']]
-                for r in data['purchase_register']
-            ],
-            'totals_row': ['', '', '', 'Total', kpis['purchase_value']],
-        },
-        {
-            'name': 'Wastage',
-            'subtitle': subtitle,
-            'headers': ['Product', 'Category', 'Qty', 'Value (₹)'],
-            'rows': [
-                [r['item'].name, r['item'].get_category_display(), r['qty'], r['value']]
-                for r in data['wastage_register']
-            ],
-            'totals_row': ['', '', 'Total', kpis['wastage_value']],
-        },
-        {
-            'name': 'Low Stock (current)',
-            'headers': ['Product', 'Category', 'Current Stock', 'Reorder Threshold', 'Supplier'],
-            'rows': [
-                [i.name, i.get_category_display(), i.current_stock, i.low_stock_threshold, i.supplier.name if i.supplier else '—']
-                for i in data['low_stock_items']
-            ],
-        },
-    ]
-    return render_workbook_xlsx(
-        filename=f"inventory_{data['date_from']}_to_{data['date_to']}.xlsx",
-        sheets=sheets,
-        workbook_title='Dormer Community — Inventory & Sales Report',
-        workbook_subtitle=subtitle,
-    )
+    return render_inventory_xlsx(data, filename=f"inventory_{data['date_from']}_to_{data['date_to']}.xlsx")
 
 
 def _guest_rows(request):
