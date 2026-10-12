@@ -10,15 +10,39 @@
     </header>
 
     <div class="ci-body">
-      <p class="ci-kicker">Capture ID Proof</p>
+      <p class="ci-kicker">Capture {{ document_label }}</p>
       <h1 class="ci-heading">{{ guest.name }}</h1>
-      <p class="ci-sub">Position the ID inside the frame and make sure all details are clearly visible.</p>
+      <p class="ci-sub">Position the document inside the frame and make sure all details are clearly visible.</p>
 
       <form method="post" enctype="multipart/form-data" class="ci-form ci-upload-form">
         {% csrf_token %}
-        <div class="ci-upload-zone" id="uploadZone">
+        {% if passport_and_visa %}
+        <div class="ci-upload-zone" data-upload-zone>
+          <label class="ci-upload-label" for="{{ form.passport_file.id_for_label }}"><strong>Step 1 — Passport bio page</strong></label>
+          <div class="ci-upload-actions">
+            <label class="ci-upload-btn" for="{{ form.passport_file.id_for_label }}"><i data-lucide="camera"></i><span>Take Photo</span></label>
+            <label class="ci-upload-btn ci-upload-btn--gallery" for="{{ form.passport_file.id_for_label }}"><i data-lucide="image-up"></i><span>Choose from Gallery</span></label>
+          </div>
+          {{ form.passport_file }}
+          <p class="ci-upload-preview" data-upload-preview style="display:none;"></p>
+        </div>
+        {% if form.passport_file.errors %}<p class="ci-field-error">{{ form.passport_file.errors|join:", " }}</p>{% endif %}
+
+        <div class="ci-upload-zone" data-upload-zone>
+          <label class="ci-upload-label" for="{{ form.visa_file.id_for_label }}"><strong>Step 2 — Visa page</strong></label>
+          <div class="ci-upload-actions">
+            <label class="ci-upload-btn" for="{{ form.visa_file.id_for_label }}"><i data-lucide="camera"></i><span>Take Photo</span></label>
+            <label class="ci-upload-btn ci-upload-btn--gallery" for="{{ form.visa_file.id_for_label }}"><i data-lucide="image-up"></i><span>Choose from Gallery</span></label>
+          </div>
+          {{ form.visa_file }}
+          <p class="ci-upload-preview" data-upload-preview style="display:none;"></p>
+        </div>
+        {% if form.visa_file.errors %}<p class="ci-field-error">{{ form.visa_file.errors|join:", " }}</p>{% endif %}
+        {% if form.non_field_errors %}<p class="ci-field-error">{{ form.non_field_errors|join:", " }}</p>{% endif %}
+        {% else %}
+        <div class="ci-upload-zone" data-upload-zone>
           <label class="ci-upload-label" for="{{ form.file.id_for_label }}">
-            <strong>Capture ID proof</strong>
+            <strong>Capture {{ document_label }}</strong>
           </label>
           <div class="ci-upload-actions">
             <label class="ci-upload-btn" for="{{ form.file.id_for_label }}">
@@ -31,14 +55,16 @@
             </label>
           </div>
           {{ form.file }}
-          <p class="ci-upload-preview" id="uploadPreview" style="display:none;"></p>
+          <p class="ci-upload-preview" data-upload-preview style="display:none;"></p>
         </div>
 
         {% if form.file.errors %}<p class="ci-field-error">{{ form.file.errors|join:", " }}</p>{% endif %}
 
+        {% endif %}
+
         <p class="ci-security-micro ci-security-micro--green"><i data-lucide="lock"></i> Uploads straight to this guest's record — nothing is saved on this phone.</p>
 
-        <button class="ci-btn-primary" type="submit">Use Photo</button>
+        <button class="ci-btn-primary" type="submit">{% if passport_and_visa %}Upload Photos{% else %}Use Photo{% endif %}</button>
       </form>
     </div>
   </div>
@@ -46,16 +72,17 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function () {
-  var input = document.querySelector('#uploadZone input[type="file"]');
-  var preview = document.getElementById('uploadPreview');
-  if (input && preview) {
+  document.querySelectorAll('[data-upload-zone]').forEach(function (zone) {
+    var input = zone.querySelector('input[type="file"]');
+    var preview = zone.querySelector('[data-upload-preview]');
+    if (!input || !preview) return;
     input.addEventListener('change', function () {
       if (input.files && input.files[0]) {
         preview.textContent = '✓ ' + input.files[0].name;
         preview.style.display = 'block';
       }
     });
-  }
+  });
 });
 </script>
 {% endblock %}

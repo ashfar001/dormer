@@ -214,16 +214,16 @@
 }
 .pg-rx-desk-form .ui-card > .ui-field + .ui-field { margin-top: -2px; }
 
-.pg-rx-desk-form .rx-stepper { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.pg-rx-desk-form .rx-stepper li {
+.pg-reception .rx-stepper { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.pg-reception .rx-stepper li {
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 6px;
   border: 1px solid var(--ui-border); border-radius: 999px; background: var(--ui-surface); color: var(--ui-muted); font-size: 12px; font-weight: 700;
 }
-.pg-rx-desk-form .rx-stepper li span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ui-sunken); font-size: 11px; }
-.pg-rx-desk-form .rx-stepper li.done { color: var(--ui-good); }
-.pg-rx-desk-form .rx-stepper li.done span { background: var(--ui-good-bg); }
-.pg-rx-desk-form .rx-stepper li.current { border-color: var(--ui-primary); background: var(--ui-primary-soft); color: var(--ui-primary); }
-.pg-rx-desk-form .rx-stepper li.current span { background: var(--ui-primary); color: #fff; }
+.pg-reception .rx-stepper li span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ui-sunken); font-size: 11px; }
+.pg-reception .rx-stepper li.done { color: var(--ui-good); }
+.pg-reception .rx-stepper li.done span { background: var(--ui-good-bg); }
+.pg-reception .rx-stepper li.current { border-color: var(--ui-primary); background: var(--ui-primary-soft); color: var(--ui-primary); }
+.pg-reception .rx-stepper li.current span { background: var(--ui-primary); color: #fff; }
 
 /* ───────── Responsive ───────── */
 @media (max-width: 1280px) {
@@ -246,10 +246,11 @@
   .pg-reception .ui-toolbar input[type="date"] { flex: 1 1 calc(50% - 4px); }
   .pg-reception .ui-toolbar .ui-btn { flex: 1 1 100%; }
   .pg-rx-desk-form .ui-form-grid.rx-grid-4 { grid-template-columns: minmax(0, 1fr); }
-  .pg-rx-desk-form .rx-stepper li:not(.current) { display: none; }
+  .pg-reception .rx-stepper li:not(.current) { display: none; }
   .pg-rx-profile .rx-history .ds-tab-list { padding: 0 16px; overflow-x: auto; flex-wrap: nowrap; }
   .pg-rx-profile .rx-docs { padding: 4px 16px; }
   .pg-rx-profile .rx-docs .ui-list-row { grid-template-columns: auto minmax(0, 1fr); }
   .pg-rx-profile .rx-docs .ui-list-row > .ui-row { grid-column: 1 / -1; }
   .pg-rx-dash .rx-bed-map { grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); }
 }
+.pg-rx-travel .ui-tag[hidden] { display: none; }

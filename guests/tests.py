@@ -113,6 +113,48 @@ class GuestCheckinSessionTests(DormerPMSTestCase):
 
 
 class ApprovalRuleTests(DormerPMSTestCase):
+    def test_reception_can_delete_document_before_approval_only(self):
+        self.client.force_login(self.user)
+        url = reverse('reception:delete_document', args=[self.session.pk, self.document.pk])
+        self.assertContains(self.client.get(reverse('reception:checkin_detail', args=[self.session.pk])), url)
+
+        other = self.client_class()
+        other.force_login(self.other_user)
+        self.assertEqual(other.post(url).status_code, 404)
+        self.assertTrue(GuestDocument.objects.filter(pk=self.document.pk).exists())
+
+        self.client.post(url)
+        self.assertFalse(GuestDocument.objects.filter(pk=self.document.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(action='guest.document_deleted').exists())
+
+    def test_document_cannot_be_deleted_after_approval(self):
+        approve_checkin(self.session, self.bed.pk, self.user, room_price=1000)
+        self.client.force_login(self.user)
+        self.client.post(reverse('reception:delete_document', args=[self.session.pk, self.document.pk]))
+        self.assertTrue(GuestDocument.objects.filter(pk=self.document.pk).exists())
+
+    def test_approval_does_not_require_id_document_or_live_photo(self):
+        self.document.delete()
+        self.live_photo.delete()
+        approve_checkin(self.session, self.bed.pk, self.user, room_price=1000)
+        self.stay.refresh_from_db()
+        self.assertEqual(self.stay.status, GuestStay.Status.APPROVED)
+        self.assertEqual(self.stay.bed, self.bed)
+
+    def test_approve_view_does_not_require_id_document_or_live_photo(self):
+        self.document.delete()
+        self.live_photo.delete()
+        self.client.force_login(self.user)
+        response = self.client.post(reverse('reception:approve', args=[self.session.pk]), {
+            'bed': self.bed.pk,
+            'payment_status': GuestStay.PaymentStatus.UNPAID,
+            'booking_source': GuestCheckinSession.BookingSource.WALK_IN,
+            'room_price': '1000',
+        })
+        self.assertRedirects(response, reverse('reception:dashboard'), fetch_redirect_response=False)
+        self.stay.refresh_from_db()
+        self.assertEqual(self.stay.status, GuestStay.Status.APPROVED)
+
     def test_approval_assigns_bed_and_writes_audit_log(self):
         booking = Booking.objects.create(
             property=self.property,
@@ -1173,6 +1215,7 @@ class ForeignGuestCFormFlowTests(DormerPMSTestCase):
             'mobile_number': '+19995550001',
             'address': '123 Main St, Springfield, USA',
             'nationality': nationality,
+            'email': 'guest@example.com',
             'gender': Guest.Gender.MALE,
             'id_type': 'Passport',
             'id_number': 'X1234567',
@@ -1369,6 +1412,197 @@ class ForeignGuestCFormFlowTests(DormerPMSTestCase):
         self.assertRedirects(response, reverse('guests:status'))
         session.refresh_from_db()
         self.assertEqual(session.status, GuestCheckinSession.Status.PENDING_RECEPTION)
+
+    def _desk_details_payload(self, **overrides):
+        payload = {
+            'name': 'Desk Guest',
+            'mobile_number': '+919000000009',
+            'address': 'Somewhere',
+            'nationality': 'India',
+            'email': 'guest@example.com',
+            'gender': Guest.Gender.MALE,
+            'id_type': 'Passport',
+            'id_number': '',
+            'check_in_date': timezone.localdate().isoformat(),
+            'checkout_date': (timezone.localdate() + timedelta(days=1)).isoformat(),
+            'guest_count': 1,
+            'purpose_of_visit': 'Tourism',
+            'room_preference': '',
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_international_toggle_routes_desk_checkin_to_c_form(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse('reception:desk_checkin_details'),
+            self._desk_details_payload(guest_type='international', nationality='France'),
+        )
+        guest = Guest.objects.get(mobile_number='+919000000009')
+        self.assertTrue(guest.is_foreign_national)
+        self.assertTrue(guest.requires_c_form)
+        session = guest.checkin_sessions.get()
+        self.assertRedirects(response, reverse('reception:desk_checkin_travel', args=[session.pk]))
+
+    def test_international_toggle_requires_a_foreign_country(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse('reception:desk_checkin_details'),
+            self._desk_details_payload(guest_type='international', nationality='India'),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('nationality', response.context['form'].errors)
+        self.assertFalse(Guest.objects.filter(mobile_number='+919000000009').exists())
+
+    def test_international_guest_needs_mobile_or_email(self):
+        self.client.force_login(self.user)
+        url = reverse('reception:desk_checkin_details')
+        base = dict(guest_type='international', nationality='France')
+
+        response = self.client.post(url, self._desk_details_payload(mobile_number='', email='', **base))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('email', response.context['form'].errors)
+
+        response = self.client.post(url, self._desk_details_payload(name='Email Only', mobile_number='', email='solo@example.com', **base))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Guest.objects.get(email='solo@example.com').mobile_number, '')
+
+        response = self.client.post(url, self._desk_details_payload(name='Phone Only', mobile_number='+33123456789', email='', **base))
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(Guest.objects.filter(mobile_number='+33123456789', email='').exists())
+
+        # A second email-only guest must not be merged into the first.
+        self.client.post(url, self._desk_details_payload(name='Other Person', mobile_number='', email='other@example.com', **base))
+        self.assertEqual(Guest.objects.get(email='solo@example.com').name, 'Email Only')
+
+    def test_national_guest_still_requires_mobile(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse('reception:desk_checkin_details'),
+            self._desk_details_payload(mobile_number='', email='a@b.com'),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('mobile_number', response.context['form'].errors)
+
+    def test_national_guest_email_is_optional_and_saved_when_given(self):
+        self.client.force_login(self.user)
+        self.client.post(reverse('reception:desk_checkin_details'), self._desk_details_payload(email=''))
+        self.assertEqual(Guest.objects.get(mobile_number='+919000000009').email, '')
+        self.client.post(reverse('reception:desk_checkin_details'), self._desk_details_payload(email='a@b.com'))
+        self.assertEqual(Guest.objects.filter(mobile_number='+919000000009').latest('updated_at').email, 'a@b.com')
+
+    def test_national_toggle_forces_indian_nationality(self):
+        self.client.force_login(self.user)
+        self.client.post(
+            reverse('reception:desk_checkin_details'),
+            self._desk_details_payload(guest_type='national', nationality='France'),
+        )
+        guest = Guest.objects.get(mobile_number='+919000000009')
+        self.assertEqual(guest.nationality, 'India')
+        self.assertFalse(guest.is_foreign_national)
+
+    def test_phone_upload_link_saves_requested_document_type(self):
+        self._submit_details()
+        self.foreign_session.refresh_from_db()
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse('reception:start_phone_upload', args=[self.foreign_session.pk]),
+            {'document_type': GuestDocument.DocumentType.VISA_PAGE},
+        )
+        token = response.json()['token']
+
+        phone = self.client_class()
+        capture_url = reverse('desk_upload:capture', args=[token])
+        self.assertContains(phone.get(capture_url), 'Visa page')
+        response = phone.post(capture_url, {
+            'file': SimpleUploadedFile('visa.jpg', _valid_image_bytes(), content_type='image/jpeg'),
+        })
+        self.assertEqual(response.status_code, 200)
+        document = self.foreign_session.documents.get()
+        self.assertEqual(document.document_type, GuestDocument.DocumentType.VISA_PAGE)
+
+        status = self.client.get(
+            reverse('reception:phone_upload_status', args=[self.foreign_session.pk]), {'token': token},
+        )
+        self.assertTrue(status.json()['uploaded'])
+        page = self.client.get(reverse('reception:desk_checkin_travel', args=[self.foreign_session.pk]))
+        self.assertContains(page, 'using Phone')
+        self.assertTrue(page.context['has_visa_doc'])
+
+    def test_one_phone_link_uploads_passport_and_visa(self):
+        self._submit_details()
+        self.foreign_session.refresh_from_db()
+        self.client.force_login(self.user)
+        token = self.client.post(
+            reverse('reception:start_phone_upload', args=[self.foreign_session.pk]),
+            {'document_type': 'passport_visa'},
+        ).json()['token']
+
+        phone = self.client_class()
+        capture_url = reverse('desk_upload:capture', args=[token])
+        page = phone.get(capture_url)
+        self.assertContains(page, 'Passport bio page')
+        self.assertContains(page, 'Visa page')
+        # Nothing attached: the link stays usable.
+        self.assertEqual(phone.post(capture_url, {}).status_code, 200)
+        self.assertFalse(self.foreign_session.documents.exists())
+
+        phone.post(capture_url, {
+            'passport_file': SimpleUploadedFile('p.jpg', _valid_image_bytes(), content_type='image/jpeg'),
+            'visa_file': SimpleUploadedFile('v.jpg', _valid_image_bytes(), content_type='image/jpeg'),
+        })
+        self.assertEqual(
+            set(self.foreign_session.documents.values_list('document_type', flat=True)),
+            {GuestDocument.DocumentType.PASSPORT_BIO, GuestDocument.DocumentType.VISA_PAGE},
+        )
+        status = self.client.get(
+            reverse('reception:phone_upload_status', args=[self.foreign_session.pk]), {'token': token},
+        ).json()
+        self.assertTrue(status['uploaded'] and status['has_passport_doc'] and status['has_visa_doc'])
+        # Single use.
+        self.assertEqual(phone.get(capture_url).status_code, 410)
+
+    def test_domestic_id_upload_can_be_skipped(self):
+        domestic = Guest.objects.create(
+            name='Local Guest', mobile_number='+919000000003', address='Local address',
+            nationality='India', gender=Guest.Gender.MALE, id_type='Aadhaar Card',
+        )
+        session = GuestCheckinSession.objects.create(
+            mobile_number=domestic.mobile_number,
+            otp_verified=True,
+            property=self.property,
+            guest=domestic,
+            expires_at=GuestCheckinSession.new_expiry(),
+            status=GuestCheckinSession.Status.DETAILS_SUBMITTED,
+        )
+        s = self.client.session
+        s['guest_checkin_session_pk'] = session.pk
+        s.save()
+        response = self.client.post(reverse('guests:id_upload'), {})
+        self.assertRedirects(response, reverse('guests:status'))
+        session.refresh_from_db()
+        self.assertEqual(session.status, GuestCheckinSession.Status.PENDING_RECEPTION)
+        self.assertFalse(session.documents.exists())
+
+    def test_foreign_document_upload_can_be_skipped(self):
+        self._submit_details()
+        self.foreign_session.refresh_from_db()
+        guest = self.foreign_session.guest
+        guest.date_of_birth = timezone.localdate() - timedelta(days=365 * 30)
+        guest.save(update_fields=['date_of_birth'])
+        stay = guest.stays.get()
+        self._complete_travel_detail(guest, stay)
+
+        response = self.client.post(reverse('guests:id_upload'), {})
+        self.assertRedirects(response, reverse('guests:review'))
+        response = self.client.post(reverse('guests:review'))
+        self.assertRedirects(response, reverse('guests:status'))
+        self.foreign_session.refresh_from_db()
+        self.assertEqual(self.foreign_session.status, GuestCheckinSession.Status.PENDING_RECEPTION)
+        self.assertFalse(self.foreign_session.documents.exists())
+
+        result = approve_checkin(self.foreign_session, self.bed.pk, self.user, room_price=1000)
+        self.assertEqual(result.status, GuestStay.Status.APPROVED)
 
     def test_c_form_pdf_view(self):
         self._submit_details()
@@ -1705,6 +1939,7 @@ class DeskCheckinTests(DormerPMSTestCase):
             'mobile_number': '9812345670',
             'address': '221B Baker Street',
             'nationality': 'India',
+            'email': 'guest@example.com',
             'gender': Guest.Gender.MALE,
             'id_type': 'Aadhaar Card',
             'id_number': 'AADHAAR001',

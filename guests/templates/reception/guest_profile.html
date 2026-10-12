@@ -55,6 +55,7 @@
       <hr class="ui-divider">
       <dl class="ui-dl rx-dl-stack">
         <div><dt>Contact</dt><dd>{{ guest.mobile_number }}</dd></div>
+        {% if guest.email %}<div><dt>Email</dt><dd>{{ guest.email }}</dd></div>{% endif %}
         <div><dt>Guest ID</dt><dd>{{ guest.id_number }}</dd></div>
         <div><dt>ID Type</dt><dd>{{ guest.id_type }}</dd></div>
         <div><dt>Address</dt><dd>{{ guest.address }}</dd></div>

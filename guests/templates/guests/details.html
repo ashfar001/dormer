@@ -33,9 +33,11 @@
 
       <form method="post" class="ci-form ci-details-form">
         {% csrf_token %}
+        {% include "guests/partials/guest_type_toggle.html" %}
         <div class="ci-field-grid">
           <label class="ci-label ci-label--full">Full name{{ form.name }}</label>
           <label class="ci-label ci-label--full">Mobile number{{ form.mobile_number }}</label>
+          <label class="ci-label ci-label--full"><span>Email address <span data-email-help>(optional)</span></span>{{ form.email }}</label>
           <label class="ci-label">Nationality{{ form.nationality }}</label>
           <label class="ci-label">Gender{{ form.gender }}</label>
           <label class="ci-label">Arrival date{{ form.check_in_date }}</label>

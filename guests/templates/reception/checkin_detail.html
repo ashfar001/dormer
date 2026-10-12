@@ -28,7 +28,7 @@
         {% if live_photos %}
           <span class="ui-tag good"><i data-lucide="camera"></i> Live photo captured</span>
         {% else %}
-          <span class="ui-tag warn"><i data-lucide="camera-off"></i> Live photo pending</span>
+          <span class="ui-tag"><i data-lucide="camera-off"></i> No live photo</span>
         {% endif %}
       </div>
     </div>
@@ -55,6 +55,7 @@
         <dl class="ui-dl">
           <div><dt>Name</dt><dd>{{ session.guest.name }}</dd></div>
           <div><dt>Mobile</dt><dd>{{ session.mobile_number }}</dd></div>
+          {% if session.guest.email %}<div><dt>Email</dt><dd>{{ session.guest.email }}</dd></div>{% endif %}
           <div class="rd-dl-wide"><dt>Address</dt><dd>{{ session.guest.address }}</dd></div>
           <div><dt>Nationality</dt><dd>{{ session.guest.nationality }}</dd></div>
           <div><dt>Stay</dt><dd>{{ stay.check_in_date }} to {{ stay.checkout_date }}</dd></div>
@@ -86,11 +87,17 @@
             <figure class="rd-doc">
               <iframe src="{% url 'secure:document' document.pk %}" title="{{ document.original_filename }}"></iframe>
               <figcaption>
-                <a class="document-link" href="{% url 'secure:document' document.pk %}" target="_blank"><i data-lucide="file-search"></i><span>{{ document.original_filename }}</span></a>
+                <a class="document-link" href="{% url 'secure:document' document.pk %}" target="_blank" title="{{ document.original_filename }}"><i data-lucide="file-search"></i><span>{{ document.get_document_type_display }}</span></a>
+                {% if can_delete_documents %}
+                  <form method="post" action="{% url 'reception:delete_document' session.pk document.pk %}" data-confirm="Delete this {{ document.get_document_type_display }}? The file is removed permanently.">
+                    {% csrf_token %}
+                    <button class="ui-icon-btn rd-doc-delete" type="submit" aria-label="Delete {{ document.get_document_type_display }}" title="Delete"><i data-lucide="trash-2"></i></button>
+                  </form>
+                {% endif %}
               </figcaption>
             </figure>
           {% empty %}
-            <div class="ui-empty rd-docs-empty"><i data-lucide="file-x"></i><strong>No ID document uploaded.</strong><span>Upload a file or capture it with a phone below.</span></div>
+            <div class="ui-empty rd-docs-empty"><i data-lucide="file-x"></i><strong>No ID document uploaded.</strong><span>Optional — upload a file or capture it with a phone below.</span></div>
           {% endfor %}
         </div>
 
@@ -151,7 +158,7 @@
       <section class="ui-card">
         <div class="ui-card-head rd-step">
           <span class="rd-step-no">3</span>
-          <div><h2>Live Photo</h2><p>Capture the guest at the desk.</p></div>
+          <div><h2>Live Photo</h2><p>Optional — capture the guest at the desk.</p></div>
         </div>
         <div class="camera-panel rd-camera">
           <video id="camera" autoplay playsinline muted></video>
@@ -167,7 +174,7 @@
               <i data-lucide="external-link" class="rd-row-icon"></i>
             </a>
           {% empty %}
-            <div class="ui-alert warn"><i data-lucide="camera-off"></i><span>Live photo pending before approval.</span></div>
+            <div class="ui-empty"><i data-lucide="camera-off"></i><span>No live photo captured — optional.</span></div>
           {% endfor %}
         </div>
       </section>

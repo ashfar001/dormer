@@ -22,7 +22,7 @@
     <div class="ci-body">
       <p class="ci-kicker">{{ session.property.name }}</p>
       <h1 class="ci-heading">Upload ID Proof</h1>
-      <p class="ci-sub">Please upload a clear photo of your valid ID proof.</p>
+      <p class="ci-sub">You can upload a clear photo of your ID proof. This is optional — you can continue without it.</p>
 
       <form method="post" enctype="multipart/form-data" class="ci-form ci-upload-form">
         {% csrf_token %}
@@ -31,7 +31,7 @@
 
         <div class="ci-upload-zone" id="uploadZone">
           <label class="ci-upload-label" for="{{ form.file.id_for_label }}">
-            <strong>Upload ID proof</strong>
+            <strong>Upload ID proof (optional)</strong>
           </label>
           <div class="ci-upload-actions">
             <label class="ci-upload-btn" for="{{ form.file.id_for_label }}">

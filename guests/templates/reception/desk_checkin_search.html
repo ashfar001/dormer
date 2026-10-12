@@ -9,9 +9,11 @@
       <h1>Check in Guest</h1>
       <p class="ui-sub">Complete a check-in from the desk — for guests who can't finish the QR self check-in on their own phone.</p>
     </div>
-    <div class="ui-actions">
-      <a class="ui-btn primary" href="{% url 'reception:desk_checkin_details' %}"><i data-lucide="user-plus"></i> New guest</a>
-    </div>
+    <ol class="rx-stepper" aria-label="Check-in steps">
+      <li class="current" aria-current="step"><span>1</span> Find guest</li>
+      <li><span>2</span> Details</li>
+      <li><span>3</span> Verify &amp; assign bed</li>
+    </ol>
   </header>
 
   <section class="ui-card">
@@ -19,7 +21,7 @@
     <form method="get" class="ui-toolbar">
       <label class="ui-search">
         <i data-lucide="search"></i>
-        <input name="q" value="{{ query }}" placeholder="Search by mobile number, name, ID number, or booking ID" aria-label="Search guests and bookings" autofocus>
+        <input name="q" value="{{ query }}" placeholder="Search by mobile number, email, name, ID number, or booking ID" aria-label="Search guests and bookings" autofocus>
       </label>
       <button class="ui-btn primary" type="submit"><i data-lucide="search"></i> Search</button>
     </form>

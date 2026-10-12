@@ -105,7 +105,7 @@ def start_desk_checkin(request):
     guests = Guest.objects.none()
     reserved_bookings = Booking.objects.none()
     if query:
-        guest_filter = Q(name__icontains=query) | ticket_q(query) | Q(mobile_number__icontains=query) | Q(id_number__icontains=query)
+        guest_filter = Q(name__icontains=query) | ticket_q(query) | Q(mobile_number__icontains=query) | Q(email__icontains=query) | Q(id_number__icontains=query)
         guests = _scoped_guests(request).filter(guest_filter).annotate(
             stay_count=Count('stays', distinct=True),
         ).order_by('name')[:20]
@@ -147,6 +147,7 @@ def desk_checkin_details(request):
         initial.update({
             'name': existing_guest.name,
             'mobile_number': existing_guest.mobile_number,
+            'email': existing_guest.email,
             'address': existing_guest.address,
             'nationality': existing_guest.nationality,
             'gender': existing_guest.gender,
@@ -165,13 +166,17 @@ def desk_checkin_details(request):
         # Identical find-or-update-or-create logic to guests.views.guest_details
         # — a returning guest's profile is reused and refreshed, never
         # silently duplicated, exactly as the QR flow already behaves.
-        guest = Guest.objects.filter(
-            mobile_number=form.cleaned_data['mobile_number'],
-            id_number=form.cleaned_data['id_number'],
-        ).order_by('-updated_at').first()
+        # An international guest may have no mobile number — match those on
+        # email instead, so blank mobiles never merge two different guests.
+        if form.cleaned_data['mobile_number']:
+            guest_lookup = {'mobile_number': form.cleaned_data['mobile_number'], 'id_number': form.cleaned_data['id_number']}
+        else:
+            guest_lookup = {'mobile_number': '', 'email__iexact': form.cleaned_data['email']}
+        guest = Guest.objects.filter(**guest_lookup).order_by('-updated_at').first()
         guest_data = {
             'name': form.cleaned_data['name'],
             'mobile_number': form.cleaned_data['mobile_number'],
+            'email': form.cleaned_data.get('email', ''),
             'address': form.cleaned_data['address'],
             'nationality': form.cleaned_data['nationality'],
             'gender': form.cleaned_data['gender'],
@@ -187,12 +192,10 @@ def desk_checkin_details(request):
             guest = Guest.objects.create(**guest_data)
 
         # Domestic guests go straight to the pending-reception queue: the
-        # QR flow's own guest_id_upload() does the same the moment a
-        # domestic ID photo is uploaded, and reception's existing
-        # upload_document/capture_live_photo/approve endpoints only ever
-        # check *document and photo existence* (see services.approve_checkin),
-        # not this status, so nothing is bypassed by setting it early here
-        # rather than after a document is attached. Foreign guests stay at
+        # QR flow's own guest_id_upload() does the same once the (optional)
+        # ID upload step is submitted, and ID documents / live photos are
+        # optional for approval (see services.approve_checkin), so nothing
+        # is bypassed by setting it early here. Foreign guests stay at
         # DETAILS_SUBMITTED until desk_checkin_travel below records
         # complete Form C data, matching validate_c_form_completeness.
         initial_status = (
@@ -208,7 +211,7 @@ def desk_checkin_details(request):
             progress='details_submitted',
             verification_status=(
                 'Details submitted at reception desk' if guest.requires_c_form
-                else 'Awaiting ID upload and live photo at reception desk'
+                else 'Pending receptionist verification'
             ),
             # No OTP round-trip for a desk check-in — the receptionist is
             # verifying the guest's identity against their ID document in
@@ -250,7 +253,7 @@ def desk_checkin_details(request):
 
         if guest.requires_c_form:
             return redirect('reception:desk_checkin_travel', pk=session.pk)
-        messages.success(request, f'{guest.name} added — upload ID and capture a photo to complete check-in.')
+        messages.success(request, f'{guest.name} added — ID upload and live photo are optional; assign a bed to complete check-in.')
         return redirect('reception:checkin_detail', pk=session.pk)
 
     return render(request, 'reception/desk_checkin_details.html', {
@@ -297,11 +300,7 @@ def desk_checkin_travel(request, pk):
     passport_form = TravelPassportForm(data, initial=passport_initial, stay=stay, prefix='passport')
     visa_form = TravelVisaForm(data, instance=existing_detail, stay=stay, prefix='visa')
     address_form = TravelAddressForm(data, instance=existing_detail, stay=stay, prefix='address')
-    document_form = PassportVisaDocumentForm(data, files, require_passport=not has_passport_doc, prefix='documents')
-    # Unlike the guest-facing wizard (a one-shot step), this desk page can
-    # be revisited — don't force re-uploading a visa page that's already on
-    # file, matching how the passport file is already handled above.
-    document_form.fields['visa_file'].required = not has_visa_doc
+    document_form = PassportVisaDocumentForm(data, files, prefix='documents')
 
     if is_post and passport_form.is_valid() and visa_form.is_valid() and address_form.is_valid() and document_form.is_valid():
         session.guest.date_of_birth = passport_form.cleaned_data['date_of_birth']
@@ -348,7 +347,7 @@ def desk_checkin_travel(request, pk):
             session.progress = 'reviewed_and_submitted'
             session.verification_status = 'Pending receptionist verification'
             session.save(update_fields=['status', 'progress', 'verification_status', 'updated_at'])
-            messages.success(request, 'Travel details saved. Capture a live photo and approve to complete check-in.')
+            messages.success(request, 'Travel details saved. Approve to complete check-in.')
         else:
             messages.warning(request, 'Saved, but still missing: ' + ', '.join(missing_fields))
         return redirect('reception:checkin_detail', pk=session.pk)
@@ -478,9 +477,14 @@ def _bed_picker_rooms(property_obj, guest):
 @role_required(*RECEPTION_ROLES)
 def checkin_detail(request, pk):
     session = get_object_or_404(_scoped_sessions(request), pk=pk)
-    duplicate_guests = Guest.objects.filter(
-        Q(mobile_number=session.mobile_number) | Q(id_number=getattr(session.guest, 'id_number', None))
-    ).exclude(pk=getattr(session.guest, 'pk', None))
+    # Only match on values that are actually filled in — a blank mobile or ID
+    # number must not flag every other guest with the same blank as a duplicate.
+    duplicate_filter = Q(pk__in=[])
+    if session.mobile_number:
+        duplicate_filter |= Q(mobile_number=session.mobile_number)
+    if getattr(session.guest, 'id_number', ''):
+        duplicate_filter |= Q(id_number=session.guest.id_number)
+    duplicate_guests = Guest.objects.filter(duplicate_filter).exclude(pk=getattr(session.guest, 'pk', None))
     active_flags = session.guest.flags.filter(is_active=True) if session.guest else []
     risk_score = min(100, duplicate_guests.count() * 30 + active_flags.count() * 45 + (0 if session.live_photos.exists() else 15))
     risk_label = 'High' if risk_score >= 60 else 'Review' if risk_score >= 20 else 'Low'
@@ -508,6 +512,7 @@ def checkin_detail(request, pk):
         'session': session,
         'stay': stay,
         'documents': session.documents.all(),
+        'can_delete_documents': session.status not in (GuestCheckinSession.Status.APPROVED, GuestCheckinSession.Status.REJECTED),
         'live_photos': session.live_photos.all(),
         'duplicate_guests': duplicate_guests,
         'active_flags': active_flags,
@@ -555,6 +560,36 @@ def upload_document(request, pk):
     return redirect('reception:checkin_detail', pk=session.pk)
 
 
+# Document types the travel-details screen may request a phone QR for; any
+# other value falls back to the plain "ID proof" link.
+PHONE_UPLOAD_DOCUMENT_TYPES = {
+    GuestDocument.DocumentType.PASSPORT_BIO,
+    GuestDocument.DocumentType.VISA_PAGE,
+    DeskUploadLink.PASSPORT_AND_VISA,
+}
+
+
+@role_required(*RECEPTION_ROLES)
+@require_POST
+def delete_document(request, pk, document_pk):
+    """Remove a wrongly uploaded document from a check-in that is still
+    being verified. Once the check-in is approved/rejected the document is
+    part of the stay record and only leaves via the retention purge."""
+    session = get_object_or_404(_scoped_sessions(request), pk=pk)
+    document = get_object_or_404(session.documents, pk=document_pk)
+    if session.status in (GuestCheckinSession.Status.APPROVED, GuestCheckinSession.Status.REJECTED):
+        messages.error(request, 'Documents can no longer be deleted from this check-in.')
+        return redirect('reception:checkin_detail', pk=session.pk)
+    log_action(request, 'guest.document_deleted', obj=document, property=session.property, metadata={
+        'document_type': document.document_type,
+        'original_filename': document.original_filename,
+    })
+    document.file.delete(save=False)
+    document.delete()
+    messages.success(request, 'Document deleted.')
+    return redirect('reception:checkin_detail', pk=session.pk)
+
+
 @role_required(*RECEPTION_ROLES)
 @require_POST
 def start_phone_upload(request, pk):
@@ -567,7 +602,12 @@ def start_phone_upload(request, pk):
     # Only one live code per guest — force-expire any still-open link so an
     # old, already-displayed QR can't be scanned in after a new one issues.
     DeskUploadLink.objects.filter(session=session, consumed_at__isnull=True).update(expires_at=timezone.now())
-    link = DeskUploadLink.objects.create(session=session, expires_at=DeskUploadLink.new_expiry())
+    document_type = request.POST.get('document_type', '')
+    if document_type not in PHONE_UPLOAD_DOCUMENT_TYPES:
+        document_type = ''
+    link = DeskUploadLink.objects.create(
+        session=session, expires_at=DeskUploadLink.new_expiry(), document_type=document_type,
+    )
     capture_url = request.build_absolute_uri(reverse('desk_upload:capture', args=[link.token]))
     return JsonResponse({
         'ok': True,
@@ -587,7 +627,12 @@ def phone_upload_status(request, pk):
     if not link:
         return JsonResponse({'ok': False, 'error': 'Unknown upload link.'}, status=404)
     if link.consumed_at and link.document_id:
-        return JsonResponse({'ok': True, 'uploaded': True})
+        return JsonResponse({
+            'ok': True,
+            'uploaded': True,
+            'has_passport_doc': session.documents.filter(document_type=GuestDocument.DocumentType.PASSPORT_BIO).exists(),
+            'has_visa_doc': session.documents.filter(document_type=GuestDocument.DocumentType.VISA_PAGE).exists(),
+        })
     return JsonResponse({'ok': True, 'uploaded': False, 'expired': not link.is_usable})
 
 
@@ -640,12 +685,6 @@ def approve(request, pk):
     session = get_object_or_404(_scoped_sessions(request), pk=pk)
     stay = getattr(session, 'stay', None)
     form = ApprovalForm(request.POST, property=session.property, guest=session.guest, guest_count=stay.guest_count if stay else 1)
-    if not session.documents.exists():
-        messages.error(request, 'Upload ID proof before approval.')
-        return redirect('reception:checkin_detail', pk=session.pk)
-    if not session.live_photos.exists():
-        messages.error(request, 'Capture a receptionist live photo before approval.')
-        return redirect('reception:checkin_detail', pk=session.pk)
     if form.is_valid():
         try:
             approve_checkin(

@@ -26,7 +26,7 @@ from accounts.permissions import Role, role_required, scope_queryset
 from audit.utils import log_action
 
 from .countries import PURPOSE_OF_VISIT_C_FORM_CHOICES
-from .models import GuestCheckinSession, GuestDocument, GuestStay
+from .models import GuestCheckinSession, GuestStay
 
 RECEPTION_ROLES = (Role.RECEPTIONIST,)
 
@@ -96,15 +96,6 @@ def validate_c_form_completeness(session_or_stay):
                 missing.append('Passport valid beyond checkout date')
             if travel_detail.visa_expiry_date and travel_detail.visa_expiry_date < stay.checkout_date:
                 missing.append('Visa valid through checkout date')
-
-    if session is not None:
-        documents = session.documents
-    else:
-        documents = GuestDocument.objects.none()
-    if not documents.filter(document_type=GuestDocument.DocumentType.PASSPORT_BIO).exists():
-        missing.append('Passport photo upload')
-    if not documents.filter(document_type=GuestDocument.DocumentType.VISA_PAGE).exists():
-        missing.append('Visa photo upload')
 
     return (len(missing) == 0), missing
 

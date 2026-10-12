@@ -210,7 +210,7 @@ def _reception_blocks(scoped, today):
         alerts.append(_alert(
             'camera-off', 'warning',
             f'{stale} check-in{"s" if stale != 1 else ""} without a live photo',
-            'Identity photo is missing, so approval will be blocked. Capture it from the queue.',
+            'Live photos are optional. Capture one from the queue if you want it on file.',
             'Capture', 'reception:dashboard',
         ))
     # No `resolved` flag on notes, so "open" means raised against a stay that

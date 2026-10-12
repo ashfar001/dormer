@@ -1,6 +1,6 @@
 {% extends "core/base.html" %}
 {% load static %}
-{% block title %}ID Proof Uploaded - Dormer{% endblock %}
+{% block title %}Upload Complete - Dormer{% endblock %}
 {% block content %}
 <section class="ci-screen gf">
   <div class="ci-card">
@@ -12,8 +12,8 @@
     <div class="ci-status-body">
       <div class="ci-status-badge"><i data-lucide="check-circle-2"></i></div>
       <span class="ui-tag good"><i data-lucide="check"></i> Uploaded</span>
-      <h1 class="ci-heading">ID Proof Uploaded</h1>
-      <p class="ci-sub">{{ guest.name }}'s ID proof has been successfully uploaded.</p>
+      <h1 class="ci-heading">Upload Complete</h1>
+      <p class="ci-sub">{{ guest.name }}'s {{ document_label|default:'ID proof' }} has been successfully uploaded.</p>
       <p class="ci-sub">You can return to the check-in screen.</p>
     </div>
   </div>

@@ -72,7 +72,14 @@ class GuestDetailsForm(forms.ModelForm):
         required=False,
         widget=forms.TextInput(attrs={'placeholder': 'Optional room or bed preference'}),
     )
-    nationality = forms.ChoiceField(choices=COUNTRIES)
+    # The National / International switch at the top of the form. It only
+    # steers `nationality` (see clean) — Guest.is_foreign_national is still
+    # derived from the nationality, so there is one source of truth.
+    guest_type = forms.ChoiceField(
+        choices=[('national', 'National'), ('international', 'International')],
+        required=False,
+    )
+    nationality = forms.ChoiceField(choices=COUNTRIES, required=False)
     id_type = forms.ChoiceField(choices=[
         ('Aadhaar Card', 'Aadhaar Card'),
         ('Driving License', 'Driving License'),
@@ -87,6 +94,7 @@ class GuestDetailsForm(forms.ModelForm):
         fields = [
             'name',
             'mobile_number',
+            'email',
             'address',
             'nationality',
             'gender',
@@ -96,6 +104,7 @@ class GuestDetailsForm(forms.ModelForm):
         widgets = {
             'name': forms.TextInput(attrs={'autocomplete': 'name', 'placeholder': 'Full name as on ID'}),
             'mobile_number': forms.TextInput(attrs={'inputmode': 'tel', 'autocomplete': 'tel'}),
+            'email': forms.EmailInput(attrs={'autocomplete': 'email', 'placeholder': 'name@example.com'}),
             'address': forms.Textarea(attrs={'rows': 3, 'placeholder': 'House name, street, city, state, PIN'}),
             'id_number': forms.TextInput(attrs={'placeholder': 'ID number exactly as shown'}),
         }
@@ -104,9 +113,32 @@ class GuestDetailsForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if not require_id_number:
             self.fields['id_number'].required = False
+        # Required-ness of the mobile number depends on guest type — see clean().
+        self.fields['mobile_number'].required = False
+        saved_nationality = self.initial.get('nationality') or 'India'
+        self.initial.setdefault(
+            'guest_type', 'national' if saved_nationality in ('India', 'Indian') else 'international',
+        )
 
     def clean(self):
         cleaned = super().clean()
+        guest_type = cleaned.get('guest_type')
+        if guest_type == 'national':
+            cleaned['nationality'] = 'India'
+        elif guest_type == 'international' and cleaned.get('nationality') in ('', None, 'India'):
+            self.add_error('nationality', "Select the international guest's country.")
+        elif not cleaned.get('nationality') and 'nationality' not in self.errors:
+            self.add_error('nationality', 'This field is required.')
+        # Indian guests must give a mobile number; international guests may
+        # give either a mobile number or an email address.
+        nationality = cleaned.get('nationality')
+        has_mobile = bool(cleaned.get('mobile_number')) or 'mobile_number' in self.errors
+        has_email = bool(cleaned.get('email')) or 'email' in self.errors
+        if nationality and nationality != 'India':
+            if not has_mobile and not has_email:
+                self.add_error('email', 'Enter a mobile number or an email address.')
+        elif not has_mobile:
+            self.add_error('mobile_number', 'This field is required.')
         check_in = cleaned.get('check_in_date')
         checkout = cleaned.get('checkout_date')
         if check_in and checkout and checkout <= check_in:
@@ -124,8 +156,14 @@ class GuestDocumentForm(forms.ModelForm):
             }),
         }
 
+    def __init__(self, *args, require_file=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not require_file:
+            self.fields['file'].required = False
+
     def clean_file(self):
-        return _validate_upload_size(self.cleaned_data['file'])
+        file = self.cleaned_data.get('file')
+        return _validate_upload_size(file) if file else file
 
 
 class TravelPassportForm(forms.ModelForm):
@@ -237,25 +275,21 @@ class TravelAddressForm(forms.ModelForm):
 
 class PassportVisaDocumentForm(forms.Form):
     passport_file = forms.FileField(
-        required=True,
+        required=False,
         widget=forms.FileInput(attrs={'accept': '.jpg,.jpeg,.png,.webp,.pdf,image/*,application/pdf'}),
     )
     visa_file = forms.FileField(
-        required=True,
+        required=False,
         widget=forms.FileInput(attrs={'accept': '.jpg,.jpeg,.png,.webp,.pdf,image/*,application/pdf'}),
     )
-
-    def __init__(self, *args, require_passport=True, **kwargs):
-        super().__init__(*args, **kwargs)
-        if not require_passport:
-            self.fields['passport_file'].required = False
 
     def clean_passport_file(self):
         file = self.cleaned_data.get('passport_file')
         return _validate_upload_size(file) if file else file
 
     def clean_visa_file(self):
-        return _validate_upload_size(self.cleaned_data['visa_file'])
+        file = self.cleaned_data.get('visa_file')
+        return _validate_upload_size(file) if file else file
 
 
 class ApprovalForm(forms.Form):

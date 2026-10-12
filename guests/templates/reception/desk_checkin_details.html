@@ -26,6 +26,8 @@
     {% csrf_token %}
     {% if booking %}<input type="hidden" name="booking_id" value="{{ booking.pk }}">{% endif %}
 
+    {% include "guests/partials/guest_type_toggle.html" %}
+
     <div class="ui-grid cols-2">
       <section class="ui-card">
         <div class="ui-card-head"><div><h2 class="rx-h-icon"><i data-lucide="user-round"></i> Guest</h2><p>Who is checking in</p></div></div>
@@ -39,6 +41,12 @@
             <label for="{{ form.mobile_number.id_for_label }}">{{ form.mobile_number.label }}</label>
             {{ form.mobile_number }}
             {% if form.mobile_number.errors %}<span class="ui-error">{{ form.mobile_number.errors|join:", " }}</span>{% endif %}
+          </div>
+          <div class="ui-field full">
+            <label for="{{ form.email.id_for_label }}">Email address</label>
+            {{ form.email }}
+            <span class="ui-help" data-email-help>Optional.</span>
+            {% if form.email.errors %}<span class="ui-error">{{ form.email.errors|join:", " }}</span>{% endif %}
           </div>
           <div class="ui-field">
             <label for="{{ form.gender.id_for_label }}">{{ form.gender.label }}</label>

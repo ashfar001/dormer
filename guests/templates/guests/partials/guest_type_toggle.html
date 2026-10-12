@@ -1,0 +1,66 @@
+{# National / International switch for GuestDetailsForm. Drives the nationality select: "National" pins it to India, "International" asks for the country and sends the guest through the Form C (passport/visa) steps. #}
+<div class="guest-type" data-guest-type>
+  <div class="guest-type-switch" role="radiogroup" aria-label="Guest type">
+    {% for value, label in form.fields.guest_type.choices %}
+      <label class="guest-type-option">
+        <input type="radio" name="guest_type" value="{{ value }}" {% if form.guest_type.value == value %}checked{% endif %}>
+        <span><i data-lucide="{% if value == 'international' %}globe{% else %}home{% endif %}"></i> {{ label }}</span>
+      </label>
+    {% endfor %}
+  </div>
+  <p class="guest-type-note" data-guest-type-note hidden><i data-lucide="file-text"></i> International guest — passport and visa details for Form C are collected on the next step (not needed for Nepal and Bhutan).</p>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var root = document.querySelector('[data-guest-type]');
+  if (!root) return;
+  var form = root.closest('form');
+  var nationality = form.querySelector('select[name="nationality"]');
+  var note = root.querySelector('[data-guest-type-note]');
+  if (!nationality) return;
+  var field = nationality.closest('.ui-field, .ci-label') || nationality;
+  var indiaOption = nationality.querySelector('option[value="India"]');
+  var mobile = form.querySelector('input[name="mobile_number"]');
+  var emailHelp = form.querySelector('[data-email-help]');
+  var emailHelpDefault = emailHelp ? emailHelp.textContent : '';
+  var placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = 'Select country';
+
+  function setIdType(value) {
+    var select = form.querySelector('select[name="id_type"]');
+    if (select) { select.value = value; return; }
+    var radio = form.querySelector('input[name="id_type"][value="' + value + '"]');
+    if (radio) { radio.checked = true; radio.dispatchEvent(new Event('change', { bubbles: true })); }
+  }
+
+  function apply(type, userChanged) {
+    var international = type === 'international';
+    field.hidden = !international;
+    note.hidden = !international;
+    nationality.required = international;
+    // Indian guests need a mobile number; international guests need a mobile number or an email.
+    if (mobile) mobile.required = !international;
+    if (emailHelp) emailHelp.textContent = international ? (emailHelp.closest('.ci-label') ? '(or mobile number — one is enough)' : 'International guest — a mobile number or an email address is enough.') : emailHelpDefault;
+    if (international) {
+      if (indiaOption) { indiaOption.hidden = true; indiaOption.disabled = true; }
+      if (nationality.value === 'India' || nationality.value === '') {
+        nationality.insertBefore(placeholder, nationality.firstChild);
+        nationality.value = '';
+      }
+      if (userChanged) setIdType('Passport');
+    } else {
+      if (indiaOption) { indiaOption.hidden = false; indiaOption.disabled = false; }
+      if (placeholder.parentNode) placeholder.remove();
+      nationality.value = 'India';
+      if (userChanged) setIdType('Aadhaar Card');
+    }
+  }
+
+  root.querySelectorAll('input[name="guest_type"]').forEach(function (input) {
+    input.addEventListener('change', function () { if (input.checked) apply(input.value, true); });
+  });
+  var checked = root.querySelector('input[name="guest_type"]:checked');
+  apply(checked ? checked.value : 'national', false);
+});
+</script>

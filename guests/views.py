@@ -169,6 +169,7 @@ def guest_details(request):
     if existing_guest:
         initial.update({
             'name': existing_guest.name,
+            'email': existing_guest.email,
             'address': existing_guest.address,
             'nationality': existing_guest.nationality,
             'gender': existing_guest.gender,
@@ -177,12 +178,16 @@ def guest_details(request):
         })
     form = GuestDetailsForm(request.POST or None, initial=initial, require_id_number=False)
     if request.method == 'POST' and form.is_valid():
+        # The QR flow always has an OTP-verified mobile on the session, even
+        # if an international guest cleared the (optional for them) field.
+        mobile_number = form.cleaned_data['mobile_number'] or session.mobile_number
         guest = Guest.objects.filter(
-            mobile_number=form.cleaned_data['mobile_number'],
+            mobile_number=mobile_number,
         ).order_by('-updated_at').first()
         guest_data = {
             'name': form.cleaned_data['name'],
-            'mobile_number': form.cleaned_data['mobile_number'],
+            'mobile_number': mobile_number,
+            'email': form.cleaned_data.get('email', ''),
             'address': form.cleaned_data['address'],
             'nationality': form.cleaned_data['nationality'],
             'gender': form.cleaned_data['gender'],
@@ -405,24 +410,18 @@ def guest_id_upload(request):
         return redirect('guests:details')
     if session.guest.requires_c_form:
         return _guest_id_upload_foreign(request, session)
-    form = GuestDocumentForm(request.POST or None, request.FILES or None)
+    # The ID upload is optional — submitting this step without a file still
+    # moves the check-in on to reception.
+    is_post = request.method == 'POST'
+    form = GuestDocumentForm(request.POST if is_post else None, request.FILES if is_post else None, require_file=False)
     if request.method == 'POST' and form.is_valid():
-        uploaded = form.cleaned_data['file']
-        document = form.save(commit=False)
-        document.guest = session.guest
-        document.session = session
-        document.property = session.property
-        document.document_type = document_type_for_id_type(session.guest.id_type)
-        document.original_filename = uploaded.name
-        document.content_type = getattr(uploaded, 'content_type', '')
-        document.file_size = uploaded.size
-        document.save()
-        compress_image_field(document)
+        uploaded = form.cleaned_data.get('file')
+        if uploaded:
+            _save_guest_document(request, session, uploaded, document_type_for_id_type(session.guest.id_type))
         session.status = GuestCheckinSession.Status.PENDING_RECEPTION
-        session.progress = 'id_uploaded'
+        session.progress = 'id_uploaded' if uploaded else 'id_skipped'
         session.verification_status = 'Pending receptionist verification'
         session.save(update_fields=['status', 'progress', 'verification_status', 'updated_at'])
-        log_action(request, 'guest.id_uploaded', obj=document, property=session.property)
         return redirect('guests:status')
     return render(request, 'guests/id_upload.html', {'form': form, 'session': session})
 
@@ -434,11 +433,14 @@ def _guest_id_upload_foreign(request, session):
         return redirect('guests:travel_passport')
 
     has_passport_doc = session.documents.filter(document_type=GuestDocument.DocumentType.PASSPORT_BIO).exists()
-    form = PassportVisaDocumentForm(request.POST or None, request.FILES or None, require_passport=not has_passport_doc)
+    # Passport/visa page uploads are optional — only what was attached is saved.
+    is_post = request.method == 'POST'
+    form = PassportVisaDocumentForm(request.POST if is_post else None, request.FILES if is_post else None)
     if request.method == 'POST' and form.is_valid():
-        if not has_passport_doc:
+        if not has_passport_doc and form.cleaned_data.get('passport_file'):
             _save_guest_document(request, session, form.cleaned_data['passport_file'], GuestDocument.DocumentType.PASSPORT_BIO)
-        _save_guest_document(request, session, form.cleaned_data['visa_file'], GuestDocument.DocumentType.VISA_PAGE)
+        if form.cleaned_data.get('visa_file'):
+            _save_guest_document(request, session, form.cleaned_data['visa_file'], GuestDocument.DocumentType.VISA_PAGE)
         session.status = GuestCheckinSession.Status.DETAILS_SUBMITTED
         session.progress = 'documents_uploaded'
         session.verification_status = 'Documents uploaded — review pending'
@@ -475,18 +477,46 @@ def desk_upload_capture(request, token):
         return render(request, 'guests/desk_upload_invalid.html', status=410)
 
     session = link.session
+    if link.document_type == DeskUploadLink.PASSPORT_AND_VISA:
+        return _desk_upload_capture_passport_visa(request, link)
+    document_label = dict(GuestDocument.DocumentType.choices).get(link.document_type, 'ID proof')
     form = GuestDocumentForm(request.POST or None, request.FILES or None)
     if request.method == 'POST' and form.is_valid():
         document = _save_guest_document(
             request, session, form.cleaned_data['file'],
-            document_type_for_id_type(session.guest.id_type),
+            link.document_type or document_type_for_id_type(session.guest.id_type),
         )
         link.consumed_at = timezone.now()
         link.document = document
         link.save(update_fields=['consumed_at', 'document'])
-        return render(request, 'guests/desk_upload_success.html', {'guest': session.guest})
+        return render(request, 'guests/desk_upload_success.html', {'guest': session.guest, 'document_label': document_label})
 
-    return render(request, 'guests/desk_upload_capture.html', {'form': form, 'guest': session.guest})
+    return render(request, 'guests/desk_upload_capture.html', {'form': form, 'guest': session.guest, 'document_label': document_label})
+
+
+def _desk_upload_capture_passport_visa(request, link):
+    """One QR for both foreign-guest documents: the phone page asks for the
+    passport bio page first, then the visa page, and saves whichever were
+    attached (either may be skipped, matching the optional desk upload)."""
+    session = link.session
+    is_post = request.method == 'POST'
+    form = PassportVisaDocumentForm(request.POST if is_post else None, request.FILES if is_post else None)
+    if is_post and form.is_valid():
+        uploads = [
+            (form.cleaned_data.get('passport_file'), GuestDocument.DocumentType.PASSPORT_BIO),
+            (form.cleaned_data.get('visa_file'), GuestDocument.DocumentType.VISA_PAGE),
+        ]
+        saved = [_save_guest_document(request, session, uploaded, doc_type) for uploaded, doc_type in uploads if uploaded]
+        if saved:
+            link.consumed_at = timezone.now()
+            link.document = saved[-1]
+            link.save(update_fields=['consumed_at', 'document'])
+            label = ' and '.join(document.get_document_type_display() for document in saved)
+            return render(request, 'guests/desk_upload_success.html', {'guest': session.guest, 'document_label': label})
+        form.add_error(None, 'Add a photo of the passport or the visa first.')
+    return render(request, 'guests/desk_upload_capture.html', {
+        'form': form, 'guest': session.guest, 'document_label': 'Passport & Visa', 'passport_and_visa': True,
+    })
 
 
 def guest_review(request):

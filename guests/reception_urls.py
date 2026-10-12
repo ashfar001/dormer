@@ -25,6 +25,7 @@ urlpatterns = [
     path('stays/<int:pk>/notes/add/', reception_views.add_stay_note, name='add_stay_note'),
     path('checkins/<int:pk>/', reception_views.checkin_detail, name='checkin_detail'),
     path('checkins/<int:pk>/upload-document/', reception_views.upload_document, name='upload_document'),
+    path('checkins/<int:pk>/documents/<int:document_pk>/delete/', reception_views.delete_document, name='delete_document'),
     path('checkins/<int:pk>/phone-upload/start/', reception_views.start_phone_upload, name='start_phone_upload'),
     path('checkins/<int:pk>/phone-upload/status/', reception_views.phone_upload_status, name='phone_upload_status'),
     path('checkins/<int:pk>/capture-live-photo/', reception_views.capture_live_photo, name='capture_live_photo'),

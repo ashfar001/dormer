@@ -54,12 +54,13 @@
     </div>
 
     <section class="ui-card">
-      <div class="ui-card-head"><div><h2 class="rx-h-icon"><i data-lucide="image-up"></i> Document Photos</h2><p>JPG, PNG, WebP or PDF. Stored privately.</p></div></div>
+      <div class="ui-card-head"><div><h2 class="rx-h-icon"><i data-lucide="image-up"></i> Document Photos</h2><p>Optional. JPG, PNG, WebP or PDF. Stored privately.</p></div>
+        <button class="ui-btn" type="button" id="phoneUploadTrigger"><i data-lucide="qr-code"></i> Upload passport &amp; visa using Phone</button></div>
       <div class="ui-form-grid">
         <div class="ui-field rx-file-field">
           <div class="ui-between">
             <label for="{{ document_form.passport_file.id_for_label }}">{{ document_form.passport_file.label }}</label>
-            {% if has_passport_doc %}<span class="ui-tag good"><i data-lucide="circle-check"></i> Already on file</span>{% endif %}
+            <span class="ui-tag good" data-phone-upload-tag="passport_bio"{% if not has_passport_doc %} hidden{% endif %}><i data-lucide="circle-check"></i> Already on file</span>
           </div>
           {{ document_form.passport_file }}
           <div class="ui-error">{{ document_form.passport_file.errors }}</div>
@@ -67,7 +68,7 @@
         <div class="ui-field rx-file-field">
           <div class="ui-between">
             <label for="{{ document_form.visa_file.id_for_label }}">{{ document_form.visa_file.label }}</label>
-            {% if has_visa_doc %}<span class="ui-tag good"><i data-lucide="circle-check"></i> Already on file</span>{% endif %}
+            <span class="ui-tag good" data-phone-upload-tag="visa_page"{% if not has_visa_doc %} hidden{% endif %}><i data-lucide="circle-check"></i> Already on file</span>
           </div>
           {{ document_form.visa_file }}
           <div class="ui-error">{{ document_form.visa_file.errors }}</div>
@@ -80,5 +81,106 @@
       <button class="ui-btn primary" type="submit"><i data-lucide="save"></i> Save travel details</button>
     </div>
   </form>
+
+  <!-- Phone upload (QR) — same single-use link as the check-in detail screen, issued per document -->
+  <dialog class="ui-modal phone-upload-modal" id="phoneUploadModal"
+          data-start-url="{% url 'reception:start_phone_upload' session.pk %}"
+          data-status-url="{% url 'reception:phone_upload_status' session.pk %}"
+          data-csrf="{{ csrf_token }}">
+    <div class="phone-upload-card">
+      <button class="ui-icon-btn phone-upload-close" data-close-modal="phoneUploadModal" type="button" aria-label="Close"><i data-lucide="x"></i></button>
+      <div class="phone-upload-icon"><i data-lucide="qr-code"></i></div>
+      <h2>Capture Passport &amp; Visa</h2>
+      <p class="muted-text">Scan this QR code with a phone camera. The phone asks for the passport first, then the visa. What you've typed on this page stays as it is.</p>
+      <div class="phone-upload-qr" id="phoneUploadQr"><div class="phone-upload-qr-loading"></div></div>
+      <div class="phone-upload-waiting" id="phoneUploadWaiting"><span class="phone-upload-pulse"></span> Waiting for phone…</div>
+      <div class="phone-upload-guest" id="phoneUploadGuest"></div>
+      <p class="phone-upload-security"><i data-lucide="shield-check"></i> This QR code expires in 5 minutes and can only be used once.</p>
+      <button class="ui-btn subtle" type="button" data-close-modal="phoneUploadModal">Cancel</button>
+    </div>
+  </dialog>
 </section>
+<script>
+  (function () {
+    const modal = document.getElementById('phoneUploadModal');
+    const trigger = document.getElementById('phoneUploadTrigger');
+    if (!modal || !trigger) return;
+
+    const qrBox = document.getElementById('phoneUploadQr');
+    const waiting = document.getElementById('phoneUploadWaiting');
+    const guestLine = document.getElementById('phoneUploadGuest');
+    let pollTimer = null;
+
+    function stopPolling() {
+      if (pollTimer) { window.clearInterval(pollTimer); pollTimer = null; }
+    }
+
+    function showTag(documentType, onFile) {
+      const tag = document.querySelector('[data-phone-upload-tag="' + documentType + '"]');
+      if (tag && onFile) tag.hidden = false;
+    }
+
+    function pollStatus(token) {
+      stopPolling();
+      pollTimer = window.setInterval(function () {
+        fetch(modal.dataset.statusUrl + '?token=' + encodeURIComponent(token), { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+          .then(function (response) { return response.json(); })
+          .then(function (payload) {
+            if (!payload.ok) return;
+            if (payload.uploaded) {
+              stopPolling();
+              // No page reload here — that would wipe the half-filled travel form.
+              showTag('passport_bio', payload.has_passport_doc);
+              showTag('visa_page', payload.has_visa_doc);
+              modal.close();
+            } else if (payload.expired) {
+              stopPolling();
+              waiting.classList.add('is-expired');
+              waiting.textContent = 'This code expired. Close and try again.';
+            }
+          })
+          .catch(function () { /* transient network hiccup — next tick retries */ });
+      }, 2500);
+    }
+
+    (function () {
+      trigger.addEventListener('click', function () {
+        qrBox.innerHTML = '<div class="phone-upload-qr-loading"></div>';
+        waiting.classList.remove('is-expired');
+        waiting.innerHTML = '<span class="phone-upload-pulse"></span> Waiting for phone…';
+        guestLine.textContent = '';
+        modal.showModal();
+
+        const body = new FormData();
+        body.append('document_type', 'passport_visa');
+        fetch(modal.dataset.startUrl, {
+          method: 'POST',
+          headers: { 'X-CSRFToken': modal.dataset.csrf, 'X-Requested-With': 'XMLHttpRequest' },
+          body: body,
+        })
+          .then(function (response) { return response.json(); })
+          .then(function (payload) {
+            if (!payload.ok) {
+              const errorEl = document.createElement('span');
+              errorEl.className = 'muted-text';
+              errorEl.textContent = payload.error || 'Could not generate a QR code.';
+              qrBox.replaceChildren(errorEl);
+              return;
+            }
+            const img = document.createElement('img');
+            img.src = payload.qr_data_uri;
+            img.alt = 'Scan to upload the passport and visa';
+            qrBox.replaceChildren(img);
+            guestLine.textContent = 'Guest: ' + payload.guest_name;
+            pollStatus(payload.token);
+          })
+          .catch(function () {
+            qrBox.innerHTML = '<span class="muted-text">Could not generate a QR code. Try again.</span>';
+          });
+      });
+    })();
+
+    modal.addEventListener('close', stopPolling);
+  })();
+</script>
 {% endblock %}

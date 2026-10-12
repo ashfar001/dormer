@@ -84,10 +84,6 @@ def approve_checkin(
         raise ValidationError('Selected bed is no longer available.')
     if not session.guest:
         raise ValidationError('Guest details are missing for this check-in.')
-    if not session.documents.exists():
-        raise ValidationError('ID proof is required before approval.')
-    if not session.live_photos.exists():
-        raise ValidationError('Reception live photo is required before approval.')
     if not bed.room.allows_guest_gender(session.guest.gender):
         raise ValidationError('Guest gender is not allowed in the selected dorm.')
     if session.guest.requires_c_form:

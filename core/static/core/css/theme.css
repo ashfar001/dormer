@@ -437,3 +437,17 @@ body .ui-label { font-weight: 700; color: var(--ui-text-2); }
 .app-shell .ds-field label,
 .app-shell .ui-field > label { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 700; color: var(--ui-text-2); }
 .app-shell .ds-field label.ui-check { color: var(--ui-text); font-size: 13px; }
+
+/* National / International switch on the check-in details forms */
+.guest-type { display: grid; gap: 10px; }
+.guest-type-switch { display: inline-flex; justify-self: start; padding: 4px; gap: 4px; border: 1px solid var(--ui-border); border-radius: 999px; background: var(--ui-surface); }
+.guest-type-option { position: relative; cursor: pointer; }
+.guest-type-option input { position: absolute; opacity: 0; pointer-events: none; }
+.guest-type-option span { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 16px; border-radius: 999px; color: var(--ui-muted); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.guest-type-option span svg { width: 15px; height: 15px; }
+.guest-type-option input:checked + span { background: var(--ui-primary); color: #fff; }
+.guest-type-option input:focus-visible + span { box-shadow: var(--ui-focus-ring); }
+.guest-type-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--ui-primary-soft); color: var(--ui-primary); font-size: 13px; font-weight: 600; }
+.guest-type-note[hidden] { display: none; }
+.guest-type-note svg { flex: none; width: 16px; height: 16px; }
+.ui-field[hidden], .ci-label[hidden] { display: none; }

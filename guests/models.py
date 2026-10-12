@@ -49,6 +49,8 @@ class Guest(models.Model):
 
     name = models.CharField(max_length=140)
     mobile_number = models.CharField(max_length=20, db_index=True)
+    # Optional. International guests may give this instead of a mobile number (see GuestDetailsForm.clean).
+    email = models.EmailField(blank=True)
     address = models.TextField()
     nationality = models.CharField(max_length=80)
     gender = models.CharField(max_length=12, choices=Gender.choices, default=Gender.MALE)
@@ -443,6 +445,9 @@ class DeskUploadLink(models.Model):
     single use, since it's a different device than the one the reception
     staff member is signed into."""
     EXPIRY_MINUTES = 5
+    # document_type value for one link that collects both the passport bio
+    # page and the visa page (the foreign-guest travel screen).
+    PASSPORT_AND_VISA = 'passport_visa'
 
     token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
     session = models.ForeignKey(GuestCheckinSession, on_delete=models.CASCADE, related_name='desk_upload_links')
@@ -450,6 +455,10 @@ class DeskUploadLink(models.Model):
     expires_at = models.DateTimeField()
     consumed_at = models.DateTimeField(null=True, blank=True)
     document = models.ForeignKey(GuestDocument, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    # Blank means "the guest's ID proof", categorised from Guest.id_type on
+    # upload. Otherwise a GuestDocument.DocumentType value, or
+    # PASSPORT_AND_VISA for the combined passport + visa capture page.
+    document_type = models.CharField(max_length=20, blank=True)
 
     class Meta:
         ordering = ['-created_at']
