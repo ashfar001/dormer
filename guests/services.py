@@ -55,6 +55,10 @@ def throttled_expire_pending_sessions():
     return 0
 
 
+# Row locks below use select_for_update(of=('self',)) wherever a nullable
+# relation (session.guest, stay.bed) is select_related: Postgres refuses
+# FOR UPDATE on the nullable side of an outer join, which SQLite (local dev
+# and the test suite) silently ignores.
 @transaction.atomic
 def approve_checkin(
     session,
@@ -70,7 +74,7 @@ def approve_checkin(
     amount_paid=None,
     payment_method=None,
 ):
-    session = GuestCheckinSession.objects.select_for_update().select_related('guest', 'property').get(pk=session.pk)
+    session = GuestCheckinSession.objects.select_for_update(of=('self',)).select_related('guest', 'property').get(pk=session.pk)
     if session.status not in [GuestCheckinSession.Status.ID_UPLOADED, GuestCheckinSession.Status.PENDING_RECEPTION]:
         raise ValidationError('This check-in is not ready for approval.')
     if session.is_expired:
@@ -225,7 +229,7 @@ def reject_checkin(session, receptionist, notes='', request=None):
     session.verification_status = 'Rejected by reception'
     session.save(update_fields=['status', 'verification_status', 'updated_at'])
 
-    stay = GuestStay.objects.select_for_update().select_related('bed').filter(session=session).first()
+    stay = GuestStay.objects.select_for_update(of=('self',)).select_related('bed').filter(session=session).first()
     if stay:
         bed = stay.bed
         stay.status = GuestStay.Status.REJECTED
@@ -288,7 +292,7 @@ def checkout_stay(stay, receptionist, cleaned_data, request=None):
     from finance.models import Payment
     from inventory.models import GuestPurchase
 
-    stay = GuestStay.objects.select_for_update().select_related('bed', 'property', 'guest').get(pk=stay.pk)
+    stay = GuestStay.objects.select_for_update(of=('self',)).select_related('bed', 'property', 'guest').get(pk=stay.pk)
     if stay.status != GuestStay.Status.APPROVED:
         raise ValidationError('Only active stays can be checked out.')
 
@@ -402,7 +406,7 @@ def change_room(stay, to_bed_id, changed_by, reason='', request=None, extra_to_b
     holds (1 + however many extra_beds it has), so a party is always moved
     together rather than left split across old and new beds.
     """
-    stay = GuestStay.objects.select_for_update().select_related('bed', 'property', 'guest').get(pk=stay.pk)
+    stay = GuestStay.objects.select_for_update(of=('self',)).select_related('bed', 'property', 'guest').get(pk=stay.pk)
     if stay.status != GuestStay.Status.APPROVED:
         raise ValidationError('Only active stays can be moved.')
 
