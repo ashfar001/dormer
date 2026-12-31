@@ -1,0 +1,92 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Staff QR code - Dormer PMS{% endblock %}
+{% block content %}
+<div class="ui-page pg-att pg-att-qr">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">{{ property.name }}</p>
+      <h1>Staff QR code</h1>
+      <p class="ui-sub">Staff scan this code when they arrive and again when they leave.</p>
+    </div>
+    {% if picture %}
+      <div class="ui-actions">
+        <button class="ui-btn" type="button" data-qr-print><i data-lucide="printer"></i> Print</button>
+        <button class="ui-btn primary" type="button" data-qr-full><i data-lucide="maximize"></i> Show full screen</button>
+      </div>
+    {% endif %}
+  </header>
+
+  {% if can_manage %}{% include "attendance/_tabs.html" with active_tab="staff_qr" %}{% endif %}
+
+  {% if not has_location %}
+    <p class="ui-alert warn"><i data-lucide="map-pin-off"></i> <span>{{ property.name }} has no location yet, so nobody can start work. Add it in the property's settings.</span></p>
+  {% endif %}
+
+  <div class="ui-grid {% if can_manage %}main-side{% endif %}">
+    <section class="ui-card pg-att-qr-card" id="staffQr">
+      {% if picture %}
+        <span class="pg-att-qr-mark">STAFF</span>
+        <h2>Start and end work</h2>
+        <img src="{{ picture }}" alt="Staff QR code for {{ property.name }}">
+        <p>Open the Dormer app, press <b>Scan</b>, and point your phone here.</p>
+        <small>{{ property.name }}</small>
+      {% else %}
+        <div class="ui-empty">
+          <i data-lucide="qr-code"></i>
+          <strong>No staff QR code yet</strong>
+          <span>{% if can_manage %}Make the code once, then print it or show it at reception. From then on staff scan it to start and end work.{% else %}Ask your manager to make it.{% endif %}</span>
+          {% if can_manage %}
+            <form method="post">{% csrf_token %}
+              <button class="ui-btn primary lg" type="submit" name="action" value="new_code"><i data-lucide="qr-code"></i> Make the QR code</button>
+            </form>
+          {% endif %}
+        </div>
+      {% endif %}
+    </section>
+
+    {% if can_manage %}
+      <section class="ui-card pg-att-qr-rules">
+        <div class="ui-card-head"><h2>Settings</h2></div>
+        <form method="post" class="ui-form">
+          {% csrf_token %}
+          {% if picture %}
+            <label class="pg-att-qr-check">
+              <input type="checkbox" name="attendance_qr_required" value="1" {% if property.attendance_qr_required %}checked{% endif %}>
+              <span><b>Staff must scan the code</b><small>If this is off, they only press a button at the property.</small></span>
+            </label>
+          {% endif %}
+          <div>
+            <label for="check-minutes">Ask "Are you at work?"</label>
+            <select id="check-minutes" name="presence_check_minutes">
+              {% for value, label in check_choices %}<option value="{{ value }}" {% if value == property.presence_check_minutes %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+            <p class="ui-help">A notification on the phone. Staff tap it, and the app checks that they are at the property.</p>
+          </div>
+          <button class="ui-btn primary" type="submit"><i data-lucide="check"></i> Save</button>
+        </form>
+        {% if picture %}
+          <form method="post" class="pg-att-qr-new">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="new_code">
+            <button class="ui-btn subtle" type="submit" data-confirm="Make a new code? The printed one stops working at once."><i data-lucide="refresh-cw"></i> Make a new code</button>
+          </form>
+        {% endif %}
+      </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+(function () {
+  const card = document.getElementById('staffQr');
+  const print = document.querySelector('[data-qr-print]');
+  const full = document.querySelector('[data-qr-full]');
+  if (print) print.addEventListener('click', function () { window.print(); });
+  if (!full) return;
+  if (!card.requestFullscreen) { full.hidden = true; return; }
+  full.addEventListener('click', function () { card.requestFullscreen(); });
+}());
+</script>
+{% endblock %}

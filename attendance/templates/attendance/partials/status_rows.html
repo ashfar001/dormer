@@ -13,11 +13,11 @@ error into the #status-<property_id> element.
         <small>{{ assignment.get_attendance_mode_display }}</small>
       </div>
       {% if record.clock_in_at and not record.clock_out_at %}
-        <span class="ui-tag good"><i data-lucide="circle-dot"></i> Clocked in</span>
+        <span class="ui-tag good"><i data-lucide="circle-dot"></i> At work</span>
       {% elif record.clock_out_at %}
-        <span class="ui-tag"><i data-lucide="check"></i> Clocked out</span>
+        <span class="ui-tag"><i data-lucide="check"></i> Work ended</span>
       {% else %}
-        <span class="ui-tag info"><i data-lucide="clock"></i> Not clocked in</span>
+        <span class="ui-tag info"><i data-lucide="clock"></i> Not started</span>
       {% endif %}
     </header>
 
@@ -26,23 +26,23 @@ error into the #status-<property_id> element.
         {% for s in sessions %}
           <li>
             <span class="ui-muted">Session {{ forloop.counter }}</span>
-            <span class="pg-att-session-time">{{ s.clock_in_at|time:"h:i A" }} — {% if s.clock_out_at %}{{ s.clock_out_at|time:"h:i A" }}{% else %}<span class="ui-tag good">still clocked in</span>{% endif %}</span>
+            <span class="pg-att-session-time">{{ s.clock_in_at|time:"h:i A" }} — {% if s.clock_out_at %}{{ s.clock_out_at|time:"h:i A" }}{% else %}<span class="ui-tag good">still at work</span>{% endif %}</span>
           </li>
         {% endfor %}
       </ol>
       {% if row.today_hours %}<p class="pg-att-today-hours"><i data-lucide="timer"></i> <strong>{{ row.today_hours }}h</strong> today</p>{% endif %}
     {% else %}
-      <p class="ui-muted pg-att-shift-note">Not clocked in yet today.</p>
+      <p class="ui-muted pg-att-shift-note">Not started yet today.</p>
     {% endif %}
 
     {% if row.is_flagged %}
       <p class="ui-alert bad">
-        <i data-lucide="flag"></i> <span>Are you still there? Clocked in since {{ record.clock_in_at|time:"h:i A" }} — this shift has been flagged for your manager to review.</span>
+        <i data-lucide="flag"></i> <span>Are you still there? At work since {{ record.clock_in_at|time:"h:i A" }} — this shift has been flagged for your manager to review.</span>
       </p>
     {% elif row.is_stale %}
       <p class="ui-alert warn" data-attendance-stale
          data-stale-property="{{ assignment.property.name }}" data-stale-since="{{ record.clock_in_at|time:'h:i A' }}">
-        <i data-lucide="alarm-clock"></i> <span>Are you still there? You've been clocked in since {{ record.clock_in_at|time:"h:i A" }} — clock out if your shift has ended.</span>
+        <i data-lucide="alarm-clock"></i> <span>Are you still there? You have been at work since {{ record.clock_in_at|time:"h:i A" }} — end work if your shift is over.</span>
       </p>
     {% endif %}
 
@@ -52,15 +52,15 @@ error into the #status-<property_id> element.
       <button class="ui-btn primary lg block attendance-btn" type="button" data-action="clock-in"
         data-url="{% url 'attendance:clock_in' assignment.property_id %}"
         data-csrf="{{ csrf_token }}" data-status-target="status-{{ assignment.property_id }}"
-        data-ask="Clock in at {{ assignment.property.name }}?">
-        <i data-lucide="log-in"></i> Clock In
+        {% if assignment.property.attendance_qr_required %}data-scan{% else %}data-ask="Start work at {{ assignment.property.name }}?"{% endif %}>
+        <i data-lucide="{% if assignment.property.attendance_qr_required %}scan-qr-code{% else %}log-in{% endif %}"></i> {% if assignment.property.attendance_qr_required %}Scan to start work{% else %}Start work{% endif %}
       </button>
     {% elif assignment.attendance_mode == 'clock_in_out' and not record.clock_out_at %}
       <button class="ui-btn lg block attendance-btn" type="button" data-action="clock-out"
         data-url="{% url 'attendance:clock_out' assignment.property_id %}"
         data-csrf="{{ csrf_token }}" data-status-target="status-{{ assignment.property_id }}"
-        data-ask="Clock out of {{ assignment.property.name }}?">
-        <i data-lucide="log-out"></i> Clock Out
+        {% if assignment.property.attendance_qr_required %}data-scan{% else %}data-ask="End work at {{ assignment.property.name }}?"{% endif %}>
+        <i data-lucide="{% if assignment.property.attendance_qr_required %}scan-qr-code{% else %}log-out{% endif %}"></i> {% if assignment.property.attendance_qr_required %}Scan to end work{% else %}End work{% endif %}
       </button>
     {% endif %}
   </article>

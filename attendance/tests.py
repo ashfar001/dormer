@@ -75,28 +75,24 @@ class StaleOpenSessionTests(TestCase):
         self.assertFalse(just_under.is_flagged_open())
         self.assertTrue(past.is_flagged_open())
 
-    def test_due_for_reminder_first_time_at_interval(self):
-        record = AttendanceRecord.objects.create(
+    def _open(self, hours, **extra):
+        return AttendanceRecord.objects.create(
             staff=self.staff_user.staff_profile, property=self.property, date=timezone.localdate(),
-            clock_in_at=timezone.now() - timezone.timedelta(hours=5),
-        )
-        self.assertTrue(record.due_for_reminder())
+            clock_in_at=timezone.now() - timezone.timedelta(hours=hours), **extra)
 
-    def test_due_for_reminder_not_yet_again_soon_after_last_one(self):
-        record = AttendanceRecord.objects.create(
-            staff=self.staff_user.staff_profile, property=self.property, date=timezone.localdate(),
-            clock_in_at=timezone.now() - timezone.timedelta(hours=5),
-            last_reminder_at=timezone.now() - timezone.timedelta(hours=1),
-        )
+    def test_due_for_reminder_follows_the_property(self):
+        record = self._open(1.5)
+        self.assertFalse(record.due_for_reminder())  # every 2 hours unless changed
+        self.property.presence_check_minutes = 60
+        self.assertTrue(record.due_for_reminder())
+        self.property.presence_check_minutes = 0
         self.assertFalse(record.due_for_reminder())
 
-    def test_due_for_reminder_again_after_another_full_interval(self):
-        record = AttendanceRecord.objects.create(
-            staff=self.staff_user.staff_profile, property=self.property, date=timezone.localdate(),
-            clock_in_at=timezone.now() - timezone.timedelta(hours=9),
-            last_reminder_at=timezone.now() - timezone.timedelta(hours=4, minutes=5),
-        )
-        self.assertTrue(record.due_for_reminder())
+    def test_due_for_reminder_not_when_asked_or_seen_lately(self):
+        lately, long_ago = (timezone.now() - timezone.timedelta(hours=h) for h in (1, 3))
+        self.assertFalse(self._open(5, last_reminder_at=lately).due_for_reminder())
+        self.assertFalse(self._open(5, last_inside_at=lately).due_for_reminder())
+        self.assertTrue(self._open(5, last_inside_at=long_ago, last_reminder_at=long_ago).due_for_reminder())
 
 
 class PushSubscriptionTests(TestCase):
@@ -418,7 +414,7 @@ class TestPushNotificationViewTests(TestCase):
         self.assertEqual(response.status_code, 400)
         data = response.json()
         self.assertFalse(data['ok'])
-        self.assertIn('Enable clock-out reminders', data['error'])
+        self.assertIn('Turn on notifications', data['error'])
 
     def test_manager_gets_sent_count_when_subscribed(self):
         from unittest.mock import patch

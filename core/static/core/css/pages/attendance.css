@@ -310,3 +310,48 @@
 }
 .attendance-ended-note a { color: #fff; font-weight: 700; }
 .pg-att-tab-count { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--ui-warn-bg); color: var(--ui-warn); font-size: 11px; line-height: 18px; text-align: center; }
+
+/* ════════════════ Staff QR code, scanning, who is here ════════════════ */
+.attendance-scan [hidden], .pg-att-qr [hidden] { display: none; }
+.attendance-scan { width: min(420px, calc(100vw - 24px)); }
+.attendance-scan-view { position: relative; overflow: hidden; aspect-ratio: 1; border-radius: 16px; background: #0f172a; }
+.attendance-scan-view video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.attendance-scan-view i { position: absolute; inset: 14%; border: 3px solid #fff; border-radius: 18px; box-shadow: 0 0 0 100vmax rgba(15, 23, 42, .35); pointer-events: none; }
+.attendance-scan-say { min-height: 40px; margin: 0; color: var(--ui-text-2); font-size: 14px; font-weight: 600; text-align: center; }
+
+.pg-att-scanned { display: grid; justify-items: center; gap: 8px; border-color: var(--ui-primary); text-align: center; }
+.pg-att-scanned > .lucide { width: 36px; height: 36px; color: var(--ui-good); }
+.pg-att-scanned h2, .pg-att-scanned p { margin: 0; }
+.pg-att-scanned .ui-btn { max-width: 360px; }
+.pg-att-scanned .ui-alert:empty { display: none; }
+.pg-att-asked { margin: 0; padding: 14px 16px; border-radius: 12px; background: var(--ui-primary-soft); color: var(--ui-primary); font-size: 14px; font-weight: 700; }
+
+.pg-att-qr-card { display: grid; align-content: center; justify-items: center; gap: 10px; text-align: center; }
+.pg-att-qr-card h2, .pg-att-qr-card p { margin: 0; }
+.pg-att-qr-card h2 { font-size: 22px; }
+.pg-att-qr-card img { width: min(340px, 78vw); height: auto; image-rendering: pixelated; }
+.pg-att-qr-card small { color: var(--ui-muted); font-weight: 700; }
+.pg-att-qr-mark { padding: 5px 16px; border-radius: 999px; background: var(--ui-primary); color: #fff; font-size: 15px; font-weight: 800; letter-spacing: .14em; }
+.pg-att-qr-card:fullscreen { gap: 2vh; border: 0; border-radius: 0; background: #fff; }
+.pg-att-qr-card:fullscreen img { width: min(62vh, 86vw); }
+.pg-att-qr-card:fullscreen h2 { font-size: 5vh; }
+.pg-att-qr-card:fullscreen p { font-size: 2.6vh; }
+.pg-att-qr-check { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.pg-att-qr-check input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; }
+.pg-att-qr-check small { display: block; margin-top: 2px; color: var(--ui-muted); font-weight: 500; }
+.pg-att-qr-new { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--ui-hairline); }
+
+.pg-att-now-end { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.pg-att-now-end form { display: flex; }
+.pg-att-now-mute { display: block; margin-top: 2px; color: var(--ui-warn); }
+.pg-att-now-mute .lucide { width: 13px; height: 13px; vertical-align: -2px; }
+@media (max-width: 640px) {
+  .pg-att-now-head { flex-wrap: wrap; }
+  .pg-att-now-end { flex-direction: column; align-items: flex-end; gap: 6px; }
+}
+@media print {
+  body:has(#staffQr) .pg-att-qr > :not(.ui-grid), body:has(#staffQr) .pg-att-qr-rules { display: none !important; }
+  .pg-att-qr-card { border: 0; box-shadow: none; }
+  .pg-att-qr-card img { width: 12cm; }
+  .pg-att-qr-mark { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

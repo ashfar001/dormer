@@ -1,17 +1,19 @@
 import datetime
 import json
 import math
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.models import StaffProfile
-from accounts.permissions import Role, is_global_admin, role_required, scope_queryset
+from accounts.permissions import Role, is_admin_role, is_global_admin, role_required, scope_queryset
 from audit.utils import log_action
 from core.dates import parse_day
 from core.pagination import paginate
@@ -25,7 +27,8 @@ from .forms import (
     StaffPropertyAssignmentForm,
 )
 from .models import AttendanceRecord, LeaveRequest, PushSubscription, StaffPayout, StaffPropertyAssignment
-from .notifications import send_test_push
+from .notifications import ask_if_here, send_test_push
+from .presence import board, shift_state
 from .services import (
     distance_to,
     end_at_property,
@@ -37,6 +40,7 @@ from .services import (
     review_shift,
     throttled_close_unconfirmed_shifts,
 )
+from .staff_qr import new_code, picture, scan_missing, was_scanned
 
 ATTENDANCE_MANAGE_ROLES = (Role.MANAGER,)
 
@@ -364,9 +368,32 @@ def attendance_summary(request, leave_limit=10):
     }
 
 
+def _scanned_step(request, rows):
+    """What the code read with the phone's own camera (see scan) leads to:
+    start work, end it, or nothing more today."""
+    code = request.GET.get('scan', '')
+    for row in rows:
+        assignment, record = row['assignment'], row['record']
+        if not was_scanned(assignment.property, code):
+            continue
+        single = assignment.attendance_mode == StaffPropertyAssignment.AttendanceMode.SINGLE_CHECKIN
+        if single:
+            action, url = (None, '') if record else ('clock-in', 'attendance:clock_in')
+        elif record and not record.clock_out_at:
+            action, url = 'clock-out', 'attendance:clock_out'
+        else:
+            action, url = 'clock-in', 'attendance:clock_in'
+        return {'property': assignment.property, 'code': code, 'action': action,
+                'url': reverse(url, args=[assignment.property_id]) if url else ''}
+    return None
+
+
 @login_required
 def my_attendance(request):
-    return render(request, 'attendance/my_attendance.html', attendance_summary(request))
+    context = attendance_summary(request)
+    context['scanned'] = _scanned_step(request, context['rows'])
+    context['asked'] = 'check' in request.GET
+    return render(request, 'attendance/my_attendance.html', context)
 
 
 @login_required
@@ -603,6 +630,12 @@ def _local_input(value):
     return timezone.localtime(value).strftime('%Y-%m-%dT%H:%M')
 
 
+def _scan_needed():
+    return JsonResponse({
+        'ok': False, 'needs_scan': True, 'error': 'Scan the staff QR code at reception.',
+    }, status=400)
+
+
 @login_required
 @require_POST
 def clock_in(request, property_pk):
@@ -610,6 +643,8 @@ def clock_in(request, property_pk):
     if assignment is None:
         return JsonResponse({'ok': False, 'error': 'No active assignment for this property.'}, status=400)
     property_obj = assignment.property
+    if scan_missing(property_obj, request.POST.get('qr')):
+        return _scan_needed()
     if property_obj.latitude is None or property_obj.longitude is None:
         return JsonResponse({'ok': False, 'error': 'This property has no location configured yet.'}, status=400)
     latitude, longitude = _read_coordinates(request)
@@ -651,7 +686,8 @@ def clock_in(request, property_pk):
     )
     log_action(
         request, 'attendance.clocked_in', obj=record, property=property_obj,
-        metadata={'latitude': latitude, 'longitude': longitude, 'distance_m': distance},
+        metadata={'latitude': latitude, 'longitude': longitude, 'distance_m': distance,
+                  'scanned': was_scanned(property_obj, request.POST.get('qr'))},
     )
     return JsonResponse({'ok': True, 'clock_in_at': record.clock_in_at.isoformat(), 'distance_m': distance})
 
@@ -677,6 +713,8 @@ def clock_out(request, property_pk):
         distance = distance_to(property_obj, latitude, longitude)
     try:
         if distance is not None and distance <= property_obj.checkin_radius_meters:
+            if scan_missing(property_obj, request.POST.get('qr')):
+                return _scan_needed()
             record = end_at_property(record, latitude, longitude, distance, request)
         else:
             left_at = _read_local_datetime(request, 'left_at')
@@ -727,6 +765,100 @@ def report_left(request, pk):
     except ValidationError as exc:
         messages.error(request, exc.messages[0])
     return redirect('attendance:my_attendance')
+
+
+@login_required
+def scan(request, code):
+    """Where the QR code leads when it is read with the phone's own camera.
+    Nothing is saved here: the attendance page asks first."""
+    property_obj = Property.objects.filter(attendance_qr_token=code).first()
+    if property_obj is None:
+        messages.error(request, 'This QR code is no longer used. Scan the one at reception.')
+    elif _resolve_assignment(request, property_obj.pk) is None:
+        messages.error(request, f'You are not assigned to {property_obj.name}. Ask your manager.')
+    else:
+        return redirect(f"{reverse('attendance:my_attendance')}?{urlencode({'scan': code})}")
+    return redirect('attendance:my_attendance')
+
+
+CHECK_CHOICES = ((0, 'Never'), (30, 'Every 30 minutes'), (60, 'Every hour'), (120, 'Every 2 hours'),
+                 (180, 'Every 3 hours'), (240, 'Every 4 hours'))
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES, Role.RECEPTIONIST, require_property=True)
+def staff_qr(request):
+    """The code for the reception screen; managers also decide the rules here."""
+    property_obj = request.active_property
+    profile = getattr(request.user, 'staff_profile', None)
+    can_manage = is_admin_role(request.user) or (profile is not None and profile.role in ATTENDANCE_MANAGE_ROLES)
+    if request.method == 'POST':
+        if not can_manage:
+            return render(request, '403.html', status=403)
+        if request.POST.get('action') == 'new_code':
+            new_code(property_obj)
+            log_action(request, 'attendance.staff_qr_created', obj=property_obj, property=property_obj)
+            messages.success(request, 'The new QR code is ready. Staff now scan it to start and end work.')
+        else:
+            minutes = request.POST.get('presence_check_minutes', '')
+            if minutes in {str(value) for value, _ in CHECK_CHOICES}:
+                property_obj.presence_check_minutes = int(minutes)
+            property_obj.attendance_qr_required = bool(
+                property_obj.attendance_qr_token and request.POST.get('attendance_qr_required'))
+            property_obj.save(update_fields=['presence_check_minutes', 'attendance_qr_required'])
+            log_action(request, 'attendance.settings_changed', obj=property_obj, property=property_obj, metadata={
+                'scan_required': property_obj.attendance_qr_required, 'check_minutes': property_obj.presence_check_minutes})
+            messages.success(request, 'Saved.')
+        return redirect('attendance:staff_qr')
+    return render(request, 'attendance/staff_qr.html', {
+        'property': property_obj,
+        'picture': picture(request, property_obj) if property_obj.attendance_qr_token else '',
+        'can_manage': can_manage,
+        'check_choices': CHECK_CHOICES,
+        'has_location': property_obj.latitude is not None and property_obj.longitude is not None,
+    })
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES)
+def who_is_here(request):
+    throttled_close_unconfirmed_shifts()
+    rows = board(scope_queryset(request, StaffPropertyAssignment.objects.all()))
+    working = [row for row in rows if row['record']]
+    return render(request, 'attendance/who_is_here.html', {
+        'rows': rows,
+        'here': sum(row['state'] == 'here' for row in rows),
+        'working': len(working),
+        'not_sure': sum(row['state'] not in ('here', 'waiting') for row in working),
+        'can_ask': any(row['reachable'] for row in working),
+        'several_properties': len({row['property'].pk for row in rows}) > 1,
+        'now': timezone.now(),
+    })
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES)
+@require_POST
+def ask_now(request):
+    """Ask one person, or everybody who is working."""
+    shifts = scope_queryset(request, AttendanceRecord.objects.open_shifts().select_related('staff__user', 'property'))
+    one = request.POST.get('record', '')
+    shifts = shifts.filter(pk=one) if one.isdecimal() else shifts
+    asked = unreachable = waiting = 0
+    for record in shifts:
+        if shift_state(record) == 'waiting':
+            waiting += 1
+        elif ask_if_here(record):
+            asked += 1
+            log_action(request, 'attendance.asked_if_here', obj=record, property=record.property)
+        else:
+            unreachable += 1
+    if asked:
+        messages.success(request, f'Asked {asked} {"person" if asked == 1 else "people"}. They have 10 minutes to answer.')
+    if waiting and not asked:
+        messages.info(request, 'Already asked. Wait for the answer first.')
+    if unreachable:
+        messages.warning(request, f'{unreachable} could not be asked: they have to press "Turn on notifications" on their phone.')
+    if not (asked or waiting or unreachable):
+        messages.info(request, 'Nobody is working right now.')
+    return redirect('attendance:who_is_here')
 
 
 @role_required(*ATTENDANCE_MANAGE_ROLES)

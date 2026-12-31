@@ -48,13 +48,13 @@
 
   function markEnabled() {
     button.disabled = true;
-    button.textContent = 'Reminders enabled';
+    button.textContent = 'Notifications are on';
     setStatus('');
   }
 
   function enablePush() {
     if (isIosBrowserTab()) {
-      setStatus('On iPhone, add Dormer PMS to your Home Screen first (Share → Add to Home Screen), then reopen it from there to enable reminders.');
+      setStatus('On iPhone, add Dormer PMS to your Home Screen first (Share → Add to Home Screen), then reopen it from there to turn on notifications.');
       return;
     }
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
@@ -103,7 +103,7 @@
       });
     });
   } else if (isIosBrowserTab()) {
-    setStatus('Add Dormer PMS to your Home Screen (Share → Add to Home Screen) to enable push reminders on iPhone.');
+    setStatus('Add Dormer PMS to your Home Screen (Share → Add to Home Screen) to get notifications on iPhone.');
   }
 
   button.addEventListener('click', enablePush);

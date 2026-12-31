@@ -7,6 +7,7 @@ going through `call_command`, matching how state-transition logic in
 import json
 import logging
 
+import requests
 from django.conf import settings
 from django.utils import timezone
 from pywebpush import WebPushException, webpush
@@ -29,6 +30,7 @@ def _send_push(subscription, payload):
             data=json.dumps(payload),
             vapid_private_key=settings.VAPID_PRIVATE_KEY,
             vapid_claims={'sub': f'mailto:{settings.VAPID_ADMIN_EMAIL}'},
+            timeout=6,
         )
         return True, None
     except WebPushException as exc:
@@ -43,42 +45,47 @@ def _send_push(subscription, payload):
             logger.warning('Push to %s failed: %s', subscription.staff, exc)
             detail = f'HTTP {status_code}: {exc}' if status_code else str(exc)
         return False, detail
+    except requests.RequestException as exc:
+        logger.warning('Push to %s failed: %s', subscription.staff, exc)
+        return False, 'The notification service could not be reached.'
+
+
+def ask_if_here(record):
+    """Ask this person's phones to confirm they are at work. Tapping opens
+    the attendance page, which checks the location. Returns whether it was sent."""
+    subscriptions = list(PushSubscription.objects.filter(staff=record.staff_id))
+    if not subscriptions:
+        return False
+    asked_before, now = record.last_reminder_at, timezone.now()
+    this_shift = AttendanceRecord.objects.filter(pk=record.pk, clock_out_at__isnull=True)
+    # Claimed first: two runs at the same moment must not ask twice.
+    if not this_shift.filter(last_reminder_at=asked_before).update(last_reminder_at=now):
+        return False
+    payload = {
+        'title': 'Are you at work?',
+        'body': f'Tap to confirm you are at {record.property.name}.',
+        'tag': f'attendance-reminder-{record.pk}',
+        'url': '/attendance/me/?check=1',
+    }
+    # A list, so that every device is asked and not only the first that works.
+    if any([_send_push(subscription, payload)[0] for subscription in subscriptions]):
+        record.last_reminder_at = now
+        return True
+    this_shift.filter(last_reminder_at=now).update(last_reminder_at=asked_before)
+    return False
 
 
 def send_reminder_pushes():
-    """For every open AttendanceRecord due a reminder (see
-    AttendanceRecord.due_for_reminder), push "are you still there?" to all
-    of that staff member's saved devices, and flag sessions that have
-    crossed FLAG_AFTER_HOURS. Returns (reminded_count, flagged_count)."""
-    open_records = AttendanceRecord.objects.open_shifts().select_related('staff__user', 'property')
-
-    reminded = 0
-    flagged = 0
-    for record in open_records:
-        if record.due_for_reminder():
-            subscriptions = PushSubscription.objects.filter(staff=record.staff)
-            hours = round(record.hours_open() or 0)
-            payload = {
-                'title': 'Still at work? Tap to confirm',
-                'body': f"You're still clocked in at {record.property.name} ({hours}h). Tap to confirm, or end your shift.",
-                'tag': f'attendance-reminder-{record.pk}',
-                'url': '/attendance/me/?check=1',
-            }
-            any_sent = False
-            for subscription in list(subscriptions):
-                ok, _detail = _send_push(subscription, payload)
-                if ok:
-                    any_sent = True
-            if any_sent:
-                record.last_reminder_at = timezone.now()
-                record.save(update_fields=['last_reminder_at'])
-                reminded += 1
-
+    """Ask everyone who is due (AttendanceRecord.due_for_reminder), and flag
+    shifts open past FLAG_AFTER_HOURS. Returns (asked, flagged)."""
+    reminded = flagged = 0
+    for record in AttendanceRecord.objects.open_shifts().select_related('staff__user', 'property'):
+        if record.due_for_reminder() and ask_if_here(record):
+            reminded += 1
         if record.flagged_at is None and record.is_flagged_open():
             record.flagged_at = timezone.now()
             record.save(update_fields=['flagged_at'])
             flagged += 1
-
     return reminded, flagged
 
 
@@ -92,7 +99,7 @@ def send_test_push(staff):
         return {
             'ok': False, 'sent': 0, 'total': 0,
             'error': 'No saved push subscription for this staff member — '
-                     'they need to tap "Enable clock-out reminders" on their device first.',
+                     'they need to tap "Turn on notifications" on their phone first.',
         }
     payload = {
         'title': 'Test notification',

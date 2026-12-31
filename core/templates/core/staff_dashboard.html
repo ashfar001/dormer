@@ -155,7 +155,7 @@
         {% elif hero.state == 'disabled' %}
           <p class="ui-sub">Attendance tracking isn't required for your role.</p>
         {% else %}
-          <p class="ui-sub">Press the button when you arrive.</p>
+          <p class="ui-sub">{% if hero.property.attendance_qr_required %}Scan the staff QR code at reception when you arrive.{% else %}Press the button when you arrive.{% endif %}</p>
         {% endif %}
 
         {% if hero.property %}
@@ -182,15 +182,15 @@
             <button class="ui-btn primary lg block attendance-btn" type="button" data-action="clock-in"
                     data-url="{% url 'attendance:clock_in' hero.assignment.property_id %}"
                     data-csrf="{{ csrf_token }}" data-status-target="status-{{ hero.assignment.property_id }}"
-                    data-confirm="Start work at {{ hero.property.name }}?">
-              <i data-lucide="log-in"></i> Start work
+                    {% if hero.property.attendance_qr_required %}data-scan{% else %}data-ask="Start work at {{ hero.property.name }}?"{% endif %}>
+              <i data-lucide="{% if hero.property.attendance_qr_required %}scan-qr-code{% else %}log-in{% endif %}"></i> {% if hero.property.attendance_qr_required %}Scan to start work{% else %}Start work{% endif %}
             </button>
           {% else %}
             <button class="ui-btn lg block attendance-btn" type="button" data-action="clock-out"
                     data-url="{% url 'attendance:clock_out' hero.assignment.property_id %}"
                     data-csrf="{{ csrf_token }}" data-status-target="status-{{ hero.assignment.property_id }}"
-                    data-confirm="End work at {{ hero.property.name }}?">
-              <i data-lucide="log-out"></i> End work
+                    {% if hero.property.attendance_qr_required %}data-scan{% else %}data-ask="End work at {{ hero.property.name }}?"{% endif %}>
+              <i data-lucide="{% if hero.property.attendance_qr_required %}scan-qr-code{% else %}log-out{% endif %}"></i> {% if hero.property.attendance_qr_required %}Scan to end work{% else %}End work{% endif %}
             </button>
           {% endif %}
         {% endif %}
@@ -199,7 +199,7 @@
           <button class="ui-btn subtle block" type="button" data-enable-push
                   data-save-url="{% url 'attendance:save_push_subscription' %}"
                   data-csrf="{{ csrf_token }}" data-vapid-key="{{ vapid_public_key }}">
-            <i data-lucide="bell"></i> Enable clock-out reminders
+            <i data-lucide="bell"></i> Turn on notifications
           </button>
           <p class="ui-help pg-staff-push" id="push-status" role="status"></p>
         {% endif %}
@@ -257,6 +257,7 @@
 {% endblock %}
 
 {% block extra_scripts %}
+<script src="{% static 'core/js/barcode-camera.js' %}" data-zxing="{% static 'core/js/vendor/zxing.oned.min.js' %}" data-zxing-qr="{% static 'core/js/vendor/zxing.qr.min.js' %}"></script>
 <script src="{% static 'core/js/attendance.js' %}"></script>
 <script src="{% static 'core/js/push-notifications.js' %}"></script>
 {% if desk %}<script src="{% static 'core/js/desk-today.js' %}"></script>{% endif %}

@@ -22,6 +22,11 @@ class Property(models.Model):
     latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     checkin_radius_meters = models.PositiveIntegerField(default=settings.ATTENDANCE_DEFAULT_RADIUS_METERS, blank=True)
+    # The QR code staff scan at reception (attendance/staff_qr.py), whether they
+    # must, and how often their phones ask "Are you at work?" (0 = never).
+    attendance_qr_token = models.CharField(max_length=40, blank=True, default='', db_default='')
+    attendance_qr_required = models.BooleanField(default=False, db_default=False)
+    presence_check_minutes = models.PositiveSmallIntegerField(default=120, db_default=120)
     # A shared password (never stored in plaintext, never hardcoded) that
     # gates sensitive Inventory actions — Add Product and Stock In/Out — on
     # top of the existing admin-only role check. Set from Settings > System

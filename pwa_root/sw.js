@@ -19,9 +19,9 @@ self.addEventListener('push', function (event) {
       data = { body: event.data.text() };
     }
   }
-  const title = data.title || 'Still at work? Tap to confirm';
+  const title = data.title || 'Are you at work?';
   const options = {
-    body: data.body || "You're still clocked in — clock out if your shift has ended.",
+    body: data.body || 'Tap to confirm.',
     icon: '/static/favicon/android-chrome-192x192.png',
     badge: '/static/favicon/favicon-48x48.png',
     tag: data.tag || 'attendance-reminder',

@@ -7,7 +7,7 @@
     <div>
       <p class="ui-eyebrow">My Work</p>
       <h1>Attendance</h1>
-      <p class="ui-sub">Clock in at the property. If you forget to clock out, you can end your shift from anywhere.</p>
+      <p class="ui-sub">Start work when you arrive and end it before you leave. If you forget, you can still say when you left.</p>
     </div>
     <div class="ui-actions">
       {% if staff_shell and 'team_attendance' in visible_nav %}
@@ -16,7 +16,7 @@
       <button class="ui-btn" type="button" data-enable-push
               data-save-url="{% url 'attendance:save_push_subscription' %}"
               data-csrf="{{ csrf_token }}" data-vapid-key="{{ vapid_public_key }}">
-        <i data-lucide="bell"></i> Enable clock-out reminders
+        <i data-lucide="bell"></i> Turn on notifications
       </button>
       <a class="ui-btn primary" href="{% url 'attendance:request_leave' %}"><i data-lucide="calendar-plus"></i> Request leave</a>
     </div>
@@ -25,6 +25,26 @@
 
   {% if not staff_shell %}
     {% include "attendance/_tabs.html" with active_tab="my_attendance" %}
+  {% endif %}
+
+  {% if asked %}
+    <p class="pg-att-asked" id="attendance-check" role="status">{% if open_shift_ping_urls %}Checking that you are at the property…{% else %}You are not working right now, so there is nothing to confirm.{% endif %}</p>
+  {% endif %}
+  {% if scanned %}
+    <section class="ui-card pg-att-scanned">
+      <i data-lucide="circle-check"></i>
+      <h2>Staff QR code scanned</h2>
+      <p>{{ scanned.property.name }}</p>
+      {% if scanned.action %}
+        <button class="ui-btn primary lg block attendance-btn" type="button" data-action="{{ scanned.action }}"
+                data-url="{{ scanned.url }}" data-csrf="{{ csrf_token }}" data-status-target="status-scanned" data-qr="{{ scanned.code }}">
+          {% if scanned.action == 'clock-in' %}Start work{% else %}End work{% endif %}
+        </button>
+      {% else %}
+        <p>You have already checked in today.</p>
+      {% endif %}
+      <p class="ui-alert bad pg-att-status" id="status-scanned" role="status"></p>
+    </section>
   {% endif %}
 
   {% for item in unconfirmed %}
@@ -72,7 +92,7 @@
           <p>Your shifts at each assigned property</p>
         </div>
       </div>
-      <p class="ui-help" id="attendance-check" role="status">{% if open_shift_ping_urls %}While your shift is open, the app checks your location when it is on screen. Only the latest check is kept.{% endif %}</p>
+      {% if not asked %}<p class="ui-help" id="attendance-check" role="status">{% if open_shift_ping_urls %}While your shift is open, the app checks your location when it is on screen. Only the latest check is kept.{% endif %}</p>{% endif %}
       <div class="pg-att-shifts">
         {% include "attendance/partials/status_rows.html" %}
       </div>
@@ -109,6 +129,7 @@
     </section>
   </div>
 </div>
+<script src="{% static 'core/js/barcode-camera.js' %}" data-zxing="{% static 'core/js/vendor/zxing.oned.min.js' %}" data-zxing-qr="{% static 'core/js/vendor/zxing.qr.min.js' %}"></script>
 <script src="{% static 'core/js/attendance.js' %}"></script>
 <script src="{% static 'core/js/push-notifications.js' %}"></script>
 {% endblock %}

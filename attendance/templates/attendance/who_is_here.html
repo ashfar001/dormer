@@ -1,0 +1,66 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Who is here - Dormer PMS{% endblock %}
+{% block content %}
+<div class="ui-page pg-att pg-att-now">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Management</p>
+      <h1>Who is here</h1>
+      <p class="ui-sub">Everyone who is working now, and when their phone was last seen at the property.</p>
+    </div>
+    <div class="ui-actions">
+      <a class="ui-btn" href="{% url 'attendance:staff_qr' %}"><i data-lucide="qr-code"></i> Staff QR code</a>
+    </div>
+  </header>
+
+  {% include "attendance/_tabs.html" with active_tab="now" %}
+
+  <section class="ui-card" id="whoIsHere" data-who-is-here>
+    <div class="ui-card-head pg-att-now-head">
+      <div>
+        <h2>{% if working %}{{ here }} here, {{ working }} working{% else %}Nobody is working now{% endif %}</h2>
+        <p>{% if not_sure %}{{ not_sure }} to look at · {% endif %}Updated {{ now|time:"h:i A" }}</p>
+      </div>
+      {% if can_ask %}
+        <form method="post" action="{% url 'attendance:ask_now' %}">{% csrf_token %}
+          <button class="ui-btn primary" type="submit"><i data-lucide="bell-ring"></i> Ask everyone</button>
+        </form>
+      {% endif %}
+    </div>
+    <div class="ui-list">
+      {% for row in rows %}
+        <div class="ui-list-row pg-att-now-row">
+          <span class="ui-avatar" aria-hidden="true">{% firstof row.staff.user.first_name row.staff.user.username as name %}{{ name|slice:":1"|upper }}</span>
+          <span>
+            <span class="ui-cell-title">{{ row.staff.user.get_full_name|default:row.staff.user.username }}</span>
+            <span class="ui-cell-sub">
+              {% if several_properties %}{{ row.property.name }} · {% endif %}
+              {% if row.record %}
+                Since {{ row.record.clock_in_at|date:"h:i A" }} · seen {{ row.record.last_confirmed_at|timesince:now }} ago{% if row.state == 'waiting' or row.state == 'missing' or row.state == 'unclear' %} · asked {{ row.record.last_reminder_at|timesince:now }} ago{% endif %}
+              {% elif row.last and row.single %}Checked in at {{ row.last.clock_in_at|time:"h:i A" }}
+              {% elif row.last and row.last.clock_out_at %}Worked {{ row.last.clock_in_at|time:"h:i A" }} – {{ row.last.clock_out_at|time:"h:i A" }}
+              {% elif row.state == 'leave' %}Approved leave today
+              {% else %}Not started today{% endif %}
+              {% if row.record and not row.reachable %}<span class="pg-att-now-mute"><i data-lucide="bell-off"></i> Notifications are off on this phone</span>{% endif %}
+            </span>
+          </span>
+          <span class="pg-att-now-end">
+            <span class="ui-tag {{ row.tone }}">{{ row.label }}</span>
+            {% if row.record and row.reachable and row.state != 'waiting' %}
+              <form method="post" action="{% url 'attendance:ask_now' %}">{% csrf_token %}
+                <input type="hidden" name="record" value="{{ row.record.pk }}">
+                <button class="ui-btn sm" type="submit"><i data-lucide="bell"></i> Ask now</button>
+              </form>
+            {% endif %}
+          </span>
+        </div>
+      {% empty %}
+        <div class="ui-empty"><i data-lucide="users-round"></i><strong>No staff yet</strong><span>Assign staff to the property first.</span></div>
+      {% endfor %}
+    </div>
+  </section>
+  <p class="ui-help">A website cannot see a phone that is closed or locked. That is why the app asks, and the person taps to answer.</p>
+</div>
+{% endblock %}
+{% block extra_scripts %}<script src="{% static 'core/js/who-is-here.js' %}"></script>{% endblock %}

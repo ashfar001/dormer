@@ -1,34 +1,38 @@
-/* Reads bar codes with the phone's or laptop's camera.
+/* Reads bar codes, or QR codes, with the phone's or laptop's camera.
 
-   BarcodeCamera.start(video, onCode) -> Promise of a stop() function.
+   BarcodeCamera.start(video, onCode, { qr: true }) -> Promise of a stop()
+   function. Without qr it reads bar codes.
    Uses the browser's own reader where there is one (Android, Mac) and loads
    ZXing everywhere else (iPhone, Windows). onCode is called once per product
    shown: the same code counts again after it has left the picture. */
 (function () {
   'use strict';
-  const library = new URL('vendor/zxing.oned.min.js', document.currentScript.src).href;
-  const libraryUrl = document.currentScript.dataset.zxing || library;
+  const script = document.currentScript;
+  const LIBRARIES = {
+    ZXing: script.dataset.zxing || new URL('vendor/zxing.oned.min.js', script.src).href,
+    ZXingQR: script.dataset.zxingQr || new URL('vendor/zxing.qr.min.js', script.src).href,
+  };
   const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39'];
-  let loading = null;
+  const loading = {};
 
-  function loadLibrary() {
-    if (window.ZXing) return Promise.resolve();
-    loading = loading || new Promise(function (resolve, reject) {
+  function loadLibrary(name) {
+    if (window[name]) return Promise.resolve();
+    loading[name] = loading[name] || new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = libraryUrl;
+      script.src = LIBRARIES[name];
       script.onload = resolve;
-      script.onerror = function () { loading = null; reject(new Error('The barcode reader could not be loaded. Check your connection.')); };
+      script.onerror = function () { delete loading[name]; reject(new Error('The code reader could not be loaded. Check your connection.')); };
       document.head.append(script);
     });
-    return loading;
+    return loading[name];
   }
 
-  async function builtIn() {
+  async function builtIn(qr) {
     if (!('BarcodeDetector' in window)) return null;
     try {
       const known = await window.BarcodeDetector.getSupportedFormats();
-      const formats = FORMATS.filter(function (format) { return known.indexOf(format) !== -1; });
-      if (formats.indexOf('ean_13') === -1) return null;
+      const formats = (qr ? ['qr_code'] : FORMATS).filter(function (format) { return known.indexOf(format) !== -1; });
+      if (formats.indexOf(qr ? 'qr_code' : 'ean_13') === -1) return null;
       const detector = new window.BarcodeDetector({ formats: formats });
       return async function (canvas) {
         const codes = await detector.detect(canvas);
@@ -37,14 +41,15 @@
     } catch (error) { return null; }
   }
 
-  async function withLibrary() {
-    await loadLibrary();
-    const Z = window.ZXing;
+  async function withLibrary(qr) {
+    const name = qr ? 'ZXingQR' : 'ZXing';
+    await loadLibrary(name);
+    const Z = window[name];
     const F = Z.BarcodeFormat;
     const hints = new Map();
-    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39]);
+    if (!qr) hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39]);
     hints.set(Z.DecodeHintType.TRY_HARDER, true);
-    const reader = new Z.MultiFormatOneDReader(hints);
+    const reader = qr ? new Z.QRCodeReader() : new Z.MultiFormatOneDReader(hints);
     return async function (canvas) {
       const width = canvas.width, height = canvas.height;
       const rgba = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, width, height).data;
@@ -64,7 +69,8 @@
     return (error && error.message) || 'The camera could not be opened.';
   }
 
-  async function start(video, onCode) {
+  async function start(video, onCode, options) {
+    const qr = Boolean(options && options.qr);
     let stream = null;
     let read;
     try {
@@ -72,7 +78,7 @@
       stream = await navigator.mediaDevices.getUserMedia({
         audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
       });
-      read = (await builtIn()) || (await withLibrary());
+      read = (await builtIn(qr)) || (await withLibrary(qr));
       video.srcObject = stream;
       await video.play();
     } catch (error) {
@@ -88,7 +94,8 @@
       if (!running) return;
       if (video.readyState >= 2 && video.videoWidth) {
         // Only the middle, where the frame on screen is.
-        const w = Math.round(video.videoWidth * 0.9), h = Math.round(video.videoHeight * 0.5);
+        const side = Math.round(Math.min(video.videoWidth, video.videoHeight) * 0.95);
+        const w = qr ? side : Math.round(video.videoWidth * 0.9), h = qr ? side : Math.round(video.videoHeight * 0.5);
         const scale = Math.min(1, 960 / w);
         canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
         canvas.getContext('2d', { willReadFrequently: true }).drawImage(

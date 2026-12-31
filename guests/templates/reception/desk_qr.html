@@ -10,6 +10,7 @@
       <p class="ui-sub">Show or print this QR at reception. Guests verify their own mobile number, confirm details, and upload ID before they appear in your verification queue.</p>
     </div>
     <div class="ui-actions">
+      <a class="ui-btn" href="{% url 'attendance:staff_qr' %}"><i data-lucide="user-check"></i> Staff QR code</a>
       <a class="ui-btn primary" href="{% url 'reception:dashboard' %}"><i data-lucide="clipboard-check"></i> Open Queue</a>
     </div>
   </header>

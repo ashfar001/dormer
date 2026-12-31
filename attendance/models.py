@@ -122,15 +122,13 @@ class AttendanceRecord(models.Model):
         return hours is not None and hours >= self.FLAG_AFTER_HOURS
 
     def due_for_reminder(self):
-        """True once REMINDER_INTERVAL_HOURS have passed since clock-in,
-        and again every REMINDER_INTERVAL_HOURS after the last reminder."""
-        hours = self.hours_open()
-        if hours is None or hours < self.REMINDER_INTERVAL_HOURS:
+        """Time to ask "Are you at work?": nothing heard, and not asked, for
+        as long as the property wants. A phone seen there lately isn't asked."""
+        minutes = self.property.presence_check_minutes
+        if not minutes or not self.clock_in_at or self.clock_out_at:
             return False
-        if self.last_reminder_at is None:
-            return True
-        hours_since_last = (timezone.now() - self.last_reminder_at).total_seconds() / 3600
-        return hours_since_last >= self.REMINDER_INTERVAL_HOURS
+        latest = max(filter(None, [self.last_confirmed_at, self.last_reminder_at]))
+        return timezone.now() - latest >= timezone.timedelta(minutes=minutes)
 
     def hours_worked(self):
         if self.clock_in_at and self.clock_out_at:

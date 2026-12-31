@@ -69,3 +69,16 @@ python manage.py restore_database backup_YYYYMMDD_HHMMSS --yes
 This replaces all data with the copy: everything entered after it is lost. The current data is copied first.
 
 **Rules for new migrations** — only add; give each new required column a `db_default`, so the older version can still add rows.
+
+## Regular attendance checks
+
+`entrypoint.sh` starts a small loop beside the website. Every 5 minutes it runs
+`python manage.py send_attendance_reminders`, which asks staff at work "Are you
+at work?" as often as their property wants (Attendance → Staff QR) and ends
+forgotten shifts. No Celery worker is needed. Optional environment variables:
+
+- `ATTENDANCE_CHECKS=off` stops the loop.
+- `ATTENDANCE_CHECK_SECONDS=300` is the pause between two runs.
+
+`VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` must stay the same: after a change
+everyone has to turn notifications on again.

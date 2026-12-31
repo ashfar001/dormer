@@ -35,18 +35,22 @@
     document.body.appendChild(note);
   }
 
+  function say(text) {
+    const status = onAttendancePage && document.getElementById('attendance-check');
+    if (status) status.textContent = text;
+  }
+
   function check() {
     if (stopped || document.visibilityState !== 'visible' || Date.now() - lastRun < 60 * 1000) return;
     lastRun = Date.now();
     navigator.geolocation.getCurrentPosition(function (position) {
       Promise.all(urls.map(function (url) { return send(url, position.coords); })).then(function (results) {
         if (results.some(function (result) { return result.state === 'ended'; })) showEnded();
-        else if (onAttendancePage && results.some(function (result) { return result.state === 'inside'; })) {
-          const status = document.getElementById('attendance-check');
-          if (status) status.textContent = 'Location confirmed at the property just now.';
-        }
-      }).catch(function () { /* offline: the next check retries */ });
-    }, function () { /* no fix or no permission: nothing to report */ },
+        else if (results.some(function (result) { return result.state === 'inside'; })) say('Confirmed: you are at the property.');
+        else if (results.some(function (result) { return result.state === 'outside'; })) say('You seem to be away from the property.');
+        else say('Your location is not clear enough. Go near a window and open this page again.');
+      }).catch(function () { say('No connection. Open this page again in a moment.'); });
+    }, function () { say('Your location could not be read. Allow location for this app, then open this page again.'); },
     { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 });
   }
 
