@@ -50,9 +50,7 @@ def send_reminder_pushes():
     AttendanceRecord.due_for_reminder), push "are you still there?" to all
     of that staff member's saved devices, and flag sessions that have
     crossed FLAG_AFTER_HOURS. Returns (reminded_count, flagged_count)."""
-    open_records = AttendanceRecord.objects.filter(
-        clock_in_at__isnull=False, clock_out_at__isnull=True,
-    ).select_related('staff__user', 'property')
+    open_records = AttendanceRecord.objects.open_shifts().select_related('staff__user', 'property')
 
     reminded = 0
     flagged = 0
@@ -61,10 +59,10 @@ def send_reminder_pushes():
             subscriptions = PushSubscription.objects.filter(staff=record.staff)
             hours = round(record.hours_open() or 0)
             payload = {
-                'title': 'Are you still there?',
-                'body': f"You're still clocked in at {record.property.name} ({hours}h) — clock out if your shift has ended.",
+                'title': 'Still at work? Tap to confirm',
+                'body': f"You're still clocked in at {record.property.name} ({hours}h). Tap to confirm, or end your shift.",
                 'tag': f'attendance-reminder-{record.pk}',
-                'url': '/attendance/me/',
+                'url': '/attendance/me/?check=1',
             }
             any_sent = False
             for subscription in list(subscriptions):

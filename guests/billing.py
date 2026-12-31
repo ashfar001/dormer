@@ -146,3 +146,44 @@ def build_folio(stay, purchase_statuses=None):
         'amount_paid': amount_paid,
         'balance_due': balance_due,
     }
+
+
+def outstanding_balances(stays):
+    """{stay_id: still owed} for *stays* (guests in house now).
+
+    The same sum as ``build_folio`` for each one, in a handful of queries.
+    """
+    from loyalty.models import CouponRedemption
+
+    stays = list(stays)
+    guest_ids = {stay.guest_id for stay in stays}
+    pending = GuestPurchase.PaymentStatus.PENDING
+    tabs = dict(
+        GuestPurchase.objects.filter(guest_id__in=guest_ids, payment_status=pending)
+        .order_by().values_list('guest_id').annotate(Sum('total'))
+    )
+    discounts = dict(
+        CouponRedemption.objects.filter(
+            stay__in=[stay.pk for stay in stays], status=CouponRedemption.Status.VERIFIED,
+        ).values_list('stay_id', 'discount_percent_applied')
+    )
+    collected = Payment.objects.filter(status=Payment.Status.COLLECTED)
+    paid = dict(
+        collected.filter(stay__in=[stay.pk for stay in stays]).order_by().values_list('stay_id').annotate(Sum('amount'))
+    )
+    loose = {}  # paid by the guest without naming the stay, and not for a shop sale
+    for payment in collected.filter(stay__isnull=True, guest_id__in=guest_ids, guest_purchases__isnull=True):
+        loose.setdefault(payment.guest_id, []).append(payment)
+
+    balances = {}
+    for stay in stays:
+        owed = (stay.room_charge_total or Decimal('0')) + (tabs.get(stay.guest_id) or Decimal('0'))
+        owed -= (owed * discounts.get(stay.pk, Decimal('0')) / Decimal('100')).quantize(Decimal('0.01'))
+        start, _end = _stay_window(stay)
+        owed -= paid.get(stay.pk) or Decimal('0')
+        owed -= sum(
+            (p.amount for p in loose.get(stay.guest_id, []) if p.property_id == stay.property_id and p.paid_at >= start),
+            Decimal('0'),
+        )
+        balances[stay.pk] = max(owed, Decimal('0'))
+    return balances

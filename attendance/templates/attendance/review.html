@@ -1,0 +1,45 @@
+{% extends "core/base.html" %}
+{% block title %}Shifts to Confirm - Dormer PMS{% endblock %}
+{% block content %}
+<div class="ui-page pg-att pg-att-review">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Management</p>
+      <h1>Shifts to confirm</h1>
+      <p class="ui-sub">These shifts ended without a clock-out at the property. Check the end time, change it if needed, and confirm.</p>
+    </div>
+  </header>
+
+  {% include "attendance/_tabs.html" with active_tab="review" %}
+
+  {% for record in records %}
+    <section class="ui-card pg-att-review-card">
+      <div class="ui-card-head">
+        <div>
+          <h2>{{ record.staff.user.get_full_name|default:record.staff.user.username }}</h2>
+          <p>{{ record.property.name }} · {{ record.get_end_method_display|default:"Ended" }}</p>
+        </div>
+        <span class="ui-tag warn">To confirm</span>
+      </div>
+      <dl class="pg-att-review-times">
+        <div><dt>Clocked in</dt><dd>{{ record.clock_in_at|date:"d M, h:i A" }}</dd></div>
+        <div><dt>Last seen at property</dt><dd>{{ record.last_inside_at|date:"d M, h:i A"|default:"Not recorded" }}</dd></div>
+        <div><dt>Staff says they left</dt><dd>{{ record.reported_out_at|date:"d M, h:i A"|default:"No answer yet" }}</dd></div>
+      </dl>
+      {% if record.is_own %}
+        <p class="ui-alert info"><i data-lucide="info"></i> <span>This is your own shift. Another manager or an admin must confirm it.</span></p>
+      {% else %}
+        <form method="post" action="{% url 'attendance:confirm_review' record.pk %}" class="pg-att-review-form">
+          {% csrf_token %}
+          <label for="end-{{ record.pk }}">End time</label>
+          <input id="end-{{ record.pk }}" type="datetime-local" name="clock_out_at" value="{{ record.clock_out_at|date:'Y-m-d\TH:i' }}" required>
+          <button class="ui-btn primary" type="submit"><i data-lucide="check"></i> Confirm</button>
+        </form>
+      {% endif %}
+    </section>
+  {% empty %}
+    <section class="ui-card"><div class="ui-empty"><i data-lucide="circle-check"></i><strong>Nothing to confirm</strong><span>Shifts that end away from the property, or by themselves, appear here.</span></div></section>
+  {% endfor %}
+  {% include "core/partials/pagination.html" with page_obj=records %}
+</div>
+{% endblock %}

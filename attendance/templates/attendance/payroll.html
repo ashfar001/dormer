@@ -71,7 +71,7 @@
                 <span class="ui-cell-sub">{{ record.property.name }} &middot; {{ record.clock_in_at|time:"h:i A" }}{% if record.clock_out_at %} – {{ record.clock_out_at|time:"h:i A" }}{% endif %}</span>
               </span>
               {% if record.clock_out_at %}
-                <b class="ui-tag good">{{ record.hours_worked|floatformat:1 }}h</b>
+                <b class="ui-tag {% if record.needs_review %}warn{% else %}good{% endif %}">{{ record.hours_worked|floatformat:1 }}h{% if record.needs_review %} · to confirm{% endif %}</b>
               {% else %}
                 <b class="ui-tag warn">In progress</b>
               {% endif %}

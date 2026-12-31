@@ -1,7 +1,7 @@
 {% extends "core/base.html" %}
 {% load static %}
 {% block title %}Dashboard - Dormer PMS{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'core/css/dashboard.css' %}">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'core/css/dashboard.css' %}">{% if show_building %}<link rel="stylesheet" href="{% static 'core/css/pages/room-map.css' %}"><link rel="stylesheet" href="{% static 'core/css/pages/building.css' %}">{% endif %}{% endblock %}
 {% block content %}
 <section class="dash" data-live-region data-poll-url="{% url 'core:dashboard_status' %}">
 
@@ -29,18 +29,22 @@
     </div>
   </header>
 
+  {% if show_building %}{% include "properties/partials/building.html" %}{% endif %}
+
   <!-- ═══ Today at a glance ═══ -->
-  <section class="dash-kpis" aria-label="Today at a glance">
+  <section class="dash-kpis{% if show_building %} is-five{% endif %}" aria-label="Today at a glance">
     <a class="dash-kpi" href="{% url 'reception:active_stays' %}">
       <span class="dash-kpi-label"><i data-lucide="users-round"></i> Guests in house</span>
       <span class="dash-kpi-value"><strong data-live-key="active_stays_count">{{ active_stays_count }}</strong><small>of {{ total_beds_count }} beds</small></span>
       <span class="dash-kpi-foot"><span class="dash-delta-note">Active stays right now</span></span>
     </a>
+    {% if not show_building %}
     <a class="dash-kpi" href="{% url 'properties:rooms_beds' %}">
       <span class="dash-kpi-label"><i data-lucide="bed-double"></i> Occupancy</span>
       <span class="dash-kpi-value"><strong><span data-live-key="occupancy_percent">{{ occupancy_percent }}</span>%</strong><small>{{ occupied_beds_count }} beds filled</small></span>
       <span class="dash-kpi-foot"><span class="dash-meter" role="img" aria-label="{{ occupancy_percent }}% occupied"><span style="width:{{ occupancy_percent }}%"></span></span></span>
     </a>
+    {% endif %}
     <a class="dash-kpi" href="{% url 'finance:dashboard' %}">
       <span class="dash-kpi-label"><i data-lucide="indian-rupee"></i> Revenue today</span>
       <span class="dash-kpi-value"><strong>₹<span data-live-key="today_revenue">{{ today_revenue|floatformat:0 }}</span></strong></span>
@@ -139,7 +143,7 @@
     </article>
 
     <!-- Occupancy trend -->
-    <article class="dash-card span-2" data-card="occupancy">
+    <article class="dash-card {% if show_building %}span-3{% else %}span-2{% endif %}" data-card="occupancy">
       <div class="dash-card-head">
         <div>
           <h3>Occupancy trend</h3>
@@ -153,6 +157,7 @@
       <div class="dash-table-wrap" data-table hidden></div>
     </article>
 
+    {% if not show_building %}
     <!-- Bed status now -->
     <article class="dash-card" data-card="beds">
       <div class="dash-card-head">
@@ -179,6 +184,7 @@
         {% endwith %}
       </div>
     </article>
+    {% endif %}
 
     <!-- Guest flow -->
     <article class="dash-card span-2" data-card="flow">
@@ -212,6 +218,7 @@
       <div class="dash-bars" id="sourceBars"></div>
     </article>
 
+    {% if not show_building %}
     <!-- Room board -->
     <article class="dash-card span-3" aria-labelledby="dashRoomsTitle">
       <div class="dash-card-head">
@@ -232,6 +239,7 @@
       </div>
       <div class="dash-rooms" id="roomBoard"></div>
     </article>
+    {% endif %}
 
     <!-- Pending verification -->
     <article class="dash-card">
@@ -396,6 +404,7 @@
   </div>
 </section>
 
+{% if show_building %}{% include "bookings/partials/booking_form_dialog.html" %}{% endif %}
 {{ analytics|json_script:"dashAnalytics" }}
 {{ room_board|json_script:"dashRooms" }}
 {{ verifications_week|json_script:"dashVerifications" }}
@@ -753,6 +762,7 @@ document.addEventListener('DOMContentLoaded', function () {
   /* ── Room board ── */
   (function renderRooms() {
     var board = document.getElementById('roomBoard');
+    if (!board) return; // the 3D building is shown instead
     if (!rooms.length) { board.appendChild(el('p', 'dash-empty', 'No rooms configured yet.')); return; }
     rooms.forEach(function (room) {
       var occupied = room.beds.filter(function (b) { return b.status === 'occupied'; }).length;

@@ -21,6 +21,9 @@ class Booking(models.Model):
     property = models.ForeignKey('properties.Property', on_delete=models.CASCADE, related_name='bookings')
     guest = models.ForeignKey('guests.Guest', on_delete=models.SET_NULL, null=True, blank=True, related_name='bookings')
     room = models.ForeignKey('properties.Room', on_delete=models.SET_NULL, null=True, blank=True, related_name='bookings')
+    # The exact beds held for these dates. Empty means "beds pending" — such a
+    # booking holds nothing. Always change this through services.assign_beds.
+    beds = models.ManyToManyField('properties.Bed', blank=True, related_name='bookings')
     booking_type = models.CharField(max_length=24, choices=BookingType.choices, default=BookingType.WALK_IN)
     status = models.CharField(max_length=24, choices=Status.choices, default=Status.RESERVED)
     check_in_date = models.DateField()
@@ -32,7 +35,7 @@ class Booking(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     def clean(self):
-        if self.checkout_date <= self.check_in_date:
+        if self.check_in_date and self.checkout_date and self.checkout_date <= self.check_in_date:
             raise ValidationError('Checkout date must be after the check-in date.')
         if self.room and self.room.property_id != self.property_id:
             raise ValidationError('Room must belong to the same property as the booking.')

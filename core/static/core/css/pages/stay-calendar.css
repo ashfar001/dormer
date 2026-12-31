@@ -1,0 +1,219 @@
+/* Stay Calendar (core/js/stay-calendar.js). Bar colours are always backed by a
+   word: in the filter buttons, the bar's title and the guest pop-up. */
+.pg-stay-cal { --sc-name: 132px; --sc-staying: #2f6f5e; --sc-booked: #3f5fc4; --sc-overdue: #b91c1c; --sc-pending: #b45309; --sc-left: #94a3b8; --sc-locked: #6d4a96; }
+.pg-stay-cal > * { min-width: 0; }
+.pg-stay-cal.has-picks { padding-bottom: 96px; }
+
+/* Day strip */
+.sc-top { display: grid; gap: 14px; }
+.sc-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.sc-nav h2 { margin: 0; font-size: 18px; }
+.sc-nav-tools, .sc-nav form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sc-nav :is(input, select) { width: auto; min-height: 38px; padding: 0 10px; border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius-sm); background: var(--ui-surface); color: var(--ui-text); font: inherit; font-size: 13px; font-weight: 600; }
+.sc-days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(58px, 1fr); gap: 6px; padding: 3px; overflow-x: auto; }
+.sc-day { display: grid; justify-items: center; gap: 2px; padding: 8px 4px; border: 1px solid var(--ui-border); border-radius: 12px; background: var(--ui-surface); color: var(--ui-text); font: inherit; cursor: pointer; }
+.sc-day span { color: var(--ui-text-2); font-size: 12px; font-weight: 600; }
+.sc-day strong { font-size: 19px; line-height: 1.15; }
+.sc-day small { color: var(--ui-text-2); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.sc-day.is-weekend { background: var(--ui-sunken); }
+.sc-day:hover { border-color: var(--ui-border-strong); }
+.sc-day.is-range { border-color: var(--ui-primary); background: var(--ui-primary-soft); }
+.sc-day.is-day { border-color: var(--ui-primary); background: var(--ui-primary); color: #fff; }
+.sc-day.is-day :is(span, small) { color: #fff; }
+.sc-fill { display: block; width: 80%; height: 5px; margin: 3px 0; overflow: hidden; border-radius: 3px; background: var(--ui-border); }
+.sc-fill b { display: block; height: 100%; background: var(--sc-staying); }
+.is-day .sc-fill { background: rgba(255, 255, 255, .3); }
+.is-day .sc-fill b { background: #fff; }
+
+/* That day: the building and who is moving */
+.sc-day-view { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
+.sc-day-view.is-plain { grid-template-columns: minmax(0, 1fr); }
+.sc-building .rm-body { grid-template-columns: minmax(0, 1fr); }
+.sc-building :is(.rm-chips, .rm-beds) { display: none; }
+/* As tall as the building, whoever is listed, so the calendar below stays put. */
+@media (min-width: 1101px) {
+  .sc-day-view:not(.is-plain) { align-items: stretch; }
+  .sc-day-view:not(.is-plain) .sc-agenda { height: 0; min-height: 100%; max-height: none; }
+}
+/* The plan is only needed where the 3D view can't run. */
+.sc-building .rm-body:not(:has(.is-flat)) .rm-plan-wrap { display: none; }
+.sc-building .rm-stage:not(.is-flat) { height: clamp(300px, 46vh, 480px); }
+.sc-building .rm-status:empty { display: none; }
+.sc-agenda { display: grid; gap: 14px; align-content: start; max-height: 600px; overflow-y: auto; }
+.sc-agenda h3 { margin: 0; font-size: 17px; }
+.sc-agenda section { display: grid; gap: 4px; }
+.sc-agenda h4 { margin: 0 0 2px; color: var(--ui-text-2); font-size: 13px; }
+.sc-agenda .is-overdue h4 { color: var(--sc-overdue); }
+.sc-agenda button { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; min-height: 44px; align-items: center; padding: 6px 12px; border: 0; border-radius: var(--ui-radius-sm); background: var(--ui-sunken); color: var(--ui-text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.sc-agenda button:hover { background: var(--ui-primary-soft); }
+.sc-agenda button span { color: var(--ui-text-2); font-size: 12px; }
+.sc-agenda .is-overdue button { background: var(--ui-bad-bg); }
+.sc-quiet { margin: 0; color: var(--ui-text-2); font-size: 14px; }
+
+.sc-needs h2 { margin: 0 0 8px; font-size: 16px; }
+.sc-needs ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.sc-needs a { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 44px; padding: 6px 12px; border-radius: var(--ui-radius-sm); background: var(--ui-warn-bg); color: var(--ui-text); text-decoration: none; }
+.sc-needs span { flex: 1; color: var(--ui-text-2); font-size: 13px; }
+.sc-needs b { color: var(--ui-primary); font-size: 13px; }
+
+/* Timeline */
+.sc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 16px; }
+.sc-tools .ui-search { flex: 0 1 260px; }
+.sc-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+.sc-kind { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 12px; border: 1px solid var(--ui-border); border-radius: 18px; background: var(--ui-surface); color: var(--ui-text-2); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.sc-kind i { width: 12px; height: 12px; border-radius: 4px; background: var(--bar); }
+.sc-kind[aria-pressed="true"] { border-color: var(--ui-primary); background: var(--ui-primary-soft); color: var(--ui-primary); }
+.sc-found { margin: 0; color: var(--ui-text-2); font-size: 13px; }
+.is-staying { --bar: var(--sc-staying); } .is-booked { --bar: var(--sc-booked); } .is-overdue { --bar: var(--sc-overdue); }
+.is-pending { --bar: var(--sc-pending); } .is-left { --bar: var(--sc-left); } .is-locked { --bar: var(--sc-locked); }
+
+.sc-scroll { max-height: min(76vh, 820px); overflow: auto; border-top: 1px solid var(--ui-border); overscroll-behavior-x: contain; }
+.sc-grid { min-width: calc(var(--sc-name) + var(--days) * 46px); }
+.sc-row { display: grid; grid-template-columns: var(--sc-name) minmax(0, 1fr); }
+.sc-name { position: sticky; left: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; padding: 0 10px 0 16px; border: 0; border-right: 1px solid var(--ui-border); background: var(--ui-surface); color: var(--ui-text); font: inherit; font-size: 13px; text-align: left; }
+.sc-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-name small { color: var(--ui-text-2); font-size: 11px; white-space: nowrap; }
+.sc-track { position: relative; display: grid; grid-template-columns: repeat(var(--days), minmax(0, 1fr)); }
+.sc-heads { position: sticky; top: 0; z-index: 5; border-bottom: 1px solid var(--ui-border-strong); }
+.sc-heads .sc-name { z-index: 6; color: var(--ui-text-2); font-weight: 700; }
+.sc-head { position: relative; display: grid; justify-items: center; padding: 6px 0; border: 0; border-left: 1px solid var(--ui-hairline); background: var(--ui-surface); color: var(--ui-text); font: inherit; line-height: 1.25; cursor: pointer; }
+.sc-head span { color: var(--ui-text-2); font-size: 11px; }
+.sc-head strong { font-size: 15px; }
+.sc-head em { color: var(--ui-text-2); font-size: 10px; font-style: normal; font-weight: 700; }
+.sc-head.is-weekend { background: var(--ui-sunken); }
+.sc-head.is-today strong { color: var(--ui-primary); text-decoration: underline; text-underline-offset: 3px; }
+.sc-head:is(.is-day, .is-range) { background: var(--ui-primary-soft); }
+.sc-head.is-day { box-shadow: inset 0 -3px var(--ui-primary); }
+.sc-floor .sc-name { grid-column: 1 / -1; width: max-content; padding: 14px 16px 4px; border: 0; background: none; font-size: 15px; font-weight: 800; }
+.sc-room { border-bottom: 1px solid var(--ui-border); }
+.sc-room-head, .sc-room-head .sc-name { background: var(--ui-sunken); }
+.sc-room-head { min-height: 44px; }
+.sc-room-head .sc-name { justify-content: flex-start; cursor: pointer; }
+.sc-room-head .sc-name span { display: grid; min-width: 0; line-height: 1.3; }
+.sc-room-head .sc-name strong { font-size: 14px; }
+.sc-room-head .lucide { flex: none; width: 16px; height: 16px; transition: transform .15s; }
+.sc-room.is-closed .lucide { transform: rotate(-90deg); }
+.sc-room.is-closed .sc-bed { display: none; }
+.sc-count { display: grid; place-items: center; border-left: 1px solid var(--ui-hairline); color: var(--ui-good); font-size: 12px; font-weight: 700; }
+.sc-count.is-full { color: var(--ui-text-2); }
+.sc-bed .sc-track { height: 42px; border-top: 1px solid var(--ui-hairline); }
+.sc-bed .sc-name { display: grid; align-content: center; justify-content: stretch; gap: 0; line-height: 1.25; border-top: 1px solid var(--ui-hairline); }
+/* A double-decker reads as one piece: no line between the two bunks. */
+.sc-bed:is(.is-lower, .is-upper) .sc-name { box-shadow: inset 4px 0 var(--ui-border-strong); }
+.sc-bed.is-upper :is(.sc-name, .sc-track) { border-top-color: transparent; }
+.sc-cell { position: relative; min-width: 0; margin: 0; padding: 0; border: 0; border-left: 1px solid var(--ui-hairline); background: none; }
+.sc-cell.is-day, .sc-count.is-day { background: color-mix(in srgb, var(--ui-primary) 5%, transparent); }
+.sc-cell:is(.is-maintenance, .is-blocked, .is-held, .is-locked) { background: repeating-linear-gradient(135deg, #e2e6ee 0 5px, #f3f5f9 5px 10px); }
+.sc-cell.is-occupied { background: var(--ui-sunken); }
+button.sc-cell { cursor: pointer; }
+button.sc-cell::after { content: '+'; position: absolute; inset: 5px 3px; display: grid; place-items: center; border-radius: 8px; color: transparent; font-size: 17px; font-weight: 700; }
+button.sc-cell:hover::after { background: var(--ui-good-bg); color: var(--ui-good); }
+button.sc-cell.is-picked::after { content: '✓'; inset: 5px 0; border-radius: 0; background: var(--ui-primary); color: #fff; font-size: 14px; }
+.sc-bar { position: absolute; top: 6px; bottom: 6px; z-index: 1; display: flex; align-items: center; margin: 0 1px; padding: 0 9px; overflow: hidden; border-radius: 9px; background: var(--bar); color: #fff; font-size: 12.5px; font-weight: 700; text-decoration: none; transition: opacity .15s; }
+.sc-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-bar.is-left { color: var(--ui-text); background: #dbe1ea; }
+.sc-bar.cut-left { margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.sc-bar.cut-right { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.sc-bar.is-clash { padding: 0 6px; font-size: 11px; outline: 2px solid #f59e0b; }
+.sc-bar.is-clash.lane-0 { top: 2px; bottom: 22px; }
+.sc-bar.is-clash.lane-1 { top: 22px; bottom: 2px; }
+.sc-bar.is-dim { opacity: .15; }
+.sc-bar:hover { filter: brightness(1.1); }
+.sc-hint { margin: 0; padding: 12px 16px; border-top: 1px solid var(--ui-border); color: var(--ui-text-2); font-size: 13px; }
+.pg-stay-cal :is(.sc-day, .sc-head, .sc-kind, .sc-name, .sc-bar, .sc-agenda button):focus-visible { outline: 3px solid var(--ui-primary); outline-offset: -2px; }
+button.sc-cell:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: -3px; }
+
+/* Dragging */
+.sc-grid { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.sc-bar.is-locked { background: repeating-linear-gradient(135deg, var(--sc-locked) 0 8px, #7d5aa6 8px 16px); }
+.sc-bar { cursor: grab; }
+.sc-grip { position: absolute; top: 0; right: 0; bottom: 0; width: 12px; cursor: ew-resize; }
+.sc-grip::after { content: ''; position: absolute; top: 28%; right: 4px; bottom: 28%; width: 3px; border-radius: 2px; background: currentColor; opacity: .6; }
+.sc-bar:has(.sc-grip) { padding-right: 14px; }
+.is-dragging, .is-dragging * { cursor: grabbing !important; }
+.sc-bar.is-moving { opacity: .35; }
+.sc-ghost { position: absolute; top: 3px; bottom: 3px; z-index: 4; display: flex; align-items: center; padding: 0 8px; overflow: visible; border: 2px solid var(--ui-primary); border-radius: 9px; background: rgba(238, 240, 255, .95); color: var(--ui-primary); font-size: 12px; font-weight: 800; white-space: nowrap; pointer-events: none; box-shadow: var(--ui-shadow-pop); }
+.sc-ghost.is-bad { border-color: var(--ui-bad); background: var(--ui-bad-bg); color: var(--ui-bad); }
+.sc-note { position: fixed; left: 50%; bottom: 28px; z-index: 30; margin: 0; padding: 12px 18px; border-radius: var(--ui-radius); background: var(--ui-good); color: #fff; font-size: 14px; font-weight: 700; opacity: 0; transform: translate(-50%, 12px); transition: opacity .2s, transform .2s; pointer-events: none; }
+.sc-note.is-on { opacity: 1; transform: translate(-50%, 0); }
+.sc-note.is-bad { background: var(--ui-bad); }
+
+/* Side panel: takes the menu's place while booking, locking or moving */
+.sc-side { position: fixed; top: 0; bottom: 0; left: 0; z-index: 60; width: var(--panel, 280px); overflow-y: auto; border-right: 1px solid var(--ui-border); background: var(--ui-surface); }
+/* Only the contents fade in: the panel is solid at once, so the menu never shows through. */
+.sc-side > :is(.sc-quick, dialog:not(:modal)) { animation: sc-in .18s ease-out; }
+.sc-side.is-right { right: 0; left: auto; border-right: 0; border-left: 1px solid var(--ui-border); box-shadow: -12px 0 32px rgba(15, 23, 42, .1); }
+@keyframes sc-in { from { opacity: 0; transform: translateX(-14px); } }
+.sc-side:not(:has(> #scQuick:not([hidden]), > dialog[open])) { display: none; }
+/* Only a frame for the pop-up kind of guest details, which is drawn on top. */
+.sc-side:has(> dialog:modal) { border: 0; background: none; box-shadow: none; }
+.is-dragging .sc-side { pointer-events: none; }
+.sc-quick { display: flex; flex-direction: column; gap: 18px; min-height: 100%; padding: 0 18px; }
+.sc-quick header, .sc-side dialog:not(:modal) .ui-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 66px; margin: 0 -18px; padding: 10px 18px; border-bottom: 1px solid var(--ui-hairline); }
+.sc-quick h2 { margin: 0; font-size: 18px; font-weight: 800; }
+.sc-sum { display: grid; grid-template-columns: 1fr 1fr; margin: 0; border: 1px solid var(--ui-border); border-radius: 12px; }
+.sc-sum div { min-width: 0; padding: 10px 12px; }
+.sc-sum div + div { border-left: 1px solid var(--ui-border); }
+.sc-sum .sc-sum-beds { grid-column: 1 / -1; border-top: 1px solid var(--ui-border); border-left: 0; }
+.sc-sum dt { color: var(--ui-text-2); font-size: 12px; font-weight: 600; }
+.sc-sum dd { margin: 2px 0 0; font-size: 14.5px; font-weight: 700; overflow-wrap: anywhere; }
+.sc-quick .ui-form { flex: 1; display: flex; flex-direction: column; gap: 14px; }
+.sc-actions { position: sticky; bottom: 0; display: grid; gap: 8px; margin: auto -18px 0; padding: 14px 18px; border-top: 1px solid var(--ui-hairline); background: var(--ui-surface); }
+.sc-side dialog[open]:not(:modal) { position: static; display: flex; flex-direction: column; width: auto; max-width: none; min-height: 100%; max-height: none; margin: 0; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
+.sc-side dialog:not(:modal) .ui-modal-head { margin: 0; }
+.sc-side dialog:not(:modal) .ui-modal-body { padding: 18px; }
+.sc-side dialog:not(:modal) .ui-modal-foot { display: grid; justify-content: stretch; margin-top: auto; padding: 14px 18px; background: none; }
+.sc-side dialog:not(:modal) .ui-modal-foot .ui-btn { width: 100%; }
+.sc-side dialog:not(:modal) .sc-change { margin-top: 0; }
+.sc-move { display: grid; gap: 2px; padding: 12px 14px; border: 2px solid var(--ui-primary); border-radius: 12px; background: var(--ui-primary-soft); color: var(--ui-primary); font-size: 15px; }
+.sc-move span { font-size: 13px; font-weight: 700; }
+.sc-move div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.sc-move.is-bad { border-color: var(--ui-bad); background: var(--ui-bad-bg); color: var(--ui-bad); }
+.is-dragging .sc-move div, .sc-move:not([hidden]) ~ .sc-change { display: none; }
+.sc-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: #eceef4; }
+.sc-modes button { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; border: 0; border-radius: 9px; background: none; color: var(--ui-text-2); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.sc-modes button[aria-pressed="true"] { background: var(--ui-surface); color: var(--ui-text); box-shadow: 0 1px 3px rgba(15, 23, 42, .14); }
+.sc-modes .lucide { width: 16px; height: 16px; }
+.sc-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sc-reasons { display: flex; flex-wrap: wrap; gap: 6px; }
+.sc-reasons button { min-height: 38px; padding: 0 12px; border: 1px solid var(--ui-border-strong); border-radius: 19px; background: var(--ui-surface); color: var(--ui-text-2); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.sc-reasons button[aria-pressed="true"] { border-color: var(--ui-primary); background: var(--ui-primary-soft); color: var(--ui-primary); }
+.sc-change { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--ui-border); }
+.sc-change .ui-field { flex: 1 1 130px; }
+
+/* Booking bar and guest pop-up */
+.pg-stay-cal .rm-book-bar { z-index: 20; }
+.rm-book-bar small { display: block; font-size: 13px; }
+.sc-book-actions { display: flex; gap: 8px; }
+.sc-book-actions .ui-btn { border-color: rgba(255, 255, 255, .5); background: none; color: #fff; }
+.sc-book-actions .ui-btn.primary { border-color: #fff; background: #fff; color: var(--ui-primary); }
+.sc-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 18px; margin: 0; font-size: 14px; }
+.sc-facts dt { color: var(--ui-text-2); }
+.sc-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.pg-stay-cal [hidden] { display: none !important; }
+
+@media (max-width: 1100px) {
+  .sc-quick, .sc-side dialog[open]:not(:modal) { min-height: 0; }
+  .is-dragging .sc-quick { gap: 12px; padding-bottom: 14px; }
+  .sc-side, .sc-side.is-right { top: auto; right: 0; bottom: 0; left: 0; width: auto; border: 0; max-height: 80vh; padding-bottom: env(safe-area-inset-bottom); border-radius: 18px 18px 0 0; box-shadow: 0 -12px 40px rgba(15, 23, 42, .25); }
+  /* Under a dragging finger only the summary shows, so the beds stay in view. */
+  .is-dragging .sc-side :is(.sc-modes, .sc-quick .ui-form, .ui-modal-foot, .sc-change, .ui-icon-btn, .sc-facts dt:nth-of-type(n+5), .sc-facts dd:nth-of-type(n+5)) { display: none; }
+  .sc-day-view { grid-template-columns: minmax(0, 1fr); }
+  .sc-agenda { max-height: none; }
+}
+@media (max-width: 720px) {
+  .sc-quick .ui-btn, .sc-reasons button, .sc-modes button { min-height: 46px; }
+  .sc-note { bottom: calc(90px + env(safe-area-inset-bottom)); width: max-content; max-width: 88vw; }
+  .pg-stay-cal { --sc-name: 92px; }
+  .sc-nav-tools, .sc-nav form { width: 100%; }
+  .sc-nav form > :is(input, select) { flex: 1; min-width: 0; min-height: 44px; font-size: 16px; }
+  .sc-tools .ui-search { flex: 1 1 100%; }
+  .sc-kind { min-height: 44px; }
+  .sc-name { padding: 0 6px 0 10px; }
+  .sc-bed .sc-track { height: 46px; }
+  .sc-nav form > [name="room_type"] { flex-basis: 100%; }
+  .sc-building .rm-floors { flex-wrap: nowrap; overflow-x: auto; }
+  .sc-building .rm-floors button { flex: none; min-height: 44px; }
+  .sc-building .rm-stage:not(.is-flat) { height: 320px; }
+}
+@media (prefers-reduced-motion: reduce) { .sc-bar, .sc-room-head .lucide { transition: none; } }

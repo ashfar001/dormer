@@ -146,3 +146,7 @@
   .pg-fin .fin-chart { height: 200px; }
   .pg-fin .ui-page-head .ui-actions { width: 100%; }
 }
+
+/* Collect payment: guests who still owe */
+.pg-fin details > summary { cursor: pointer; }
+.pg-fin .fin-owing { margin-top: 12px; }

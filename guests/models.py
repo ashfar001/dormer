@@ -227,6 +227,10 @@ class GuestStay(models.Model):
         REJECTED = 'rejected', 'Rejected'
         CHECKED_OUT = 'checked_out', 'Checked-out'
 
+    # Stays that really happened: a check-in still waiting for approval, or one
+    # that was turned away, is not an arrival, a departure or a debt.
+    COUNTED_STATUSES = (Status.APPROVED, Status.CHECKED_OUT)
+
     class PaymentStatus(models.TextChoices):
         UNPAID = 'unpaid', 'Unpaid'
         PARTIAL = 'partial', 'Partial'

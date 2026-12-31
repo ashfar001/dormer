@@ -1,0 +1,41 @@
+{# Who waits, arrives and leaves today; see guests/desk.py. desk-today.js keeps it fresh. #}
+<div class="desk-today" id="deskToday" data-pending="{{ desk.waiting_count }}" data-poll="{% url 'reception:queue_status' %}">
+  <section class="ui-card desk-list{% if desk.waiting_count %} is-urgent{% endif %}" id="queue">
+    <header><h2>Waiting for you</h2><span class="ui-count">{{ desk.waiting_count }}</span></header>
+    {% for session in desk.waiting %}
+    <div class="desk-row">
+      <span class="ui-avatar">{{ session.guest.name|first|default:"G"|upper }}</span>
+      <div>
+        <b>{{ session.guest.name|default:"Guest pending" }}</b>
+        <small>{{ session.mobile_number|default:session.guest.email }}{% if session.stay %} · {{ session.stay.stay_nights }} night{{ session.stay.stay_nights|pluralize }}{% if session.stay.guest_count > 1 %} · {{ session.stay.guest_count }} guests{% endif %}{% endif %} · {% if session.document_count %}ID added{% else %}<em>no ID yet</em>{% endif %}</small>
+      </div>
+      <a class="ui-btn primary sm" href="{% url 'reception:checkin_detail' session.pk %}?bed=1"><i data-lucide="bed-double"></i> Give bed</a>
+    </div>
+    {% empty %}
+    <p class="desk-none"><i data-lucide="check"></i> Nobody is waiting. Guests who scan the QR code appear here by themselves.</p>
+    {% endfor %}
+  </section>
+
+  <section class="ui-card desk-list">
+    <header><h2>Arriving</h2><span class="ui-count">{{ desk.arriving_count }}</span>{% if desk.arriving_count > desk.arriving|length %}<a href="{% url 'bookings:dashboard' %}">See all</a>{% endif %}</header>
+    {% for booking in desk.arriving %}{% include "guests/partials/arrival_row.html" with today=desk.today %}{% empty %}
+    <p class="desk-none"><i data-lucide="check"></i> No booked guest is expected today.</p>
+    {% endfor %}
+  </section>
+
+  <section class="ui-card desk-list">
+    <header><h2>Leaving</h2><span class="ui-count">{{ desk.leaving_count }}</span>{% if desk.overdue_count %}<span class="ui-tag bad">{{ desk.overdue_count }} late</span>{% endif %}{% if desk.leaving_count > desk.leaving|length %}<a href="{% url 'reception:active_stays' %}">See all</a>{% endif %}</header>
+    {% for stay in desk.leaving %}
+    <div class="desk-row">
+      <span class="ui-avatar">{{ stay.guest.name|first|upper }}</span>
+      <div>
+        <b><a href="{% url 'reception:stay_detail' stay.pk %}">{{ stay.guest.name }}</a></b>
+        <small>{{ stay.bed_label|default:"No bed" }} · {% if stay.checkout_date < desk.today %}<em class="is-late">{{ stay.late_nights }} night{{ stay.late_nights|pluralize }} late</em>{% else %}today{% endif %} · {% if stay.owes > 0 %}<em>owes ₹{{ stay.owes }}{% if stay.late_nights %} + late nights{% endif %}</em>{% elif stay.late_nights %}<em>late nights to pay</em>{% else %}paid{% endif %}</small>
+      </div>
+      <span class="ui-row">{% include "guests/partials/whatsapp_button.html" with url=stay.whatsapp.url title=stay.whatsapp.label %}<a class="ui-btn sm" href="{% url 'reception:stay_detail' stay.pk %}?open_checkout=1"><i data-lucide="log-out"></i> Checkout</a></span>
+    </div>
+    {% empty %}
+    <p class="desk-none"><i data-lucide="check"></i> No checkout is due.</p>
+    {% endfor %}
+  </section>
+</div>

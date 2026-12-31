@@ -98,6 +98,7 @@
 .ui-card.flush { padding: 0; gap: 0; overflow: hidden; }
 .ui-card.flush > .ui-card-head { padding: 16px 20px; border-bottom: 1px solid var(--ui-hairline); }
 .ui-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ui-card-head > .ui-tag { flex: none; }
 .ui-card-head h2, .ui-card-head h3 { color: var(--ui-text); font-size: 15px; font-weight: 700; }
 .ui-card-head p { margin-top: 2px; color: var(--ui-muted); font-size: 12px; }
 .ui-card-head a:not(.ui-btn) { display: inline-flex; align-items: center; gap: 4px; color: var(--ui-primary); font-size: 12px; font-weight: 700; text-decoration: none; white-space: nowrap; }
@@ -153,7 +154,8 @@ a.ui-kpi:hover { background: #fafbfe; }
 .ui-alert.info { border-color: #cddcff; background: var(--ui-info-bg); color: #1e3a8a; }
 
 /* Tables */
-.ui-table-wrap { overflow-x: auto; }
+/* relative: hidden labels in a wide table must scroll with it, not widen the page */
+.ui-table-wrap { position: relative; overflow-x: auto; }
 .ui-card > .ui-table-wrap { margin: 0 -20px; }
 .ui-card.flush > .ui-table-wrap { margin: 0; }
 .ui-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -242,7 +244,7 @@ dialog.ui-modal::backdrop { background: rgba(15, 23, 42, .45); backdrop-filter: 
 .ui-modal-head h2 { margin: 0; font-size: 17px; font-weight: 800; }
 .ui-modal-head p { margin: 4px 0 0; color: var(--ui-muted); font-size: 13px; }
 .ui-modal-body { display: grid; gap: 14px; padding: 4px 20px 16px; }
-.ui-modal-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--ui-hairline); background: #fafbfd; }
+.ui-modal-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--ui-hairline); background: #fafbfd; position: sticky; bottom: 0; z-index: 5; }
 
 @media (max-width: 1100px) {
   .ui-grid.cols-3, .ui-grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -403,6 +405,7 @@ dialog.ds-confirm-modal .button.primary { border-color: var(--ui-primary); backg
 @media (max-width: 720px) {
   .ui-tabs { display: flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .ui-tabs::-webkit-scrollbar { display: none; }
+  .ui-tabs a, .ui-tabs button { flex: none; }
 }
 
 /* app.css sets a global heavy label weight; keep kit labels consistent everywhere. */
@@ -451,3 +454,122 @@ body .ui-label { font-weight: 700; color: var(--ui-text-2); }
 .guest-type-note[hidden] { display: none; }
 .guest-type-note svg { flex: none; width: 16px; height: 16px; }
 .ui-field[hidden], .ci-label[hidden] { display: none; }
+
+/* A page shown inside an overlay of another page: no menus around it. */
+.app-shell.is-panel { display: block; min-height: 0; }
+.app-shell.is-panel .workspace { width: auto; max-width: none; margin: 0; padding: 0; }
+.app-shell.is-panel .workspace .content { width: auto; max-width: none; margin: 0; padding: 16px 16px 84px; }
+.app-shell.is-panel .content :is(.ui-page, .pg-form-card, form.ds-form) { width: auto; max-width: none; margin-inline: 0; padding-inline: 0; }
+.is-panel .ui-form-actions { position: fixed; right: 0; bottom: 0; left: 0; z-index: 10; padding: 12px 16px; border-top: 1px solid var(--ui-border); background: var(--ui-surface); }
+
+/* Full booking form in an overlay (booking-form.js) */
+dialog.bk-full { width: min(980px, calc(100vw - 32px)); height: min(900px, calc(100vh - 40px)); overflow: hidden; }
+dialog.bk-full[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.bk-full .ui-modal-head { border-bottom: 1px solid var(--ui-hairline); }
+.bk-full :is(iframe, .bk-loading) { grid-area: 2 / 1; }
+.bk-full iframe { width: 100%; height: 100%; border: 0; background: var(--ui-bg); }
+.bk-full.is-loading iframe { visibility: hidden; }
+.bk-loading { margin: 0; padding: 40px 20px; color: var(--ui-text-2); text-align: center; }
+.bk-full:not(.is-loading) .bk-loading { display: none; }
+@media (max-width: 720px) {
+  dialog.bk-full { width: 100vw; max-width: none; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+}
+
+/* On a phone a wide table becomes one block per row, so nothing (least of all
+   the buttons at the end) is hidden off to the side. app.js adds is-stack and
+   the data-label of each cell. */
+@media (max-width: 640px) {
+  .ui-table.is-stack, .ui-table.is-stack tbody, .ui-table.is-stack tr, .ui-table.is-stack td { display: block; width: auto; min-width: 0; }
+  .ui-table.is-stack thead { display: none; }
+  .ui-table.is-stack tbody tr { padding: 12px 16px; border-bottom: 1px solid var(--ui-hairline); }
+  .ui-table.is-stack tbody tr:last-child { border-bottom: 0; }
+  .ui-page .ui-table.is-stack td { position: relative; min-height: 28px; max-width: none; padding: 4px 0 4px 38%; border: 0; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+  .ui-table.is-stack td:not(.is-wide) .ui-row { justify-content: flex-end; }
+  .ui-table.is-stack td::before { content: attr(data-label); position: absolute; left: 0; top: 5px; max-width: 36%; color: var(--ui-muted); font-size: 12px; font-weight: 600; text-align: left; }
+  .ui-page .ui-table.is-stack td.is-wide { padding-left: 0; text-align: left; }
+  .ui-table.is-stack td.is-wide::before { content: none; }
+  .ui-table.is-stack .row-actions { flex-wrap: wrap; justify-content: flex-start; margin-top: 4px; }
+  .ui-table.is-stack .row-actions .ui-btn { min-height: 38px; }
+}
+
+/* On wider screens a long table may still scroll sideways: the buttons of each
+   row stay in view on the right edge. */
+@media (min-width: 641px) {
+  .ui-table td:last-child:has(.row-actions, form, .ui-btn, .ui-icon-btn) {
+    position: sticky; right: 0; z-index: 1; background: var(--ui-surface); box-shadow: -10px 0 10px -10px rgba(15, 23, 42, .14);
+  }
+  .ui-table tbody tr:hover td:last-child:has(.row-actions, form, .ui-btn, .ui-icon-btn) { background: #fafbfe; }
+  /* an open menu must sit above the rows below it */
+  .ui-table td:last-child:has(details[open], .action-dropdown-menu.open) { z-index: 3; }
+}
+
+/* Room under the page for the round scan button, so it never sits on Save. */
+@media (max-width: 720px) {
+  .app-shell:has(.fab-action):not(.staff-shell) .content { padding-bottom: 156px; }
+}
+
+/* UPI payment QR (finance/partials/upi_qr.html) and WhatsApp buttons */
+.upi-qr { display: grid; justify-items: start; gap: 8px; }
+.upi-qr:not(:has(> :not([hidden]))) { display: none; }
+.upi-qr figure { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 18px; width: 100%; margin: 0; padding: 12px; border: 1px solid var(--ui-border); border-radius: 12px; background: #fff; }
+.upi-qr [hidden], #scGuestChat[hidden] { display: none !important; }
+.upi-qr img { display: block; width: 220px; max-width: 100%; height: auto; image-rendering: pixelated; }
+.upi-qr figcaption { display: grid; gap: 3px; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.upi-qr figcaption strong { font-size: 22px; font-weight: 800; }
+.upi-qr figcaption small { max-width: 220px; margin-top: 4px; color: var(--ui-muted); font-size: 12px; }
+.ui-icon-btn.wa-btn { color: #128c4b; }
+
+/* ───────── Today at the desk (guests/partials/desk_*.html) ───────── */
+.desk-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.desk-actions a { display: flex; align-items: center; gap: 13px; min-height: 74px; padding: 12px 16px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-surface); box-shadow: var(--ui-shadow); color: var(--ui-text); text-decoration: none; }
+.desk-actions a:hover { border-color: var(--ui-primary); }
+.desk-actions a:focus-visible { outline: none; box-shadow: var(--ui-focus-ring); }
+.desk-actions .lucide { flex: none; width: 24px; height: 24px; color: var(--ui-primary); }
+.desk-actions span { display: grid; gap: 1px; min-width: 0; }
+.desk-actions b { font-size: 15px; font-weight: 800; line-height: 1.2; }
+.desk-actions small { color: var(--ui-text-2); font-size: 12.5px; }
+.desk-actions .is-main { border-color: var(--ui-primary); background: var(--ui-primary); }
+.desk-actions .is-main :is(b, small, .lucide) { color: #fff; }
+
+.desk-today { display: grid; gap: 16px; align-items: start; min-width: 0; }
+.desk-list { display: grid; gap: 0; padding: 6px 18px 8px; }
+.desk-list.is-urgent { border-color: var(--ui-warn); }
+.desk-list > header { display: flex; align-items: center; gap: 9px; min-height: 48px; }
+.desk-list h2 { font-size: 16px; font-weight: 800; }
+.desk-list > header > a { margin-left: auto; padding: 8px 0; font-size: 13px; font-weight: 700; }
+.desk-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--ui-hairline); }
+.desk-row .ui-avatar { width: 36px; height: 36px; }
+.desk-row > div { display: grid; gap: 2px; min-width: 0; }
+.desk-row b { overflow: hidden; font-size: 14.5px; text-overflow: ellipsis; white-space: nowrap; }
+.desk-row b a { color: inherit; text-decoration: none; }
+.desk-row b a:hover { text-decoration: underline; }
+.desk-row small { color: var(--ui-text-2); font-size: 12.5px; line-height: 1.4; }
+.desk-row em { color: var(--ui-warn); font-style: normal; font-weight: 700; }
+.desk-row em.is-late { color: var(--ui-bad); }
+.desk-row .ui-row { flex-wrap: nowrap; }
+.desk-none { display: flex; align-items: center; gap: 8px; margin: 0; padding: 12px 0 14px; border-top: 1px solid var(--ui-hairline); color: var(--ui-text-2); font-size: 13.5px; }
+.desk-none .lucide { flex: none; width: 16px; height: 16px; color: var(--ui-good); }
+@media (max-width: 1100px) { .desk-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) {
+  .desk-actions { gap: 8px; }
+  .desk-actions a { flex-direction: column; align-items: flex-start; gap: 8px; padding: 13px 14px; }
+  .desk-list { padding: 4px 14px 6px; }
+  .desk-row { gap: 10px; }
+  .desk-row .ui-btn, .desk-row .ui-icon-btn { min-height: 42px; }
+}
+
+/* Nights shortcuts next to check-in / checkout dates (app.js) */
+.stay-nights { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.stay-nights button { min-width: 44px; height: 38px; padding: 0 12px; border: 1px solid var(--ui-border-strong); border-radius: 10px; background: var(--ui-surface); color: var(--ui-text); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.stay-nights button[aria-pressed="true"] { border-color: var(--ui-primary); background: var(--ui-primary); color: #fff; }
+.stay-nights span { color: var(--ui-text-2); font-size: 13px; }
+
+.desk-find { display: flex; gap: 10px; }
+.desk-find .ui-search { min-width: 0; }
+.desk-find .ui-search input { height: 52px; padding-left: 44px; border-radius: 14px; font-size: 17px; }
+.desk-find .ui-search .lucide { left: 15px; width: 19px; height: 19px; }
+.desk-find .ui-btn { min-height: 52px; }
+.desk-list > .ui-btn { justify-self: start; margin: 0 0 12px; }
+.checkin-no-id { align-items: center; }
+.checkin-no-id .ui-btn { flex: none; margin-left: auto; white-space: nowrap; }
+.ui-sub a { color: var(--ui-primary); font-weight: 700; }

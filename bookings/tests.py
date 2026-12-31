@@ -107,7 +107,7 @@ class BookingLifecycleTests(TestCase):
         self.client.login(username='desk', password='pass12345')
         response = self.client.post(reverse('bookings:start_checkin', args=[self.booking.pk]))
         session = GuestCheckinSession.objects.get(booking=self.booking)
-        self.assertRedirects(response, reverse('reception:checkin_detail', args=[session.pk]))
+        self.assertRedirects(response, reverse('reception:checkin_detail', args=[session.pk]) + '?bed=1')
 
     def test_dashboard_renders(self):
         self.client.login(username='desk', password='pass12345')
@@ -180,5 +180,11 @@ class NewBookingGuestTests(TestCase):
 
     def test_form_page_offers_both_guest_options(self):
         response = self.client.get(reverse('bookings:add_booking'))
-        self.assertContains(response, 'Existing guest')
-        self.assertContains(response, 'New guest')
+        self.assertContains(response, 'data-suggest')          # known guests while typing
+        self.assertContains(response, 'Name not known yet')
+        self.assertEqual(response.context['form']['check_in_date'].value(), timezone.localdate().isoformat())
+
+    def test_known_name_and_number_reuse_the_guest(self):
+        self._post(guest_mode='new', new_guest_name='returning guest', new_guest_mobile='+91 90000 00001')
+        self.assertEqual(Booking.objects.get().guest, self.existing)
+        self.assertEqual(Guest.objects.count(), 1)

@@ -4,7 +4,7 @@
 <div class="ui-page pg-form pg-prop-form">
   <header class="ui-page-head">
     <div>
-      <a class="ui-back" href="{% url 'properties:stay_calendar' %}#bed-management"><i data-lucide="arrow-left"></i> Back to rooms &amp; beds</a>
+      <a class="ui-back" href="{% url 'properties:edit_map' %}?room={{ room.pk|default:form.instance.pk|default:'' }}"><i data-lucide="arrow-left"></i> Back to Room Map</a>
       <p class="ui-eyebrow">Rooms &amp; Beds</p>
       <h1>{{ title }}</h1>
       
@@ -15,7 +15,7 @@
       {% csrf_token %}
       {% include "core/partials/form_fields.html" %}
       <div class="ui-form-actions">
-        <a class="ui-btn subtle" href="{% url 'properties:stay_calendar' %}#bed-management">Cancel</a>
+        <a class="ui-btn subtle" href="{% url 'properties:edit_map' %}?room={{ room.pk|default:form.instance.pk|default:'' }}">Cancel</a>
         <button class="ui-btn primary" type="submit"><i data-lucide="door-open"></i> Save room</button>
       </div>
     </form>

@@ -220,7 +220,7 @@ def _apply_date_filter(queryset, date_field, exact_date, date_from, date_to, mon
 def _date_in_range(value, exact_date, date_from, date_to, month):
     if value is None:
         return False
-    d = value.date() if hasattr(value, 'date') else value
+    d = timezone.localdate(value) if hasattr(value, 'date') else value
     if exact_date:
         return d == exact_date
     if date_from or date_to:

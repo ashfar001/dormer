@@ -86,7 +86,7 @@
             <td>{{ record.property.name }}</td>
             <td class="pg-att-nowrap">{{ record.clock_in_at|time:"h:i A"|default:"-" }}</td>
             <td class="pg-att-nowrap">{% if record.clock_out_at %}{{ record.clock_out_at|time:"h:i A" }}{% elif record.clock_in_at %}<span class="ui-tag warn">Open</span>{% else %}-{% endif %}</td>
-            <td class="num">{% if record.hours_worked %}{{ record.hours_worked|floatformat:1 }}{% else %}-{% endif %}</td>
+            <td class="num">{% if record.hours_worked %}{{ record.hours_worked|floatformat:1 }}{% else %}-{% endif %}{% if record.needs_review %} <span class="ui-tag warn">To confirm</span>{% endif %}</td>
             <td class="table-actions"><div class="row-actions"><a class="ui-btn sm review-button" href="{% url 'attendance:edit_record' record.pk %}"><i data-lucide="pencil"></i> Edit</a></div></td>
           </tr>
         {% empty %}

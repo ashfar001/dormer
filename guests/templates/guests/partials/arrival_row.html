@@ -1,0 +1,13 @@
+{# One booked guest with the button that checks them in. Needs `booking` and `today`. #}
+<div class="desk-row">
+  <span class="ui-avatar">{{ booking.guest.name|first|default:"?"|upper }}</span>
+  <div>
+    <b>{{ booking.guest.name|default:"Guest name missing" }}</b>
+    <small>{% if booking.check_in_date < today %}<em class="is-late">Expected {{ booking.check_in_date|date:"j M" }}</em> · {% elif booking.check_in_date > today %}From {{ booking.check_in_date|date:"j M" }} · {% endif %}{% for bed in booking.beds.all %}{{ bed.room.name }} / {{ bed.label }}{% if not forloop.last %}, {% endif %}{% empty %}No bed chosen{% endfor %} · until {{ booking.checkout_date|date:"j M" }}{% if booking.guest_count > 1 %} · {{ booking.guest_count }} guests{% endif %}</small>
+  </div>
+  {% if booking.guest %}
+  <form method="post" action="{% url 'bookings:start_checkin' booking.pk %}">{% csrf_token %}<button class="ui-btn primary sm" type="submit"><i data-lucide="log-in"></i> Check in</button></form>
+  {% else %}
+  <a class="ui-btn primary sm" href="{% url 'reception:desk_checkin_details' %}?booking_id={{ booking.pk }}"><i data-lucide="log-in"></i> Check in</a>
+  {% endif %}
+</div>

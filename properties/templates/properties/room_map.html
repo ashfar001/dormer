@@ -1,0 +1,57 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Room Map - Dormer PMS{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'core/css/pages/room-map.css' %}">{% endblock %}
+{% block content %}
+<div class="ui-page pg-room-map" id="roomMapPage" data-csrf="{{ csrf_token }}" data-map="{% url 'properties:map_data' %}" data-book="{% url 'bookings:add_booking' %}" data-status="{% url 'properties:bulk_set_bed_status' %}" data-lock="{% url 'properties:add_lock' %}" data-unlock="{% url 'properties:delete_lock' 0 %}"{% if can_edit_layout %} data-edit="{% url 'properties:edit_map' %}"{% endif %}>
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Rooms &amp; Beds</p>
+      <h1>Room Map</h1>
+      <p class="ui-sub">Touch a room, then touch beds to book, lock or mark them.</p>
+    </div>
+    <div class="ui-actions">
+      {% if can_edit_layout %}{% include "properties/partials/map_tabs.html" with tab='map' %}{% endif %}
+      <a class="ui-btn" href="{% url 'properties:stay_calendar' %}"><i data-lucide="calendar-range"></i> Stay Calendar</a>
+    </div>
+  </header>
+
+  {% if has_rooms %}
+    {% if needs_floors and can_edit_layout %}<p class="ui-alert info"><i data-lucide="layers"></i> <span>Some rooms have no floor yet. <a href="{% url 'properties:edit_map' %}">Add your floors and put each room on one</a>.</span></p>{% endif %}
+    <section class="ui-card">
+      <form class="rm-dates" id="roomMapDates">
+        <label>From<input type="date" name="start" value="{{ start|date:'Y-m-d' }}" required></label>
+        <label>To<input type="date" name="end" value="{{ end|date:'Y-m-d' }}" required></label>
+      </form>
+    </section>
+    <section class="ui-card"><div id="roomMap"></div></section>
+
+    <div class="rm-book-bar" id="roomMapBar" hidden>
+      <strong id="roomMapCount"></strong>
+      <span class="rm-bar-tools">
+        <button class="ui-btn" type="button" id="roomMapMark">Mark as…</button>
+        <button class="ui-btn" type="button" id="roomMapLock">Lock</button>
+        <a class="ui-btn primary" id="roomMapBook" href="#">Book</a>
+      </span>
+    </div>
+
+    <dialog class="ui-modal" id="rmBed" aria-labelledby="rmBedTitle">
+      <div class="ui-modal-head"><div><h2 id="rmBedTitle"></h2><p id="rmBedInfo"></p></div><button type="button" class="ui-icon-btn" data-close aria-label="Close"><i data-lucide="x"></i></button></div>
+      <div class="ui-modal-body">
+        <p class="rm-say is-bad" id="rmBedError" role="alert" hidden></p>
+        <div class="rm-marks" id="rmMarks" role="group" aria-label="Mark as">{% for value, label in marks %}<button class="ui-btn" type="button" value="{{ value }}">{{ label }}</button>{% endfor %}</div>
+        <form class="ui-form" id="rmLockForm"><label class="ui-field">Reason (optional)<input name="reason" maxlength="120" placeholder="For example: painting"></label><button class="ui-btn primary">Lock</button></form>
+      </div>
+      <div class="ui-modal-foot" id="rmBedFoot"><button class="ui-btn" type="button" id="rmUnlock">Unlock</button><a class="ui-btn primary" id="rmBedOpen" href="#">Open</a></div>
+    </dialog>
+  {% else %}
+    <section class="ui-card"><div class="ui-empty"><i data-lucide="door-open"></i><strong>No rooms yet</strong><span>{% if can_edit_layout %}<a href="{% url 'properties:edit_map' %}">Add your first floor and room</a> to see them here.{% else %}Ask a manager to add the rooms.{% endif %}</span></div></section>
+  {% endif %}
+</div>
+{% endblock %}
+{% block extra_scripts %}
+{% if has_rooms %}
+{% include "properties/partials/room_map_scripts.html" %}
+<script src="{% static 'core/js/room-map-page.js' %}"></script>
+{% endif %}
+{% endblock %}

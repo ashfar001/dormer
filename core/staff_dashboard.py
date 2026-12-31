@@ -26,7 +26,8 @@ from django.utils import timezone
 from accounts.permissions import ADMIN_ROLES, Role
 from attendance.models import AttendanceRecord
 from finance.models import Payment
-from guests.models import GuestCheckinSession, GuestStay, GuestStayNote
+from guests.desk import desk_today
+from guests.models import GuestStay, GuestStayNote
 from inventory.models import InventoryItem
 from properties.models import Bed
 
@@ -146,76 +147,30 @@ def _action(icon, tone, label, url):
     return {'icon': icon, 'tone': tone, 'label': label, 'url': url}
 
 
-def _reception_blocks(scoped, today):
-    """Tasks + alerts a receptionist can actually act on, each backed by a
-    live count so an empty queue simply drops the row."""
-    sessions = scoped(GuestCheckinSession.objects.pending()).filter(
-        status=GuestCheckinSession.Status.PENDING_RECEPTION
-    )
-    stays = scoped(GuestStay.objects.select_related('guest', 'bed', 'bed__room'))
-    beds = scoped(Bed.objects.select_related('room'), field='room__property')
-    notes = scoped(
-        GuestStayNote.objects.select_related('stay', 'stay__guest'),
-        field='stay__property',
-    )
-
-    pending = sessions.count()
-    unassigned = stays.filter(status=GuestStay.Status.APPROVED, bed__isnull=True).count()
-    checkouts = stays.filter(checkout_date=today, status=GuestStay.Status.APPROVED).count()
+def _reception_blocks(scoped):
+    """What is left besides the guests themselves: they are listed one by one
+    at the top of the page (guests/desk.py)."""
+    stays = scoped(GuestStay.objects.filter(status=GuestStay.Status.APPROVED))
+    beds = scoped(Bed.objects.all(), field='room__property')
+    unassigned = stays.filter(bed__isnull=True).count()
     cleaning = beds.filter(status=Bed.Status.CLEANING).count()
     maintenance = beds.filter(status=Bed.Status.MAINTENANCE).count()
 
     tasks = []
-    if pending:
-        tasks.append(_task('user-round-plus', 'primary', 'Check-in Guests',
-                           f'{pending} pending', 'high', 'reception:dashboard'))
     if unassigned:
-        tasks.append(_task('bed-double', 'success', 'Room Assignments',
-                           f'{unassigned} pending', 'medium', 'reception:active_stays'))
-    if checkouts:
-        tasks.append(_task('log-out', 'warning', 'Checkouts Due',
-                           f'{checkouts} today', 'high' if checkouts > 3 else 'medium',
-                           'reception:active_stays'))
+        tasks.append(_task('bed-double', 'success', 'Guests without a bed',
+                           f'{unassigned} waiting', 'high', 'reception:active_stays'))
     if cleaning:
-        tasks.append(_task('sparkles', 'warning', 'Room Cleaning Check',
+        tasks.append(_task('sparkles', 'warning', 'Beds to clean',
                            f'{cleaning} bed{"s" if cleaning != 1 else ""}', 'medium', 'core:housekeeping'))
     if maintenance:
-        tasks.append(_task('wrench', 'primary', 'Maintenance Follow-up',
+        tasks.append(_task('wrench', 'primary', 'Beds under repair',
                            f'{maintenance} bed{"s" if maintenance != 1 else ""}', 'low', 'core:maintenance'))
 
     alerts = []
-    overdue = stays.filter(
-        checkout_date__lt=today,
-        status=GuestStay.Status.APPROVED,
-        payment_status__in=[GuestStay.PaymentStatus.UNPAID, GuestStay.PaymentStatus.PARTIAL],
-    ).select_related('guest', 'bed', 'bed__room')
-    first_overdue = overdue.first()
-    if first_overdue is not None:
-        extra = overdue.count() - 1
-        bed = first_overdue.bed
-        where = f'Bed {bed.label}' if bed else 'No bed assigned'
-        detail = (
-            f'{where} · was due {first_overdue.checkout_date:%d %b} · '
-            f'{first_overdue.get_payment_status_display().lower()}'
-        )
-        if extra > 0:
-            detail += f' · +{extra} more like this'
-        alerts.append(_alert(
-            'bell-ring', 'danger',
-            f'Incomplete checkout by {first_overdue.guest.name}',
-            detail, 'Settle', 'reception:active_stays',
-        ))
-    stale = sessions.filter(live_photos__isnull=True).distinct().count()
-    if stale:
-        alerts.append(_alert(
-            'camera-off', 'warning',
-            f'{stale} check-in{"s" if stale != 1 else ""} without a live photo',
-            'Live photos are optional. Capture one from the queue if you want it on file.',
-            'Capture', 'reception:dashboard',
-        ))
     # No `resolved` flag on notes, so "open" means raised against a stay that
     # is still in-house.
-    unresolved = notes.filter(
+    unresolved = scoped(GuestStayNote.objects.all(), field='stay__property').filter(
         note_type=GuestStayNote.NoteType.MAINTENANCE,
         stay__status=GuestStay.Status.APPROVED,
     ).count()
@@ -226,7 +181,7 @@ def _reception_blocks(scoped, today):
             'Rooms flagged by guests or staff are still waiting on a fix.',
             'Review', 'core:maintenance',
         ))
-    return tasks, alerts, {'pending': pending, 'checkouts': checkouts}
+    return tasks, alerts
 
 
 def _inventory_blocks(scoped):
@@ -302,7 +257,15 @@ def _manager_blocks(request, scoped, today):
     absent = max(0, expected - present)
     still_in = records.filter(clock_in_at__isnull=False, clock_out_at__isnull=True).count()
 
+    to_review = AttendanceRecord.objects.filter(needs_review=True)
+    if active is not None:
+        to_review = to_review.filter(property=active)
+    to_review = to_review.count()
+
     tasks = []
+    if to_review:
+        tasks.append(_task('clipboard-check', 'warning', 'Shifts to Confirm',
+                           f'{to_review} waiting', 'high', 'attendance:review'))
     if pending_leave:
         tasks.append(_task('calendar-clock', 'primary', 'Leave Approvals',
                            f'{pending_leave} pending', 'high', 'attendance:leave_requests'))
@@ -336,15 +299,13 @@ def _quick_actions(user, profile):
     actions = []
     if _can(user, profile, 'reception'):
         actions += [
-            _action('qr-code', 'primary', 'QR Check-in', 'reception:desk_qr'),
-            _action('user-round-plus', 'success', 'Verify Queue', 'reception:dashboard'),
+            _action('qr-code', 'primary', 'Guest QR Code', 'reception:desk_qr'),
+            _action('users', 'success', 'Guest Register', 'reception:guest_register'),
         ]
     if _can(user, profile, 'bookings'):
-        actions.append(_action('calendar-plus', 'primary', 'New Walk-in', 'bookings:add_booking'))
-    if _can(user, profile, 'pos'):
-        actions.append(_action('shopping-cart', 'accent', 'Guest Purchase', 'inventory:guest_purchase'))
+        actions.append(_action('calendar-days', 'primary', 'Stay Calendar', 'properties:stay_calendar'))
     if _can(user, profile, 'rooms'):
-        actions.append(_action('bed-double', 'success', 'Room Board', 'properties:rooms_beds'))
+        actions.append(_action('bed-double', 'success', 'Room Map', 'properties:room_map'))
     if _can(user, profile, 'inventory'):
         actions += [
             _action('scan-line', 'primary', 'Scan Inventory', 'inventory:dashboard'),
@@ -424,11 +385,12 @@ def build_context(request, profile):
     hero = _attendance_hero(request, summary['rows'], now, profile)
     tasks, alerts, stats = [], [], {}
 
+    desk = None
     if _can(user, profile, 'reception'):
-        t, a, s = _reception_blocks(scoped, today)
+        desk = desk_today(request)
+        t, a = _reception_blocks(scoped)
         tasks += t
         alerts += a
-        stats |= s
     if _can(user, profile, 'inventory'):
         t, a, s = _inventory_blocks(scoped)
         tasks += t
@@ -487,6 +449,7 @@ def build_context(request, profile):
         'role_label': profile.get_role_display(),
         'role_slug': profile.role,
         'hero': hero,
+        'desk': desk,
         'worked_display': _hm(worked),
         'worked_percent': min(100, round(worked / expected_minutes * 100)) if expected_minutes else 0,
         'expected_hours': EXPECTED_SHIFT_HOURS,

@@ -137,6 +137,7 @@
 /* ───────── Modals ───────── */
 .pg-rd dialog.ui-modal > form { display: block; max-width: none; margin: 0; }
 .pg-rd dialog.ui-modal.rd-modal-xl { width: min(980px, calc(100vw - 32px)); }
+.pg-rd .rd-modal-xl .ui-modal-head { position: sticky; top: 0; z-index: 5; background: var(--ui-surface); }
 .pg-rd .ui-modal-head .ui-icon-btn { flex: none; }
 .pg-rd .ui-modal-head p strong { color: var(--ui-text); }
 .pg-rd .ui-modal-foot .rd-foot-left { margin-right: auto; }

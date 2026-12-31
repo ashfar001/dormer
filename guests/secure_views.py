@@ -2,16 +2,23 @@ from django.contrib.auth.decorators import login_required
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 
+from accounts.permissions import Role, is_global_admin, staff_profile_for
 from audit.utils import log_action
 
 from .models import GuestDocument, GuestLivePhoto
 
 
 def _can_access(user, property_obj):
-    if user.is_superuser:
+    """IDs and photos are for the people who check guests in: the property's
+    front desk and admins. Cleaners, accountants and managers have no need of
+    them."""
+    if is_global_admin(user):
         return True
-    profile = getattr(user, 'staff_profile', None)
-    return bool(profile and profile.property_id == property_obj.id)
+    profile = staff_profile_for(user)
+    return bool(
+        profile and profile.property_id == property_obj.id
+        and profile.role in (Role.RECEPTIONIST, Role.PROPERTY_ADMIN)
+    )
 
 
 @login_required

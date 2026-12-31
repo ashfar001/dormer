@@ -1,31 +1,41 @@
+from collections import Counter
 import base64
+import copy
 import uuid
 from datetime import timedelta
 from io import BytesIO
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
+from django.db import transaction
 from django.db.models import Count, DurationField, ExpressionWrapper, F, Sum
 from django.db.models import Q
 from django.http import FileResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 from PIL import Image, UnidentifiedImageError
 
 from accounts.permissions import Role, is_global_admin, role_required, scope_queryset
 from audit.utils import log_action
 from bookings.models import Booking
+from bookings.services import BOOKING_SOURCE_MAP
+from core.dates import parse_day
 from core.pagination import paginate
 from finance.models import Payment
 from inventory.models import GuestPurchase
+from loyalty.services import spend_by_guest
+from properties.availability import beds_now
+from properties.calendar_views import json_error, read_beds_and_dates
 from properties.models import Bed, Property, Room
 
 from .billing import build_folio, stay_payments, stay_purchases
 from .c_form import validate_c_form_completeness
 from .countries import PURPOSE_OF_VISIT_C_FORM_CHOICES
+from .desk import add_balances, desk_today, expected_arrivals, usual_prices, waiting_checkins
 from .forms import (
     ApprovalForm,
     CheckoutForm,
@@ -36,13 +46,16 @@ from .forms import (
     RejectForm,
     RoomChangeForm,
     StayNoteForm,
+    StayPaymentForm,
     TravelAddressForm,
     TravelPassportForm,
     TravelVisaForm,
 )
+from . import whatsapp
 from .image_utils import compress_image_field
 from .models import DeskUploadLink, Guest, GuestCheckinSession, GuestDocument, GuestFlag, GuestLivePhoto, GuestStay, GuestTravelDetail, document_type_for_id_type, ticket_q
-from .services import approve_checkin, change_room, checkout_stay, extend_stay, reject_checkin, throttled_expire_pending_sessions
+from .phones import same_number
+from .services import approve_checkin, change_room, checkout_stay, extend_stay, reject_checkin, take_stay_payment, throttled_expire_pending_sessions
 # Reused as-is from the guest-facing (QR) upload step — see its docstring in
 # guests/views.py. Desk check-in documents (passport/visa page images) must
 # be saved identically so validate_c_form_completeness can't tell them apart.
@@ -74,7 +87,7 @@ def _scoped_guests(request):
     if active is None and is_global_admin(request.user):
         return queryset
     return queryset.filter(
-        Q(stays__property=active) | Q(checkin_sessions__property=active)
+        Q(stays__property=active) | Q(checkin_sessions__property=active) | Q(bookings__property=active)
     ).distinct()
 
 
@@ -99,28 +112,54 @@ def _scoped_guests(request):
 # actions already work off any session regardless of how it started.
 
 
+def redirect_to_bed(session):
+    """The check-in page with its last step, choosing the bed, already open."""
+    return redirect(f'{reverse("reception:checkin_detail", args=[session.pk])}?bed=1')
+
+
+def _find_guests(request, query):
+    """Guests of this property by name, number (however it is typed), ticket, email or ID."""
+    return _scoped_guests(request).filter(
+        Q(name__icontains=query) | ticket_q(query) | Q(mobile_number__icontains=query) | same_number(query)
+        | Q(email__icontains=query) | Q(id_number__icontains=query))
+
+
 @role_required(*RECEPTION_ROLES, require_property=True)
 def start_desk_checkin(request):
+    """Who is standing at the desk? Expected guests are listed at once; typing
+    looks through everybody (the page fetches itself with ``?q=``)."""
     query = request.GET.get('q', '').strip()
-    guests = Guest.objects.none()
-    reserved_bookings = Booking.objects.none()
+    today = timezone.localdate()
+    context = {'query': query, 'today': today, 'guests': Guest.objects.none()}
     if query:
-        guest_filter = Q(name__icontains=query) | ticket_q(query) | Q(mobile_number__icontains=query) | Q(email__icontains=query) | Q(id_number__icontains=query)
-        guests = _scoped_guests(request).filter(guest_filter).annotate(
-            stay_count=Count('stays', distinct=True),
-        ).order_by('name')[:20]
-
-        booking_filter = Q(guest__name__icontains=query) | Q(guest__mobile_number__icontains=query)
+        context['guests'] = _find_guests(request, query).annotate(
+            stay_count=Count('stays', distinct=True)).order_by('name')[:20]
+        booking_filter = Q(guest__name__icontains=query) | Q(guest__mobile_number__icontains=query) | same_number(query, 'guest__mobile_number')
         if query.isdigit():
             booking_filter |= Q(pk=int(query))
-        reserved_bookings = scope_queryset(request, Booking.objects.select_related('guest')).filter(
-            booking_filter, status=Booking.Status.RESERVED, guest__isnull=False,
-        ).order_by('check_in_date')[:10]
-    return render(request, 'reception/desk_checkin_search.html', {
-        'query': query,
-        'guests': guests,
-        'reserved_bookings': reserved_bookings,
-    })
+        context['reserved_bookings'] = scope_queryset(request, Booking.objects.select_related('guest')).filter(
+            booking_filter, status=Booking.Status.RESERVED, guest__isnull=False, checkout_date__gt=today,
+        ).prefetch_related('beds__room').order_by('check_in_date')[:10]
+        # What was typed is the first thing the new-guest form would ask for.
+        is_number = not any(char.isalpha() for char in query)
+        context['new_guest_query'] = urlencode({'mobile' if is_number else 'name': query})
+    else:
+        context['reserved_bookings'] = expected_arrivals(request)[:20]
+        context['waiting'] = waiting_checkins(request).select_related('guest')[:10]
+    return render(request, 'reception/desk_checkin_search.html', context)
+
+
+@role_required(*RECEPTION_ROLES, require_property=True)
+@require_GET
+def guest_lookup(request):
+    """Known guests while a name or number is being typed on the booking form."""
+    query = request.GET.get('q', '').strip()
+    if len(query) < 3:
+        return JsonResponse({'guests': []})
+    return JsonResponse({'guests': [
+        {'id': guest.pk, 'name': guest.name, 'mobile': guest.mobile_number, 'gender': guest.gender}
+        for guest in _find_guests(request, query).order_by('name')[:6]
+    ]})
 
 
 @role_required(*RECEPTION_ROLES, require_property=True)
@@ -137,11 +176,15 @@ def desk_checkin_details(request):
         )
         existing_guest = booking.guest
     elif guest_id:
-        existing_guest = get_object_or_404(_scoped_guests(request), pk=guest_id)
+        # With "All properties" chosen, any guest on the register can be checked in here.
+        guests = Guest.objects.all() if is_global_admin(request.user) else _scoped_guests(request)
+        existing_guest = get_object_or_404(guests, pk=guest_id)
 
     initial = {
         'check_in_date': timezone.localdate(),
         'checkout_date': timezone.localdate() + timedelta(days=1),
+        'name': request.GET.get('name', ''),
+        'mobile_number': request.GET.get('mobile', ''),
     }
     if existing_guest:
         initial.update({
@@ -168,11 +211,25 @@ def desk_checkin_details(request):
         # silently duplicated, exactly as the QR flow already behaves.
         # An international guest may have no mobile number — match those on
         # email instead, so blank mobiles never merge two different guests.
-        if form.cleaned_data['mobile_number']:
-            guest_lookup = {'mobile_number': form.cleaned_data['mobile_number'], 'id_number': form.cleaned_data['id_number']}
+        mobile = form.cleaned_data['mobile_number']
+        if mobile and not form.cleaned_data['id_number']:
+            guest_lookup = {'pk__in': []}  # families share a number: see same_person below
+        elif mobile:
+            guest_lookup = {'mobile_number': mobile, 'id_number': form.cleaned_data['id_number']}
         else:
             guest_lookup = {'mobile_number': '', 'email__iexact': form.cleaned_data['email']}
-        guest = Guest.objects.filter(**guest_lookup).order_by('-updated_at').first()
+        # The guest picked on the search page stays that guest, also when their
+        # number changes or an ID is added now.
+        guest = existing_guest or Guest.objects.filter(**guest_lookup).order_by('-updated_at').first()
+        if guest is None and mobile:
+            # Same number and name, only the ID differs or was never written down.
+            typed_id = form.cleaned_data['id_number']
+            same_person = Guest.objects.filter(same_number(mobile), name__iexact=form.cleaned_data['name'].strip())
+            if typed_id:
+                same_person = same_person.filter(id_number='')
+            guest = same_person.order_by('-updated_at').first()
+            if guest and not typed_id:
+                form.cleaned_data['id_type'], form.cleaned_data['id_number'] = guest.id_type or form.cleaned_data['id_type'], guest.id_number
         guest_data = {
             'name': form.cleaned_data['name'],
             'mobile_number': form.cleaned_data['mobile_number'],
@@ -230,7 +287,15 @@ def desk_checkin_details(request):
         if matched_booking:
             session.booking = matched_booking
             session.booking_type = matched_booking.booking_type
-            session.save(update_fields=['booking', 'booking_type', 'updated_at'])
+            session.room_price = matched_booking.price
+            session.booking_source = BOOKING_SOURCE_MAP.get(matched_booking.booking_type, 'other')
+            if session.booking_source == 'other':
+                session.booking_source_other = matched_booking.get_booking_type_display()
+            session.save(update_fields=[
+                'booking', 'booking_type', 'room_price', 'booking_source', 'booking_source_other', 'updated_at'])
+            if matched_booking.guest_id is None:
+                matched_booking.guest = guest
+                matched_booking.save(update_fields=['guest'])
 
         stay = GuestStay.objects.create(
             session=session,
@@ -253,8 +318,7 @@ def desk_checkin_details(request):
 
         if guest.requires_c_form:
             return redirect('reception:desk_checkin_travel', pk=session.pk)
-        messages.success(request, f'{guest.name} added — ID upload and live photo are optional; assign a bed to complete check-in.')
-        return redirect('reception:checkin_detail', pk=session.pk)
+        return redirect_to_bed(session)
 
     return render(request, 'reception/desk_checkin_details.html', {
         'form': form,
@@ -350,7 +414,7 @@ def desk_checkin_travel(request, pk):
             messages.success(request, 'Travel details saved. Approve to complete check-in.')
         else:
             messages.warning(request, 'Saved, but still missing: ' + ', '.join(missing_fields))
-        return redirect('reception:checkin_detail', pk=session.pk)
+        return redirect_to_bed(session)
 
     is_complete, missing_fields = validate_c_form_completeness(session)
     return render(request, 'reception/desk_checkin_travel.html', {
@@ -382,33 +446,28 @@ def desk_qr(request):
 @role_required(*RECEPTION_ROLES)
 def dashboard(request):
     throttled_expire_pending_sessions()
-    sessions = _scoped_sessions(request).filter(status=GuestCheckinSession.Status.PENDING_RECEPTION)
     beds = scope_queryset(request, Bed.objects.select_related('room'), field='room__property')
     stays = _scoped_stays(request)
     today = timezone.localdate()
-    bed_counts = {row['status']: row['total'] for row in beds.values('status').annotate(total=Count('id'))}
+    now = beds_now(beds)
+    bed_counts = Counter(now.values())
+    shown_beds = list(beds[:120])
+    for bed in shown_beds:
+        bed.status = now[bed.pk]  # for the page only, never saved
 
-    active_stays = stays.filter(status=GuestStay.Status.APPROVED).order_by('-approved_at')
-    today_checkin_stays = active_stays.filter(check_in_date=today)[:5]
-    today_checkout_stays = active_stays.filter(checkout_date=today)[:5]
     recent_checkouts = stays.filter(
         status=GuestStay.Status.CHECKED_OUT,
     ).order_by('-checked_out_at')[:5]
 
     context = {
-        'sessions': sessions,
-        'beds': beds[:120],
-        'today_checkins': stays.filter(check_in_date=today).count(),
-        'today_checkouts': stays.filter(checkout_date=today, status=GuestStay.Status.APPROVED).count(),
-        'current_guests': active_stays.count(),
-        'pending_room_prices': stays.filter(room_price__isnull=True).exclude(booking_source=GuestCheckinSession.BookingSource.WALK_IN).count(),
+        'desk': desk_today(request),
+        'beds': shown_beds,
+        'today_checkins': stays.filter(check_in_date=today, status__in=GuestStay.COUNTED_STATUSES).count(),
+        'current_guests': stays.filter(status=GuestStay.Status.APPROVED).count(),
         'occupied_beds_count': bed_counts.get(Bed.Status.OCCUPIED, 0),
         'available_beds_count': bed_counts.get(Bed.Status.AVAILABLE, 0),
         'cleaning_beds_count': bed_counts.get(Bed.Status.CLEANING, 0),
-        'today_checkin_stays': today_checkin_stays,
-        'today_checkout_stays': today_checkout_stays,
         'recent_checkouts': recent_checkouts,
-        'active_stays': active_stays[:8],
     }
     total_beds = sum(bed_counts.values())
     context['occupancy_percent'] = round((context['occupied_beds_count'] / total_beds) * 100) if total_beds else 0
@@ -421,7 +480,7 @@ def queue_status(request):
     throttled_expire_pending_sessions()
     sessions = _scoped_sessions(request).filter(status=GuestCheckinSession.Status.PENDING_RECEPTION)
     beds = scope_queryset(request, Bed.objects.select_related('room'), field='room__property')
-    bed_counts = {row['status']: row['total'] for row in beds.values('status').annotate(total=Count('id'))}
+    bed_counts = Counter(beds_now(beds).values())
     return JsonResponse({
         'pending_count': sessions.count(),
         'available_beds_count': bed_counts.get(Bed.Status.AVAILABLE, 0),
@@ -431,7 +490,7 @@ def queue_status(request):
             {
                 'guest': session.guest.name if session.guest else 'Guest pending',
                 'mobile': session.mobile_number,
-                'submitted': session.created_at.strftime('%H:%M'),
+                'submitted': timezone.localtime(session.created_at).strftime('%H:%M'),
                 'status': session.verification_status,
             }
             for session in sessions[:5]
@@ -439,49 +498,32 @@ def queue_status(request):
     })
 
 
-def _bed_picker_rooms(property_obj, guest):
-    """Rooms + beds (every status, not just AVAILABLE) for the visual bed
-    picker on the approval modal — the picker needs to *show* occupied/
-    reserved/maintenance beds for context even though only AVAILABLE ones
-    are selectable, and it needs them grouped by room."""
-    if not guest:
-        return []
-    rooms = Room.objects.filter(
-        property=property_obj, is_active=True,
-        dorm_gender__in=[guest.gender, Room.DormGender.MIXED],
-    ).annotate(
-        available_count=Count('beds', filter=Q(beds__status=Bed.Status.AVAILABLE), distinct=True),
-        total_count=Count('beds', distinct=True),
-    ).prefetch_related('beds').order_by('-available_count', 'name')
-    return [
-        {
-            'id': room.id,
-            'name': room.name,
-            'dorm_gender': room.get_dorm_gender_display(),
-            'total': room.total_count,
-            'available': room.available_count,
-            'beds': [
-                {
-                    'id': bed.id,
-                    'label': bed.label,
-                    'status': bed.status,
-                    'status_display': bed.get_status_display(),
-                }
-                for bed in sorted(room.beds.all(), key=lambda bed: bed.label)
-            ],
-        }
-        for room in rooms if room.total_count
-    ]
+def _map_dates(stay):
+    """Dates a bed is needed for: from today (or arrival) until checkout."""
+    today = timezone.localdate()
+    if stay is None:
+        return today, today + timedelta(days=1)
+    start = max(stay.check_in_date, today)
+    return start, max(stay.checkout_date, start + timedelta(days=1))
 
 
 @role_required(*RECEPTION_ROLES)
 def checkin_detail(request, pk):
-    session = get_object_or_404(_scoped_sessions(request), pk=pk)
+    session = _scoped_sessions(request).filter(pk=pk).first()
+    if session is None:
+        # An old link or a second tab: say what became of it, not "page not found".
+        decided = get_object_or_404(
+            scope_queryset(request, GuestCheckinSession.objects.select_related('stay')), pk=pk)
+        stay = getattr(decided, 'stay', None)
+        messages.info(request, f'This check-in is already {decided.get_status_display().lower()}.')
+        if stay and stay.status in GuestStay.COUNTED_STATUSES:
+            return redirect('reception:stay_detail', pk=stay.pk)
+        return redirect('reception:dashboard')
     # Only match on values that are actually filled in — a blank mobile or ID
     # number must not flag every other guest with the same blank as a duplicate.
     duplicate_filter = Q(pk__in=[])
     if session.mobile_number:
-        duplicate_filter |= Q(mobile_number=session.mobile_number)
+        duplicate_filter |= same_number(session.mobile_number)
     if getattr(session.guest, 'id_number', ''):
         duplicate_filter |= Q(id_number=session.guest.id_number)
     duplicate_guests = Guest.objects.filter(duplicate_filter).exclude(pk=getattr(session.guest, 'pk', None))
@@ -489,6 +531,14 @@ def checkin_detail(request, pk):
     risk_score = min(100, duplicate_guests.count() * 30 + active_flags.count() * 45 + (0 if session.live_photos.exists() else 15))
     risk_label = 'High' if risk_score >= 60 else 'Review' if risk_score >= 20 else 'Low'
     stay = getattr(session, 'stay', None)
+    from integrations.services import suggest_rate
+    suggested_rate = suggest_rate(
+        session.property,
+        timezone.localdate(),
+        room_gender=session.guest.gender if session.guest else '',
+    )
+    # What was filled in when the approval was refused (see approve).
+    retry = request.session.pop(f'approve-{session.pk}', None)
     approval_form = ApprovalForm(
         property=session.property,
         guest=session.guest,
@@ -496,17 +546,13 @@ def checkin_detail(request, pk):
         initial={
             'booking_source': session.booking_source,
             'booking_source_other': session.booking_source_other,
-            'room_price': session.room_price,
+            'room_price': session.room_price if session.room_price is not None else suggested_rate,
+            **(retry or {}),
         },
     )
-    reject_form = RejectForm()
+    reject_form = RejectForm(auto_id='reject_%s')
     document_form = GuestDocumentForm()
-    from integrations.services import suggest_rate
-    suggested_rate = suggest_rate(
-        session.property,
-        timezone.localdate(),
-        room_gender=session.guest.gender if session.guest else '',
-    )
+    map_start, map_end = _map_dates(stay)
     c_form_complete, c_form_missing = (True, []) if not session.guest or not session.guest.requires_c_form else validate_c_form_completeness(session)
     return render(request, 'reception/checkin_detail.html', {
         'session': session,
@@ -524,7 +570,16 @@ def checkin_detail(request, pk):
         'suggested_rate': suggested_rate,
         'c_form_complete': c_form_complete,
         'c_form_missing': c_form_missing,
-        'bed_picker_rooms': _bed_picker_rooms(session.property, session.guest),
+        # Straight to the bed, unless something about this guest has to be read first.
+        'open_bed': bool(stay and session.status in (GuestCheckinSession.Status.ID_UPLOADED, GuestCheckinSession.Status.PENDING_RECEPTION)
+                         and c_form_complete and (retry or (request.GET.get('bed') and not active_flags))),
+        'approval_problem': retry['problem'] if retry else '',
+        'usual_prices': usual_prices(session.property),
+        'preselected_bed_ids': (
+            [int(pk) for pk in [retry['bed'], *retry['extra_beds']] if pk.isdigit()] if retry
+            else list(session.booking.beds.values_list('pk', flat=True)) if session.booking else []),
+        'map_start': map_start,
+        'map_end': map_end,
     })
 
 
@@ -701,15 +756,16 @@ def approve(request, pk):
                 amount_paid=form.cleaned_data.get('amount_paid'),
                 payment_method=form.cleaned_data.get('payment_method'),
             )
-            messages.success(request, 'Check-in approved and bed assigned.')
+            beds = ', '.join(f'{bed.room.name} / {bed.label}' for bed in [form.cleaned_data['bed'], *form.cleaned_data['extra_beds']])
+            messages.success(request, f'{session.guest.name} is checked in: {beds}.')
             return redirect('reception:dashboard')
         except ValidationError as exc:
             if hasattr(exc, 'message_dict'):
                 field, errs = next(iter(exc.message_dict.items()))
                 prefix = '' if field == '__all__' else f'{field.replace("_", " ").capitalize()}: '
-                messages.error(request, f'Could not approve check-in — {prefix}{errs[0]}')
+                problem = f'Could not approve check-in — {prefix}{errs[0]}'
             else:
-                messages.error(request, exc.messages[0])
+                problem = exc.messages[0]
     else:
         def _label(field):
             if field == '__all__':
@@ -717,7 +773,14 @@ def approve(request, pk):
             label = form.fields[field].label
             return (label or field.replace('_', ' ').capitalize()) + ': '
         detail = ' '.join(f'{_label(field)}{" ".join(errs)}' for field, errs in form.errors.items())
-        messages.error(request, f'Could not approve check-in — {detail}')
+        problem = f'Could not approve check-in — {detail}'
+    messages.error(request, problem)
+    # Nothing has to be typed again: the page opens with the same values.
+    request.session[f'approve-{session.pk}'] = {
+        **{name: request.POST.get(name, '')[:500] for name in form.fields if name != 'extra_beds'},
+        'extra_beds': request.POST.getlist('extra_beds')[:50],
+        'problem': problem,
+    }
     return redirect('reception:checkin_detail', pk=session.pk)
 
 
@@ -742,8 +805,8 @@ def guest_register(request):
     nationality_filter = request.GET.get('nationality', '')
     booking_source_filter = request.GET.get('booking_source', '')
     payment_status_filter = request.GET.get('payment_status', '')
-    date_from = request.GET.get('from', '')
-    date_to = request.GET.get('to', '')
+    date_from = parse_day(request.GET.get('from'))
+    date_to = parse_day(request.GET.get('to'))
     pending_sessions = _scoped_sessions(request)
     today = timezone.localdate()
 
@@ -761,14 +824,19 @@ def guest_register(request):
         ).distinct()
     if nationality_filter:
         guests = guests.filter(nationality__icontains=nationality_filter)
+    # One filter() call, so every condition is about the same stay.
+    stay_filters = {}
     if date_from:
-        guests = guests.filter(stays__check_in_date__gte=date_from)
+        stay_filters['stays__check_in_date__gte'] = date_from
     if date_to:
-        guests = guests.filter(stays__checkout_date__lte=date_to)
+        stay_filters['stays__checkout_date__lte'] = date_to
     if booking_source_filter:
-        guests = guests.filter(stays__booking_source=booking_source_filter)
+        stay_filters['stays__booking_source'] = booking_source_filter
     if payment_status_filter:
-        guests = guests.filter(stays__payment_status=payment_status_filter)
+        stay_filters['stays__payment_status'] = payment_status_filter
+        stay_filters['stays__status__in'] = GuestStay.COUNTED_STATUSES
+    if stay_filters:
+        guests = guests.filter(**stay_filters)
 
     if status_filter == 'checked_in':
         guests = guests.filter(stays__status=GuestStay.Status.APPROVED)
@@ -815,15 +883,7 @@ def guest_register(request):
     last_stays_by_guest = {}
     for stay in GuestStay.objects.filter(guest_id__in=guest_ids).order_by('guest_id', '-created_at'):
         last_stays_by_guest.setdefault(stay.guest_id, stay)
-    room_totals = {}
-    for row in Payment.objects.filter(guest_id__in=guest_ids, status=Payment.Status.COLLECTED).values('guest_id').annotate(total=Sum('amount')):
-        room_totals[row['guest_id']] = room_totals.get(row['guest_id'], 0) + (row['total'] or 0)
-    for row in Payment.objects.filter(stay__guest_id__in=guest_ids, status=Payment.Status.COLLECTED).values('stay__guest_id').annotate(total=Sum('amount')):
-        room_totals[row['stay__guest_id']] = room_totals.get(row['stay__guest_id'], 0) + (row['total'] or 0)
-    purchase_totals = {
-        row['guest_id']: row['total'] or 0
-        for row in GuestPurchase.objects.filter(guest_id__in=guest_ids, payment_status=GuestPurchase.PaymentStatus.COLLECTED).values('guest_id').annotate(total=Sum('total'))
-    }
+    spend_totals = spend_by_guest(guest_ids)
 
     # Loyalty eligibility badge — bulk-fetch everything it needs (tiers,
     # booking-source rules, and *completed*-stay counts specifically) once
@@ -849,7 +909,7 @@ def guest_register(request):
         guest.last_stay = last_stays_by_guest.get(guest.pk)
         guest.active_stay = active_stays_map.get(guest.pk)
         guest.pending_session = pending_session_map.get(guest.pk)
-        guest.total_spend = room_totals.get(guest.pk, 0) + purchase_totals.get(guest.pk, 0)
+        guest.total_spend = spend_totals.get(guest.pk, 0)
         # Only meaningful when there's a current stay to redeem it against,
         # and only if this stay's booking source is loyalty-eligible.
         guest.loyalty_tier = None
@@ -926,15 +986,13 @@ def guest_profile(request, pk):
     nights_expr = ExpressionWrapper(F('checkout_date') - F('check_in_date'), output_field=DurationField())
     total_nights_duration = stays_queryset.aggregate(total=Sum(nights_expr))['total']
     total_nights = total_nights_duration.days if total_nights_duration else 0
-    room_revenue = Payment.objects.filter(
-        Q(guest=guest) | Q(stay__guest=guest),
-        status=Payment.Status.COLLECTED,
-    ).aggregate(total=Sum('amount'))['total'] or 0
     purchase_revenue = GuestPurchase.objects.filter(
         guest=guest,
         payment_status=GuestPurchase.PaymentStatus.COLLECTED,
     ).aggregate(total=Sum('total'))['total'] or 0
-    total_revenue = room_revenue + purchase_revenue
+    # A shop sale has its own payment, so take it out of the room figure.
+    total_revenue = spend_by_guest([guest.pk]).get(guest.pk, 0)
+    room_revenue = max(total_revenue - purchase_revenue, 0)
     pending_purchases = GuestPurchase.objects.filter(guest=guest, payment_status=GuestPurchase.PaymentStatus.PENDING)
     pending_purchase_total = pending_purchases.aggregate(total=Sum('total'))['total'] or 0
     outstanding_stays = stays_queryset.filter(
@@ -1003,8 +1061,16 @@ def _scoped_stays(request):
 
 @role_required(*RECEPTION_ROLES)
 def active_stays(request):
-    stays = _scoped_stays(request).filter(status=GuestStay.Status.APPROVED)
-    return render(request, 'reception/active_stays.html', {'stays': paginate(request, stays, per_page=30), 'today': timezone.localdate()})
+    # Whoever has to leave first is on top.
+    stays = _scoped_stays(request).filter(status=GuestStay.Status.APPROVED).order_by('checkout_date', 'pk')
+    query = request.GET.get('q', '').strip()
+    if query:
+        stays = stays.filter(
+            Q(guest__name__icontains=query) | Q(guest__mobile_number__icontains=query) | ticket_q(query, 'guest__')
+            | Q(bed__label__icontains=query) | Q(bed__room__name__icontains=query))
+    page = paginate(request, stays, per_page=30)
+    add_balances(page)
+    return render(request, 'reception/active_stays.html', {'stays': page, 'query': query, 'today': timezone.localdate()})
 
 
 @role_required(*RECEPTION_ROLES)
@@ -1022,13 +1088,20 @@ def stay_detail(request, pk):
 
     # The checkout bill itemizes only what's still owed — purchases already
     # settled at the POS till don't inflate the balance due here.
-    folio = build_folio(stay, purchase_statuses=[GuestPurchase.PaymentStatus.PENDING])
+    in_house = stay.status != GuestStay.Status.CHECKED_OUT
+    folio = build_folio(stay, purchase_statuses=[GuestPurchase.PaymentStatus.PENDING] if in_house else None)
     pending_purchase_totals = folio['purchase_total']
     grand_total = folio['grand_total']
     amount_paid = folio['amount_paid']
     balance_due = folio['balance_due']
     folio_lines = folio['purchase_lines']
     discount_line = folio['discount_line']
+
+    # Checkout charges the nights actually stayed, so its bill is worked out
+    # as if the guest leaves today, not on the planned date.
+    leaving = copy.copy(stay)
+    leaving.checkout_date = timezone.localdate()
+    checkout_folio = build_folio(leaving, purchase_statuses=[GuestPurchase.PaymentStatus.PENDING])
 
     # Loyalty discount eligibility for the checkout modal — recomputed
     # server-side on every load, never trusted from an earlier page render.
@@ -1177,6 +1250,10 @@ def stay_detail(request, pk):
         'grand_total': grand_total,
         'amount_paid': amount_paid,
         'balance_due': balance_due,
+        'whatsapp_messages': whatsapp.stay_messages(stay, balance_due),
+        'leaving': leaving,
+        'checkout_folio': checkout_folio,
+        'checkout_due': max(checkout_folio['balance_due'], 0),
         'documents': documents,
         'live_photos': live_photos,
         'payments': payments,
@@ -1185,8 +1262,8 @@ def stay_detail(request, pk):
         'room_changes': room_changes,
         'timeline': timeline,
         'today': timezone.localdate(),
-        'bed_picker_rooms': _bed_picker_rooms(stay.property, stay.guest),
-        'current_bed_ids': [bed.pk for bed in stay.all_beds],
+        'map_start': _map_dates(stay)[0],
+        'map_end': _map_dates(stay)[1],
     })
 
 
@@ -1207,6 +1284,25 @@ def checkout(request, pk):
 
 @role_required(*RECEPTION_ROLES)
 @require_POST
+def take_payment(request, pk):
+    stay = get_object_or_404(_scoped_stays(request), pk=pk)
+    form = StayPaymentForm(request.POST)
+    if form.is_valid():
+        try:
+            payment = take_stay_payment(
+                stay, form.cleaned_data['amount'], form.cleaned_data['method'], request.user,
+                form.cleaned_data['reference'], request,
+            )
+            messages.success(request, f'₹{payment.amount} received from {stay.guest.name}.')
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+    else:
+        messages.error(request, 'Enter the amount received and how it was paid.')
+    return redirect('reception:stay_detail', pk=stay.pk)
+
+
+@role_required(*RECEPTION_ROLES)
+@require_POST
 def extend_stay_view(request, pk):
     stay = get_object_or_404(_scoped_stays(request), pk=pk)
     form = ExtendStayForm(request.POST)
@@ -1219,6 +1315,28 @@ def extend_stay_view(request, pk):
     else:
         messages.error(request, 'Enter a valid new checkout date.')
     return redirect('reception:stay_detail', pk=stay.pk)
+
+
+@role_required(*RECEPTION_ROLES)
+@require_POST
+def move_stay(request, pk):
+    """Dragging a guest on the Stay Calendar: another bed, or more nights."""
+    stay = get_object_or_404(_scoped_stays(request), pk=pk)
+    current = [bed.pk for bed in stay.all_beds]
+    try:
+        beds, _start, end = read_beds_and_dates(request.POST)
+        if end < stay.checkout_date:
+            raise ValidationError('To end a stay early, open it and check the guest out.')
+        if set(beds) != set(current) and len(current) > 1:
+            raise ValidationError('This party has several beds. Open the stay to move them together.')
+        with transaction.atomic():
+            if end > stay.checkout_date:
+                extend_stay(stay, end, request.user, request)
+            if set(beds) != set(current):
+                change_room(stay, beds[0], request.user, 'Moved on the Stay Calendar', request, extra_to_bed_ids=beds[1:])
+    except ValidationError as exc:
+        return json_error(exc.messages[0])
+    return JsonResponse({'ok': True, 'message': f'{stay.guest.name} updated.'})
 
 
 @role_required(*RECEPTION_ROLES)
@@ -1269,8 +1387,8 @@ def add_stay_note(request, pk):
 def police_verification(request):
     stays = _scoped_stays(request).prefetch_related('guest__documents', 'guest__live_photos')
     query = request.GET.get('q', '')
-    date_from = request.GET.get('from', '')
-    date_to = request.GET.get('to', '')
+    date_from = parse_day(request.GET.get('from'))
+    date_to = parse_day(request.GET.get('to'))
     if query:
         stays = stays.filter(
             Q(guest__name__icontains=query)
@@ -1432,7 +1550,7 @@ def invoice_pdf(request, pk):
             if y < 100:
                 p.showPage()
                 y = height - 50
-            date_str = payment.paid_at.strftime('%d %b %Y %H:%M')
+            date_str = timezone.localtime(payment.paid_at).strftime('%d %b %Y %H:%M')
             draw_text(50, y, f"{date_str} - {payment.get_method_display()} - {payment.get_status_display()}")
             draw_right_text(width - 50, y, f"{payment.amount:,.2f}")
             if payment.reference:

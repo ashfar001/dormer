@@ -5,3 +5,10 @@
     <span></span>
   </div>
 </div>
+<script>
+  // The logo greets staff when they open the app, not on every click.
+  try {
+    if (sessionStorage.getItem('shell.opened')) document.getElementById('loadingScreen').remove();
+    else sessionStorage.setItem('shell.opened', '1');
+  } catch (e) { /* storage unavailable */ }
+</script>

@@ -1,0 +1,52 @@
+/* Layout editor (core/js/room-map-edit.js) */
+.me-status { min-height: 20px; margin: 0; font-size: 14px; font-weight: 600; color: var(--ui-text-2); }
+.me-status.is-bad { color: var(--ui-bad); }
+.me-status.is-good { color: var(--ui-good); }
+.me-top, .me-tabs, .me-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.me-top { justify-content: space-between; margin-bottom: 14px; }
+.me-top h2 { margin: 0; font-size: 19px; }
+.me-tabs button { min-height: 40px; padding: 0 14px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-surface); color: var(--ui-text-2); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.me-tabs button[aria-pressed="true"] { border-color: var(--ui-primary); background: var(--ui-primary-soft); color: var(--ui-primary); }
+.me-controls { align-items: end; margin-bottom: 14px; }
+.me-controls label { display: grid; gap: 4px; font-size: 12px; font-weight: 700; }
+.me-controls :is(input, select) { width: auto; height: 40px; padding: 0 10px; border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius-sm); background: var(--ui-surface); color: var(--ui-text); font: inherit; font-size: 14px; }
+.me-controls input[type="number"] { width: 76px; }
+.me-controls .ui-btn { height: 40px; }
+.pg-map-edit [hidden] { display: none !important; }
+.me-scroll { overflow: auto; max-height: 640px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); }
+.me-grid { --cell: 30px; position: relative; width: calc(var(--cols) * var(--cell)); height: calc(var(--rows) * var(--cell)); background-color: var(--ui-surface); background-image: linear-gradient(var(--ui-hairline) 1px, transparent 1px), linear-gradient(90deg, var(--ui-hairline) 1px, transparent 1px); background-size: var(--cell) var(--cell); }
+.me-item { position: absolute; left: calc(var(--x) * var(--cell)); top: calc(var(--y) * var(--cell)); width: calc(var(--w) * var(--cell)); height: calc(var(--h) * var(--cell)); display: grid; place-content: center; box-sizing: border-box; padding: 2px; overflow: hidden; border: 2px solid var(--ui-text-2); border-radius: 4px; background: var(--ui-primary-soft); color: var(--ui-text); font: inherit; font-size: 13px; font-weight: 700; text-align: center; cursor: grab; touch-action: none; user-select: none; }
+.me-item small { display: block; font-weight: 500; }
+.me-item.is-dragging { z-index: 3; cursor: grabbing; box-shadow: var(--ui-shadow-pop); }
+.me-item.is-active { z-index: 2; border-color: var(--ui-primary); outline: 2px solid var(--ui-primary); }
+.me-item.is-bad { border-color: var(--ui-bad); background: var(--ui-bad-bg); }
+.me-item.door-bottom { border-bottom-style: dashed; }
+.me-item.door-top { border-top-style: dashed; }
+.me-item.door-left { border-left-style: dashed; }
+.me-item.door-right { border-right-style: dashed; }
+.me-beds .me-item { background: #dff5ea; }
+.me-beds .me-item.is-bad { background: var(--ui-bad-bg); }
+.pg-map-edit [hidden] { display: none !important; }
+.me-room-views { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; align-items: start; }
+.me-room-views .rm-stage { height: 420px; }
+.me-tabs .me-tab-add { border-style: dashed; color: var(--ui-primary); }
+.me-floor-tools { align-items: center; }
+.me-floor-tools .ui-btn { height: 40px; }
+.me-floor-tools .me-status { margin-left: auto; }
+.me-empty { margin: 14px 0 0; color: var(--ui-text-2); font-size: 14px; }
+#meRoom { scroll-margin-top: 76px; }
+.me-plan { --cell: 26px; }
+.me-room-views > div { min-width: 0; }
+.me-bed-panel { margin-bottom: 14px; padding: 12px 12px 0; border-radius: var(--ui-radius-sm); background: var(--ui-sunken); }
+.me-bed-panel::after { content: ''; display: block; height: 1px; }
+.me-parts { display: flex; gap: 6px; margin-bottom: 10px; }
+.me-parts button { min-height: 40px; padding: 0 14px; border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius-sm); background: var(--ui-surface); color: var(--ui-text-2); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.me-parts button[aria-pressed="true"] { border-color: var(--ui-primary); background: var(--ui-primary-soft); color: var(--ui-primary); }
+.me-tip { margin: 0 0 14px; color: var(--ui-text-2); font-size: 14px; line-height: 40px; }
+.me-room-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+#meName, #meBedName { width: 130px; }
+@media (max-width: 720px) {
+  .me-controls :is(input, select), .me-controls .ui-btn, .me-tabs button, .me-parts button { min-height: 44px; height: auto; }
+  .me-floor-tools .me-status { margin-left: 0; width: 100%; }
+  .me-tip { line-height: 1.4; }
+}

@@ -52,14 +52,14 @@ error into the #status-<property_id> element.
       <button class="ui-btn primary lg block attendance-btn" type="button" data-action="clock-in"
         data-url="{% url 'attendance:clock_in' assignment.property_id %}"
         data-csrf="{{ csrf_token }}" data-status-target="status-{{ assignment.property_id }}"
-        data-confirm="Clock in at {{ assignment.property.name }}?">
+        data-ask="Clock in at {{ assignment.property.name }}?">
         <i data-lucide="log-in"></i> Clock In
       </button>
     {% elif assignment.attendance_mode == 'clock_in_out' and not record.clock_out_at %}
       <button class="ui-btn lg block attendance-btn" type="button" data-action="clock-out"
         data-url="{% url 'attendance:clock_out' assignment.property_id %}"
         data-csrf="{{ csrf_token }}" data-status-target="status-{{ assignment.property_id }}"
-        data-confirm="Clock out of {{ assignment.property.name }}?">
+        data-ask="Clock out of {{ assignment.property.name }}?">
         <i data-lucide="log-out"></i> Clock Out
       </button>
     {% endif %}

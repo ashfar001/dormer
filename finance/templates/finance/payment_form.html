@@ -10,14 +10,28 @@
       <p class="ui-sub">Record a desk payment against a guest or stay.</p>
     </div>
   </header>
+  {% if owing %}
+  <section class="ui-card fin-form-card">
+    <details{% if not chosen and not form.errors %} open{% endif %}>
+    <summary class="ui-card-head"><div><h2>Who still owes</h2><p>Tap a guest to fill in the form.{% if owing_count > owing|length %} Showing {{ owing|length }} of {{ owing_count }}, first to leave on top.{% endif %}</p></div></summary>
+    <div class="fin-owing ui-row">
+      {% for row in owing %}
+        <a class="ui-btn{% if row.stay.pk == chosen %} primary{% endif %}" href="?stay={{ row.stay.pk }}">{{ row.stay.guest.name }}{% if row.stay.bed %} · {{ row.stay.bed.room.name }}/{{ row.stay.bed.label }}{% endif %} · {% if row.stay.room_price is None %}no price yet{% else %}₹{{ row.due }}{% endif %}</a>
+      {% endfor %}
+    </div>
+    </details>
+  </section>
+  {% endif %}
   <section class="ui-card fin-form-card">
     <div class="ui-card-head"><div><h2>Payment details</h2><p>Amount, method and any reference number.</p></div></div>
     <form method="post" class="ds-form ui-form">
       {% csrf_token %}
+      <input type="hidden" name="next" value="{{ back }}">
       {% include "core/partials/form_fields.html" %}
+      {% include "finance/partials/upi_qr.html" with amount_id="id_amount" method_id="id_method" %}
       <div class="ui-form-actions">
-        <a class="ui-btn" href="{% url 'finance:dashboard' %}">Cancel</a>
-        <button class="ui-btn primary" type="submit"><i data-lucide="wallet"></i> Save payment</button>
+        <a class="ui-btn" href="{{ back }}">Cancel</a>
+        <button class="ui-btn primary" type="submit"><i data-lucide="wallet"></i> <span data-upi-received>Save payment</span></button>
       </div>
     </form>
   </section>

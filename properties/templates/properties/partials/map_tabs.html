@@ -1,0 +1,4 @@
+<nav class="rm-tabs" aria-label="Room Map">
+  <a href="{% url 'properties:room_map' %}"{% if tab == 'map' %} aria-current="page"{% endif %}><i data-lucide="map"></i> Map</a>
+  <a id="rmEditTab" href="{% url 'properties:edit_map' %}"{% if tab == 'edit' %} aria-current="page"{% endif %}><i data-lucide="pencil-ruler"></i> Edit rooms &amp; beds</a>
+</nav>

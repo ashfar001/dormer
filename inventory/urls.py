@@ -17,6 +17,7 @@ urlpatterns = [
     path('suppliers/add/', views.add_supplier, name='add_supplier'),
     path('suppliers/<int:pk>/edit/', views.edit_supplier, name='edit_supplier'),
     path('barcode/lookup/', views.barcode_lookup, name='barcode_lookup'),
+    path('barcode/labels/', views.barcode_labels, name='barcode_labels'),
     path('barcode/generate-missing/', views.generate_missing_barcodes, name='generate_missing_barcodes'),
     path('import/', views.import_products, name='import_products'),
     path('import/sample/', views.sample_import_template, name='sample_import_template'),

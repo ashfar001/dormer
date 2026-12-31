@@ -2,6 +2,9 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+# AttendanceRecord has a field called `property`, which hides the builtin.
+property_decorator = property
+
 
 class StaffPropertyAssignment(models.Model):
     class AttendanceMode(models.TextChoices):
@@ -23,6 +26,17 @@ class StaffPropertyAssignment(models.Model):
         return f'{self.staff} @ {self.property} ({self.get_attendance_mode_display()})'
 
 
+class AttendanceRecordQuerySet(models.QuerySet):
+    def open_shifts(self):
+        """Shifts still running. "Single daily check-in" records never get a
+        clock-out, so they are finished the moment they are made."""
+        single = StaffPropertyAssignment.objects.filter(
+            staff=models.OuterRef('staff'), property=models.OuterRef('property'),
+            attendance_mode=StaffPropertyAssignment.AttendanceMode.SINGLE_CHECKIN,
+        )
+        return self.filter(clock_in_at__isnull=False, clock_out_at__isnull=True).exclude(models.Exists(single))
+
+
 class AttendanceRecord(models.Model):
     # A session left open this long gets a push/in-page "are you still
     # there?" nudge, repeated at the same interval until it's closed.
@@ -30,6 +44,13 @@ class AttendanceRecord(models.Model):
     # Past this long open, it's flagged for manager review — almost always
     # a forgotten clock-out at this point, not a real shift.
     FLAG_AFTER_HOURS = 8
+
+    class EndMethod(models.TextChoices):
+        NORMAL = 'normal', 'Ended at the property'
+        AWAY = 'away', 'Ended away from the property'
+        AUTO_LEFT = 'auto_left', 'Ended automatically — left the property'
+        AUTO_TIMEOUT = 'auto_timeout', 'Ended automatically — no location check'
+        MANAGER = 'manager', 'Ended by a manager'
 
     staff = models.ForeignKey('accounts.StaffProfile', on_delete=models.CASCADE, related_name='attendance_records')
     property = models.ForeignKey('properties.Property', on_delete=models.CASCADE, related_name='attendance_records')
@@ -50,6 +71,19 @@ class AttendanceRecord(models.Model):
     # Set once, the first time the open session crosses FLAG_AFTER_HOURS —
     # surfaced to managers on the Records page.
     flagged_at = models.DateTimeField(null=True, blank=True)
+    # db_default keeps an older version of the site able to add shifts.
+    # Latest location-check state only — no location trail is kept.
+    last_inside_at = models.DateTimeField(null=True, blank=True)
+    last_ping_at = models.DateTimeField(null=True, blank=True)
+    outside_since = models.DateTimeField(null=True, blank=True)
+    end_method = models.CharField(max_length=16, choices=EndMethod.choices, blank=True, default='', db_default='')
+    # The leaving time the staff member gave, when the system couldn't be sure.
+    reported_out_at = models.DateTimeField(null=True, blank=True)
+    needs_review = models.BooleanField(default=False, db_default=False)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    objects = AttendanceRecordQuerySet.as_manager()
 
     class Meta:
         # No longer unique per (staff, property, date) — a staff member can
@@ -61,6 +95,17 @@ class AttendanceRecord(models.Model):
 
     def __str__(self):
         return f'{self.staff} @ {self.property} on {self.date}'
+
+    @property_decorator
+    def last_confirmed_at(self):
+        """The last moment we know they were at the property."""
+        return self.last_inside_at or self.clock_in_at
+
+    @property_decorator
+    def awaiting_leave_time(self):
+        """Ended automatically, and the staff member hasn't said when they left."""
+        return bool(self.needs_review and self.reported_out_at is None and self.end_method in (
+            self.EndMethod.AUTO_LEFT, self.EndMethod.AUTO_TIMEOUT))
 
     def hours_open(self):
         """Hours since clock-in for a still-open session, else None."""

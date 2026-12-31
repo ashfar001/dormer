@@ -240,8 +240,8 @@ class ApprovalRuleTests(DormerPMSTestCase):
         self.client.login(username='reception', password='pass12345')
         response = self.client.get(reverse('reception:stay_detail', args=[self.stay.pk]))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'changeRoomVisualGrid')
-        self.assertContains(response, f'"id": {new_bed.pk}')
+        self.assertContains(response, 'changeRoomMap')
+        self.assertContains(response, f'<option value="{new_bed.pk}">')
 
     def test_change_room_view_moves_bed_via_the_hidden_to_bed_field(self):
         new_bed = Bed.objects.create(room=self.mixed_room, label='B')
@@ -447,6 +447,21 @@ class CheckoutBalanceTests(DormerPMSTestCase):
         self.stay.refresh_from_db()
         self.assertEqual(self.stay.checkout_date, timezone.localdate())
 
+    def test_checkout_just_after_midnight_counts_as_the_new_day(self):
+        import datetime
+        from unittest import mock
+
+        # 00:30 in India is still the evening before in UTC.
+        moment = timezone.make_aware(datetime.datetime.combine(
+            timezone.localdate() + datetime.timedelta(days=1), datetime.time(0, 30)))
+        with mock.patch('django.utils.timezone.now', return_value=moment):
+            checkout_stay(self.stay, self.user, {
+                'bed_status': Bed.Status.CLEANING, 'room_price': 1000, 'amount_paid': 1000,
+                'payment_method': 'cash', 'reference': '', 'notes': '',
+            })
+        self.stay.refresh_from_db()
+        self.assertEqual(self.stay.checkout_date, timezone.localdate(moment))
+
 
 class FolioTests(DormerPMSTestCase):
     def setUp(self):
@@ -607,6 +622,7 @@ class GuestRegisterQueryCountTests(DormerPMSTestCase):
         # the loyalty badge: active LoyaltyDiscountTier rows,
         # LoyaltyBookingSourceRule rows, and completed-stay counts. 31 adds
         # the sidebar's Guest POS open-bill badge count (once per page).
+        # One more is the fixed query for the open-shift location check.
         with self.assertNumQueries(31):
             self.client.get(reverse('reception:guest_register'))
 
@@ -2028,7 +2044,7 @@ class DeskCheckinTests(DormerPMSTestCase):
     def test_new_guest_creates_session_marked_as_reception_desk(self):
         response = self.client.post(reverse('reception:desk_checkin_details'), self._details_payload())
         session = GuestCheckinSession.objects.get(mobile_number='9812345670')
-        self.assertRedirects(response, reverse('reception:checkin_detail', args=[session.pk]))
+        self.assertRedirects(response, reverse('reception:checkin_detail', args=[session.pk]) + '?bed=1')
         self.assertEqual(session.checkin_source, GuestCheckinSession.CheckinSource.RECEPTION_DESK)
         self.assertEqual(session.created_by, self.user)
         self.assertTrue(session.otp_verified)
@@ -2260,7 +2276,7 @@ class DeskCheckinTests(DormerPMSTestCase):
             'documents-passport_file': SimpleUploadedFile('passport.jpg', _valid_image_bytes(), content_type='image/jpeg'),
             'documents-visa_file': SimpleUploadedFile('visa.jpg', _valid_image_bytes(), content_type='image/jpeg'),
         })
-        self.assertRedirects(response, reverse('reception:checkin_detail', args=[session.pk]))
+        self.assertRedirects(response, reverse('reception:checkin_detail', args=[session.pk]) + '?bed=1')
 
         session.refresh_from_db()
         self.assertEqual(session.status, GuestCheckinSession.Status.PENDING_RECEPTION)

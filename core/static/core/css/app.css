@@ -2472,13 +2472,7 @@ body {
 .panel,
 .premium-card,
 .room-map-board,
-.room-map-card,
-.pos-barcode-card,
-.pos-search-card,
-.pos-quick-card,
-.pos-cart,
-.pos-products-section,
-.pos-transactions-section {
+.room-map-card {
   border: 1px solid var(--ops-border);
   border-radius: 14px;
   background: #fff;

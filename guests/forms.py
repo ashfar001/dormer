@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django import forms
 from django.core.exceptions import ValidationError
 from django.utils import timezone
@@ -295,19 +297,21 @@ class PassportVisaDocumentForm(forms.Form):
 class ApprovalForm(forms.Form):
     booking_source = forms.ChoiceField(choices=GuestCheckinSession.BookingSource.choices)
     booking_source_other = forms.CharField(max_length=120, required=False, label='Booking source name')
-    room_price = forms.DecimalField(max_digits=10, decimal_places=2, min_value=0, required=False)
+    room_price = forms.DecimalField(label='Price per night', max_digits=10, decimal_places=2, min_value=0, required=False)
     bed = forms.ModelChoiceField(queryset=Bed.objects.none(), label='Primary bed')
     extra_beds = forms.ModelMultipleChoiceField(
         queryset=Bed.objects.none(), required=False, label='Additional beds for this party',
         widget=forms.CheckboxSelectMultiple,
     )
-    payment_status = forms.ChoiceField(choices=GuestStay.PaymentStatus.choices, initial=GuestStay.PaymentStatus.UNPAID)
+    payment_status = forms.ChoiceField(
+        label='Payment now', initial=GuestStay.PaymentStatus.UNPAID,
+        choices=[('unpaid', 'Pays later'), ('paid', 'Paid in full'), ('partial', 'Part paid')])
     amount_paid = forms.DecimalField(
         max_digits=10, decimal_places=2, min_value=0, required=False, label='Amount collected',
         help_text='Leave empty when marking Paid to record the full room charge.',
     )
     payment_method = forms.ChoiceField(choices=Payment.Method.choices, initial=Payment.Method.CASH, required=False)
-    notes = forms.CharField(required=False, widget=forms.Textarea(attrs={'rows': 3}))
+    notes = forms.CharField(required=False, widget=forms.Textarea(attrs={'rows': 2}))
 
     def __init__(self, *args, property=None, guest=None, guest_count=1, **kwargs):
         super().__init__(*args, **kwargs)
@@ -421,6 +425,12 @@ class RoomChangeForm(forms.Form):
                         f'total (currently {total_selected}).'
                     )
         return cleaned
+
+
+class StayPaymentForm(forms.Form):
+    amount = forms.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0.01'))
+    method = forms.ChoiceField(choices=Payment.Method.choices)
+    reference = forms.CharField(max_length=120, required=False)
 
 
 class ExtendStayForm(forms.Form):

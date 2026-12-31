@@ -47,7 +47,7 @@
       <span class="ui-kpi-value">₹{{ month_expenses }}</span>
       <span class="ui-kpi-sub">{{ current_date|date:"F" }} so far</span>
     </div>
-    <a class="ui-kpi" href="{% url 'reception:active_stays' %}">
+    <a class="ui-kpi" href="{% url 'finance:add_payment' %}">
       <span class="ui-kpi-label"><i data-lucide="alarm-clock"></i> Outstanding dues</span>
       <span class="ui-kpi-value">₹{{ outstanding_amount }}</span>
       <span class="ui-kpi-sub">{{ pending_payments }} unpaid/partial stays</span>

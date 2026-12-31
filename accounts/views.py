@@ -24,6 +24,15 @@ def _property_queryset(request):
     return Property.objects.filter(pk=request.active_property.pk)
 
 
+def _editable_profile(request, pk):
+    """A staff member this admin may change. A property admin can't touch the
+    people who run every property."""
+    profiles = scope_queryset(request, StaffProfile.objects.select_related('user'))
+    if not is_global_admin(request.user):
+        profiles = profiles.exclude(role=StaffProfile.Role.SUPER_ADMIN).exclude(user__is_superuser=True)
+    return get_object_or_404(profiles, pk=pk)
+
+
 def _visible_presets(request):
     """Presets scoped to the active property, plus org-wide (property=None)
     templates; global admins with no active property see everything."""
@@ -35,7 +44,7 @@ def _visible_presets(request):
 
 @role_required()
 def add_staff(request):
-    form = StaffCreateForm(request.POST or None, property_queryset=_property_queryset(request))
+    form = StaffCreateForm(request.POST or None, property_queryset=_property_queryset(request), allow_super_admin=is_global_admin(request.user))
     if request.method == 'POST' and form.is_valid():
         user = form.save()
         metadata = {}
@@ -51,10 +60,10 @@ def add_staff(request):
 
 @role_required()
 def edit_staff(request, pk):
-    profile = get_object_or_404(scope_queryset(request, StaffProfile.objects.select_related('user')), pk=pk)
+    profile = _editable_profile(request, pk)
     form = StaffUpdateForm(
         request.POST or None,
-        property_queryset=_property_queryset(request),
+        property_queryset=_property_queryset(request), allow_super_admin=is_global_admin(request.user),
         initial={'role': profile.role, 'property': profile.property_id, 'attendance_enabled': profile.attendance_enabled},
     )
     if request.method == 'POST' and form.is_valid():
@@ -71,7 +80,7 @@ def edit_staff(request, pk):
 @role_required()
 @require_POST
 def deactivate_staff(request, pk):
-    profile = get_object_or_404(scope_queryset(request, StaffProfile.objects.select_related('user')), pk=pk)
+    profile = _editable_profile(request, pk)
     if profile.user_id == request.user.id:
         messages.error(request, "You can't deactivate your own account.")
         return redirect('core:staff')
@@ -83,6 +92,17 @@ def deactivate_staff(request, pk):
 
 
 @role_required()
+@require_POST
+def reactivate_staff(request, pk):
+    profile = _editable_profile(request, pk)
+    profile.user.is_active = True
+    profile.user.save(update_fields=['is_active'])
+    log_action(request, 'staff.reactivated', obj=profile, property=profile.property)
+    messages.success(request, f'{profile.user.username} can sign in again.')
+    return redirect('core:staff')
+
+
+@role_required()
 def staff_presets(request):
     presets = _visible_presets(request).order_by('name')
     return render(request, 'accounts/staff_preset_list.html', {'presets': presets})
@@ -90,7 +110,7 @@ def staff_presets(request):
 
 @role_required()
 def add_staff_preset(request):
-    form = StaffPresetForm(request.POST or None, property_queryset=_property_queryset(request))
+    form = StaffPresetForm(request.POST or None, property_queryset=_property_queryset(request), allow_super_admin=is_global_admin(request.user))
     if request.method == 'POST' and form.is_valid():
         preset = form.save(commit=False)
         preset.created_by = request.user
@@ -104,7 +124,7 @@ def add_staff_preset(request):
 @role_required()
 def edit_staff_preset(request, pk):
     preset = get_object_or_404(_visible_presets(request), pk=pk)
-    form = StaffPresetForm(request.POST or None, instance=preset, property_queryset=_property_queryset(request))
+    form = StaffPresetForm(request.POST or None, instance=preset, property_queryset=_property_queryset(request), allow_super_admin=is_global_admin(request.user))
     if request.method == 'POST' and form.is_valid():
         form.save()
         log_action(request, 'staff_preset.updated', obj=preset, property=preset.property)

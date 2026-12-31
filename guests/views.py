@@ -30,6 +30,7 @@ from .forms import (
 from .image_utils import compress_image_field
 from .models import DeskUploadLink, Guest, GuestCheckinSession, GuestDocument, GuestStay, GuestTravelDetail, document_type_for_id_type
 from .otp_service import check_rate_limit, deliver_otp, generate_otp, set_otp, verify_otp
+from .phones import same_number
 from .passport_scan import check_passport_scan_rate_limit, extract_passport_data
 from .services import throttled_expire_pending_sessions
 
@@ -157,7 +158,7 @@ def guest_details(request):
         messages.error(request, 'Please verify OTP first.')
         return redirect('guests:otp')
 
-    existing_guest = Guest.objects.filter(mobile_number=session.mobile_number).order_by('-updated_at').first()
+    existing_guest = Guest.objects.filter(same_number(session.mobile_number)).order_by('-updated_at').first()
     id_refresh_required = bool(
         existing_guest
         and (
@@ -176,13 +177,20 @@ def guest_details(request):
             'id_type': existing_guest.id_type,
             'id_number': existing_guest.id_number,
         })
+    # Someone who booked ahead shouldn't have to type their dates again.
+    booked = Booking.objects.filter(
+        same_number(session.mobile_number, 'guest__mobile_number'), property=session.property,
+        status=Booking.Status.RESERVED, checkout_date__gt=timezone.localdate(),
+    ).order_by('check_in_date').first()
+    if booked:
+        initial.update(check_in_date=booked.check_in_date, checkout_date=booked.checkout_date, guest_count=booked.guest_count)
     form = GuestDetailsForm(request.POST or None, initial=initial, require_id_number=False)
     if request.method == 'POST' and form.is_valid():
         # The QR flow always has an OTP-verified mobile on the session, even
         # if an international guest cleared the (optional for them) field.
         mobile_number = form.cleaned_data['mobile_number'] or session.mobile_number
         guest = Guest.objects.filter(
-            mobile_number=mobile_number,
+            same_number(mobile_number),
         ).order_by('-updated_at').first()
         guest_data = {
             'name': form.cleaned_data['name'],
@@ -211,8 +219,8 @@ def guest_details(request):
         session.verification_status = 'Details submitted'
         session.save(update_fields=['guest', 'mobile_number', 'status', 'progress', 'room_preference', 'verification_status', 'updated_at'])
         booking = Booking.objects.filter(
+            same_number(guest.mobile_number, 'guest__mobile_number'),
             property=session.property,
-            guest=guest,
             check_in_date=form.cleaned_data['check_in_date'],
             status=Booking.Status.RESERVED,
         ).order_by('-created_at').first()

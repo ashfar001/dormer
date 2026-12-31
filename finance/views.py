@@ -3,18 +3,24 @@ from datetime import timedelta
 
 from django.contrib import messages
 from django.db.models import Sum
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.permissions import Role, role_required, scope_queryset
 from audit.utils import log_action
+from core.dates import parse_day
+from core.navigation import came_from
 from core.pagination import paginate
+from guests.billing import outstanding_balances
 from guests.models import GuestStay
+from guests.services import compute_stay_balance, refresh_payment_status
+from properties.models import Property
 
 from .forms import DailyClosingForm, ExpenseForm, PaymentForm, VoidPaymentForm
 from .models import DailyClosing, Expense, Payment
+from .upi import payment_link, qr_png, read_amount
 
 FINANCE_ROLES = (Role.ACCOUNTANT,)
 
@@ -42,12 +48,7 @@ def dashboard(request):
             payment_status__in=[GuestStay.PaymentStatus.UNPAID, GuestStay.PaymentStatus.PARTIAL],
         ),
     )
-    outstanding_amount = 0
-    for stay in pending_stays:
-        if stay.room_charge_total is None:
-            continue
-        collected = stay.payments.filter(status=Payment.Status.COLLECTED).aggregate(total=Sum('amount'))['total'] or 0
-        outstanding_amount += max(stay.room_charge_total - collected, 0)
+    outstanding_amount = sum(outstanding_balances(pending_stays).values())
 
     closed_today = False
     active_property = getattr(request, 'active_property', None)
@@ -84,25 +85,74 @@ def dashboard(request):
     return render(request, 'finance/dashboard.html', context)
 
 
+def _open_stay(guest, property_obj):
+    """The stay this guest is on right now, or None."""
+    if guest is None:
+        return None
+    return guest.stays.filter(property=property_obj, status=GuestStay.Status.APPROVED).order_by('-approved_at').first()
+
+
 @role_required(*FINANCE_ROLES, require_property=True)
 def add_payment(request):
     property_obj = request.active_property
-    form = PaymentForm(request.POST or None, property=property_obj)
+    owing = GuestStay.objects.filter(
+        property=property_obj, status=GuestStay.Status.APPROVED,
+        payment_status__in=[GuestStay.PaymentStatus.UNPAID, GuestStay.PaymentStatus.PARTIAL],
+    ).select_related('guest', 'bed__room').order_by('checkout_date')
+    next_to_leave = list(owing[:12])
+    due = outstanding_balances(next_to_leave)
+    # ?stay= opens the form already filled in for that guest.
+    initial = {}
+    chosen = request.GET.get('stay', '')
+    if chosen.isdigit():
+        stay = GuestStay.objects.filter(property=property_obj, pk=chosen, status__in=GuestStay.COUNTED_STATUSES).first()
+        if stay:
+            balance = compute_stay_balance(stay)[2]
+            initial = {'guest': stay.guest_id, 'stay': stay.pk, 'amount': balance if balance > 0 else None}
+    form = PaymentForm(request.POST or None, property=property_obj, initial=initial)
+    back = came_from(request, 'finance:dashboard')
     if request.method == 'POST' and form.is_valid():
         payment = form.save(commit=False)
         payment.property = property_obj
         payment.collected_by = request.user
+        # Money from a guest who is staying here goes towards that stay.
+        payment.stay = payment.stay or _open_stay(payment.guest, property_obj)
+        if payment.stay:
+            payment.guest = payment.stay.guest
         payment.save()
+        if payment.stay:
+            refresh_payment_status(payment.stay)
         log_action(request, 'finance.payment_collected', obj=payment, property=property_obj)
-        messages.success(request, 'Payment recorded.')
-        return redirect('finance:dashboard')
-    return render(request, 'finance/payment_form.html', {'form': form})
+        messages.success(request, f'₹{payment.amount} recorded{f" for {payment.guest.name}" if payment.guest else ""}.')
+        return redirect(back)
+    return render(request, 'finance/payment_form.html', {
+        'form': form,
+        'owing': [{'stay': stay, 'due': due[stay.pk]} for stay in next_to_leave],
+        'owing_count': owing.count(),
+        'chosen': initial.get('stay'),
+        'back': back,
+        'place': property_obj,
+    })
+
+
+@role_required(Role.RECEPTIONIST, *FINANCE_ROLES)
+def upi_qr(request, pk):
+    """The picture a guest scans to pay ``?amount=`` to this property."""
+    property_obj = get_object_or_404(scope_queryset(request, Property.objects.exclude(upi_id=''), field='pk'), pk=pk)
+    amount = read_amount(request.GET.get('amount', ''))
+    if amount is None:
+        return HttpResponseBadRequest('Enter an amount.')
+    link = payment_link(property_obj.upi_id, property_obj.name, amount, request.GET.get('note', ''))
+    response = HttpResponse(qr_png(link), content_type='image/png')
+    response['Cache-Control'] = 'no-store'  # an old picture could still point at a changed UPI ID
+    return response
 
 
 @role_required(*FINANCE_ROLES, require_property=True)
 def add_expense(request):
     property_obj = request.active_property
     form = ExpenseForm(request.POST or None)
+    back = came_from(request, 'finance:dashboard')
     if request.method == 'POST' and form.is_valid():
         expense = form.save(commit=False)
         expense.property = property_obj
@@ -110,8 +160,8 @@ def add_expense(request):
         expense.save()
         log_action(request, 'finance.expense_recorded', obj=expense, property=property_obj)
         messages.success(request, 'Expense recorded.')
-        return redirect('finance:dashboard')
-    return render(request, 'finance/expense_form.html', {'form': form})
+        return redirect(back)
+    return render(request, 'finance/expense_form.html', {'form': form, 'back': back})
 
 
 def _ledger_totals_for_date(property_obj, business_date):
@@ -166,43 +216,51 @@ def add_closing(request):
     return render(request, 'finance/closing_form.html', {'form': form})
 
 
+def _filtered_payments(request):
+    """Payments matching the page's filters, shared with its export."""
+    payments = scope_queryset(request, Payment.objects.select_related('guest', 'stay', 'property', 'collected_by'))
+    filters = {
+        'method': request.GET.get('method', ''),
+        'status': request.GET.get('status', ''),
+        'date_from': parse_day(request.GET.get('from')),
+        'date_to': parse_day(request.GET.get('to')),
+    }
+    if filters['method']:
+        payments = payments.filter(method=filters['method'])
+    if filters['status']:
+        payments = payments.filter(status=filters['status'])
+    if filters['date_from']:
+        payments = payments.filter(paid_at__date__gte=filters['date_from'])
+    if filters['date_to']:
+        payments = payments.filter(paid_at__date__lte=filters['date_to'])
+    return payments, filters
+
+
 @role_required(*FINANCE_ROLES)
 def payment_list(request):
-    payments = scope_queryset(request, Payment.objects.select_related('guest', 'stay', 'property', 'collected_by'))
-    method = request.GET.get('method', '')
-    status = request.GET.get('status', '')
-    date_from = request.GET.get('from', '')
-    date_to = request.GET.get('to', '')
-    if method:
-        payments = payments.filter(method=method)
-    if status:
-        payments = payments.filter(status=status)
-    if date_from:
-        payments = payments.filter(paid_at__date__gte=date_from)
-    if date_to:
-        payments = payments.filter(paid_at__date__lte=date_to)
+    payments, filters = _filtered_payments(request)
+    # Voided and refunded money isn't in the till, so it isn't in the total,
+    # unless that is exactly what was asked for.
+    counted = payments if filters['status'] else payments.filter(status=Payment.Status.COLLECTED)
     return render(request, 'finance/payment_list.html', {
         'payments': paginate(request, payments, per_page=30),
-        'method': method,
-        'status': status,
-        'date_from': date_from,
-        'date_to': date_to,
+        **filters,
         'method_choices': Payment.Method.choices,
         'status_choices': Payment.Status.choices,
-        'total_amount': payments.aggregate(total=Sum('amount'))['total'] or 0,
+        'total_amount': counted.aggregate(total=Sum('amount'))['total'] or 0,
     })
 
 
 @role_required(*FINANCE_ROLES)
 def payment_export(request):
-    payments = scope_queryset(request, Payment.objects.select_related('guest', 'stay', 'property', 'collected_by'))
+    payments, _filters = _filtered_payments(request)
     response = HttpResponse(content_type='text/csv')
     response['Content-Disposition'] = 'attachment; filename="dormer_payments.csv"'
     writer = csv.writer(response)
     writer.writerow(['date', 'guest', 'amount', 'method', 'status', 'reference', 'collected_by'])
     for payment in payments:
         writer.writerow([
-            payment.paid_at.strftime('%Y-%m-%d %H:%M'),
+            timezone.localtime(payment.paid_at).strftime('%Y-%m-%d %H:%M'),
             payment.guest.name if payment.guest else '',
             payment.amount,
             payment.get_method_display(),
@@ -235,27 +293,37 @@ def payment_void(request, pk):
     payment.void_reason = form.cleaned_data['reason']
     payment.save(update_fields=['status', 'void_reason'])
     log_action(request, 'finance.payment_voided', obj=payment, property=payment.property, metadata={'reason': payment.void_reason})
+    # What was paid just went down, so the stay's Paid label may no longer be true.
+    stay = payment.stay or _open_stay(payment.guest, payment.property)
+    if stay:
+        refresh_payment_status(stay)
     messages.success(request, 'Payment voided.')
     return redirect('finance:payment_detail', pk=payment.pk)
 
 
+def _filtered_expenses(request):
+    """Expenses matching the page's filters, shared with its export."""
+    expenses = scope_queryset(request, Expense.objects.select_related('property', 'recorded_by'))
+    filters = {
+        'category': request.GET.get('category', ''),
+        'date_from': parse_day(request.GET.get('from')),
+        'date_to': parse_day(request.GET.get('to')),
+    }
+    if filters['category']:
+        expenses = expenses.filter(category=filters['category'])
+    if filters['date_from']:
+        expenses = expenses.filter(spent_at__date__gte=filters['date_from'])
+    if filters['date_to']:
+        expenses = expenses.filter(spent_at__date__lte=filters['date_to'])
+    return expenses, filters
+
+
 @role_required(*FINANCE_ROLES)
 def expense_list(request):
-    expenses = scope_queryset(request, Expense.objects.select_related('property', 'recorded_by'))
-    category = request.GET.get('category', '')
-    date_from = request.GET.get('from', '')
-    date_to = request.GET.get('to', '')
-    if category:
-        expenses = expenses.filter(category=category)
-    if date_from:
-        expenses = expenses.filter(spent_at__date__gte=date_from)
-    if date_to:
-        expenses = expenses.filter(spent_at__date__lte=date_to)
+    expenses, filters = _filtered_expenses(request)
     return render(request, 'finance/expense_list.html', {
         'expenses': paginate(request, expenses, per_page=30),
-        'category': category,
-        'date_from': date_from,
-        'date_to': date_to,
+        **filters,
         'category_choices': Expense.Category.choices,
         'total_amount': expenses.aggregate(total=Sum('amount'))['total'] or 0,
     })
@@ -263,14 +331,14 @@ def expense_list(request):
 
 @role_required(*FINANCE_ROLES)
 def expense_export(request):
-    expenses = scope_queryset(request, Expense.objects.select_related('property', 'recorded_by'))
+    expenses, _filters = _filtered_expenses(request)
     response = HttpResponse(content_type='text/csv')
     response['Content-Disposition'] = 'attachment; filename="dormer_expenses.csv"'
     writer = csv.writer(response)
     writer.writerow(['date', 'paid_to', 'category', 'amount', 'method', 'recorded_by'])
     for expense in expenses:
         writer.writerow([
-            expense.spent_at.strftime('%Y-%m-%d %H:%M'),
+            timezone.localtime(expense.spent_at).strftime('%Y-%m-%d %H:%M'),
             expense.paid_to,
             expense.get_category_display(),
             expense.amount,
@@ -283,8 +351,8 @@ def expense_export(request):
 @role_required(*FINANCE_ROLES)
 def closing_list(request):
     closings = scope_queryset(request, DailyClosing.objects.select_related('property', 'closed_by'))
-    date_from = request.GET.get('from', '')
-    date_to = request.GET.get('to', '')
+    date_from = parse_day(request.GET.get('from'))
+    date_to = parse_day(request.GET.get('to'))
     if date_from:
         closings = closings.filter(business_date__gte=date_from)
     if date_to:

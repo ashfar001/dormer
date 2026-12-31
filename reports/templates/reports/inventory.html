@@ -111,7 +111,7 @@
         <tbody>
           {% for row in item_detail_rows %}
             <tr>
-              <td><a href="{% url 'inventory:item_detail' row.item.pk %}">{{ row.item.name }}</a></td>
+              <td>{% if 'inventory' in visible_nav %}<a href="{% url 'inventory:item_detail' row.item.pk %}">{{ row.item.name }}</a>{% else %}{{ row.item.name }}{% endif %}</td>
               <td>{{ row.category_label }}</td>
               <td class="num">{{ row.opening_qty|floatformat:0 }}</td>
               <td class="num">{{ row.stock_in_qty|floatformat:0 }}</td>
@@ -179,7 +179,7 @@
         <thead><tr><th>Product</th><th>Stock</th><th>Threshold</th></tr></thead>
         <tbody>
           {% for item in low_stock_items %}
-            <tr><td><a href="{% url 'inventory:item_detail' item.pk %}">{{ item.name }}</a></td><td class="num">{{ item.current_stock|floatformat:0 }}</td><td class="num">{{ item.low_stock_threshold|floatformat:0 }}</td></tr>
+            <tr><td>{% if 'inventory' in visible_nav %}<a href="{% url 'inventory:item_detail' item.pk %}">{{ item.name }}</a>{% else %}{{ item.name }}{% endif %}</td><td class="num">{{ item.current_stock|floatformat:0 }}</td><td class="num">{{ item.low_stock_threshold|floatformat:0 }}</td></tr>
           {% empty %}<tr><td colspan="3"><p class="ui-empty">Nothing is low on stock.</p></td></tr>{% endfor %}
         </tbody>
       </table>

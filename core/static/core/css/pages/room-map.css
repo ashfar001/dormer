@@ -1,0 +1,146 @@
+/* Room map component (core/js/room-map.js). Colour never stands alone: every
+   state also has a mark or a word. */
+.rm { --rm-free: #1baf7a; --rm-taken: #94a3b8; --rm-booked: #5b8def; --rm-clean: #eda100; --rm-off: #64748b; display: grid; gap: 12px; min-width: 0; }
+.rm[aria-busy="true"] { opacity: .6; }
+.rm-status { min-height: 20px; margin: 0; color: var(--ui-text-2); font-size: 14px; }
+.rm-status.is-bad { color: var(--ui-bad); font-weight: 600; }
+.rm-status a { margin-left: 4px; color: var(--ui-primary); font-weight: 700; }
+.rm-chips, .rm-floors { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rm-chips:empty { display: none; }
+.rm-chip { min-height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: var(--ui-primary); color: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.rm-floors[hidden] { display: none; }
+.rm-floors button { min-height: 40px; padding: 0 14px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-surface); color: var(--ui-text-2); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.rm-floors button.is-active { border-color: var(--ui-primary); background: var(--ui-primary-soft); color: var(--ui-primary); }
+.rm-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr); gap: 16px; align-items: start; }
+.rm-plan-wrap { overflow-x: auto; padding: 10px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-sunken); }
+.rm-plan { display: grid; width: 100%; max-height: none; }
+.rm-plan-room { position: relative; display: block; min-width: 0; min-height: 0; margin: 2px; padding: 0; overflow: hidden; border: 2px solid #64748b; border-radius: 4px; background: var(--ui-surface); color: var(--ui-text); font: inherit; text-align: center; cursor: pointer; }
+.rm-plan-room.door-bottom { border-bottom-style: dashed; }
+.rm-plan-room.door-top { border-top-style: dashed; }
+.rm-plan-room.door-left { border-left-style: dashed; }
+.rm-plan-room.door-right { border-right-style: dashed; }
+.rm-plan-room:hover { background: #f8faff; }
+.rm-plan-room.is-active { border-color: var(--ui-primary); background: var(--ui-primary-soft); }
+.rm-plan-room.is-closed { opacity: .55; }
+.rm-mini { position: absolute; inset: 4px; width: calc(100% - 8px); height: calc(100% - 8px); }
+.rm-dot.is-free { fill: var(--rm-free); }
+.rm-dot.is-taken { fill: #d5dbe5; }
+.rm-dot.is-selected { fill: var(--ui-primary); }
+.rm-plan-caption { position: absolute; top: 50%; left: 50%; display: grid; max-width: calc(100% - 8px); padding: 3px 8px; border-radius: 8px; background: rgba(255, 255, 255, .94); transform: translate(-50%, -50%); line-height: 1.2; white-space: nowrap; }
+.rm-plan-caption strong { overflow: hidden; font-size: 14px; text-overflow: ellipsis; }
+.rm-plan-caption span { color: var(--ui-good); font-size: 12px; font-weight: 700; }
+.is-full .rm-plan-caption span, .is-closed .rm-plan-caption span { color: var(--ui-text-2); }
+.rm-room[hidden] { display: none; }
+.rm-room { display: grid; gap: 12px; min-width: 0; scroll-margin-top: 80px; }
+.rm-room-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.rm-room-head > div { flex: 1; min-width: 0; }
+.rm-room-head h3 { margin: 0; font-size: 18px; }
+.rm-room-head span { color: var(--ui-text-2); font-size: 13px; }
+.rm-empty { margin: 0; padding: 28px 12px; color: var(--ui-text-2); font-size: 14px; text-align: center; }
+.rm-stage { height: clamp(300px, 56vh, 600px); overflow: hidden; border-radius: var(--ui-radius); background: linear-gradient(#e6edf6, #f8f6f2); }
+.rm-stage.is-flat { height: auto; overflow-x: auto; }
+.rs { position: relative; }
+.rs canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+.rs-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.rs-tag { position: absolute; top: 0; left: 0; padding: 3px 8px; border-radius: 999px; background: rgba(255, 255, 255, .95); box-shadow: 0 1px 4px rgba(15, 23, 42, .25); color: var(--ui-text); font-size: 12px; font-weight: 800; line-height: 1.25; text-align: center; white-space: nowrap; }
+.rs-tag small { display: block; color: var(--ui-good); font-size: 11px; font-weight: 700; }
+.rs-tag.is-room { padding: 5px 12px; border-radius: 10px; font-size: 14px; }
+.rs-tag.is-full small { color: var(--ui-text-2); }
+.rs-tag.is-floor { background: var(--ui-text); color: #fff; }
+.rs-tag.is-free { color: #0c6b46; }
+.rs-tag.is-selected { background: var(--ui-primary); color: #fff; }
+.rs-tag.is-booked, .rs-tag.is-held { color: #234f9e; }
+.rs-tag.is-cleaning { color: #7a5200; }
+.rs-tag.is-occupied, .rs-tag.is-maintenance, .rs-tag.is-blocked, .rs-tag.is-unavailable { color: #4b5563; }
+.rs-small .rs-tag { padding: 2px 6px; font-size: 10px; }
+.rs-small .rs-tag.is-room { padding: 2px 7px; font-size: 11px; }
+.rs-small .rs-tag.is-room small { display: none; }
+.rs-tools { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 6px; }
+.rs-tools button { width: 40px; height: 40px; border: 1px solid var(--ui-border); border-radius: 10px; background: rgba(255, 255, 255, .95); color: var(--ui-text); font-size: 18px; line-height: 1; cursor: pointer; }
+.rm-plan-floor + .rm-plan-floor { margin-top: 14px; }
+.rm-plan-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; padding: 0 2px 6px; font-size: 13px; }
+.rm-plan-title span { color: var(--ui-text-2); font-size: 12px; }
+.rm-list-bunk { display: grid; gap: 2px; padding: 3px; border-radius: 10px; background: var(--ui-text-2); }
+.rm-iso { display: block; width: 100%; max-height: 460px; }
+.rm-floor { fill: #e3cfae; stroke: #c9b18a; }
+.rm-wall { fill: #ffffff; stroke: #d5dbe5; }
+.rm-wall-dark { fill: #f1f4f9; }
+.rm-door { fill: #a9743f; stroke: #855a30; }
+.rm-post { stroke: #6b4a2b; stroke-width: 3; stroke-linecap: round; }
+.rm-bed { --c: var(--rm-taken); }
+.rm-bed.is-free { --c: var(--rm-free); }
+.rm-bed.is-selected { --c: var(--ui-primary); }
+.rm-bed.is-booked, .rm-bed.is-held { --c: var(--rm-booked); }
+.rm-bed.is-cleaning { --c: var(--rm-clean); }
+.rm-bed.is-maintenance, .rm-bed.is-blocked, .rm-bed.is-unavailable { --c: var(--rm-off); }
+.rm-bed { cursor: help; }
+.rm-bed.is-open { cursor: pointer; }
+.rm-mattress-top { fill: var(--c); }
+.rm-mattress-front { fill: color-mix(in srgb, var(--c) 78%, #000); }
+.rm-mattress-side { fill: color-mix(in srgb, var(--c) 64%, #000); }
+.rm-bed polygon { stroke: rgba(15, 23, 42, .25); stroke-width: .8; }
+.rm-bed.is-open:hover .rm-mattress-top { fill: color-mix(in srgb, var(--c) 80%, #fff); }
+.rm-pillow-top { fill: #fff; }
+.rm-pillow-front, .rm-pillow-side { fill: #dfe5ee; }
+.rm-bed-label { fill: #fff; stroke: rgba(15, 23, 42, .75); stroke-width: 3.5px; paint-order: stroke; font-size: 14px; font-weight: 800; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+.rm-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.rm-list-bed { display: grid; gap: 2px; min-height: 52px; padding: 8px 10px; border: 1px solid var(--ui-border); border-left: 5px solid var(--rm-taken); border-radius: var(--ui-radius-sm); background: var(--ui-surface); color: var(--ui-text); font: inherit; text-align: left; cursor: pointer; }
+.rm-list-bed strong { font-size: 14px; overflow-wrap: anywhere; }
+.rm-list-bed span { color: var(--ui-text-2); font-size: 12px; }
+.rm-list-bed.is-free { border-left-color: var(--rm-free); }
+.rm-list-bed.is-cleaning { border-left-color: var(--rm-clean); }
+.rm-list-bed.is-booked, .rm-list-bed.is-held { border-left-color: var(--rm-booked); }
+.rm-list-bed.is-maintenance, .rm-list-bed.is-blocked, .rm-list-bed.is-unavailable { border-left-color: var(--rm-off); background: var(--ui-sunken); }
+.rm-list-bed.is-selected { border-color: var(--ui-primary); background: var(--ui-primary-soft); }
+.rm button:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 2px; }
+.rm-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--ui-text-2); font-size: 12px; }
+.rm-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.rm-key { width: 12px; height: 12px; border-radius: 3px; background: var(--rm-taken); }
+.rm-key.is-free { background: var(--rm-free); }
+.rm-key.is-selected { background: var(--ui-primary); }
+.rm-key.is-locked { background: #8a6bb0; }
+.rm-bed.is-locked { --c: #8a6bb0; }
+.rm-list-bed.is-locked { border-left-color: #8a6bb0; }
+.rs-tag.is-locked { color: #5d3f86; }
+.rm-key.is-booked { background: var(--rm-booked); }
+.rm-key.is-cleaning { background: var(--rm-clean); }
+.rm-key.is-blocked { background: var(--rm-off); }
+
+/* Room Map page */
+.pg-room-map .rm-dates { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.pg-room-map .rm-dates label { display: grid; gap: 4px; font-size: 13px; font-weight: 700; }
+.pg-room-map .rm-dates input { min-height: 44px; padding: 0 12px; border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius-sm); background: var(--ui-surface); font: inherit; font-size: 16px; }
+.pg-room-map { padding-bottom: 88px; }
+/* Fixed, not sticky: html/body overflow-x: hidden breaks sticky here. */
+.rm-book-bar { position: fixed; right: 24px; bottom: 24px; z-index: 5; min-width: 320px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: var(--ui-radius); background: var(--ui-text); color: #fff; box-shadow: var(--ui-shadow-pop); }
+.rm-book-bar[hidden] { display: none; }
+
+@media (max-width: 860px) {
+  .rm-body { grid-template-columns: minmax(0, 1fr); }
+  .rm-room { order: -1; }
+  .rm-chip, .rm-auto, .rm-back { min-height: 44px; }
+  .rm-stage { height: 360px; }
+  .rs-tools button { width: 44px; height: 44px; }
+  .rm-book-bar { right: 84px; bottom: calc(80px + env(safe-area-inset-bottom)); left: 16px; min-width: 0; padding: 8px 8px 8px 14px; }
+}
+/* Inside dialogs there is less room, so always stack. */
+dialog .rm-body { grid-template-columns: minmax(0, 1fr); }
+dialog .rm-stage { height: 380px; }
+dialog .rm-room { order: -1; }
+
+/* Map / Edit tabs, the bar's tools and the bed pop-up */
+.rm-tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: #eceef4; }
+.rm-tabs a { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 16px; border-radius: 9px; color: var(--ui-text-2); font-size: 14px; font-weight: 700; text-decoration: none; }
+.rm-tabs a[aria-current] { background: var(--ui-surface); color: var(--ui-text); box-shadow: 0 1px 3px rgba(15, 23, 42, .14); }
+.rm-tabs .lucide { width: 16px; height: 16px; }
+.rm-bar-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.rm-book-bar .ui-btn { border-color: rgba(255, 255, 255, .5); background: none; color: #fff; }
+.rm-book-bar .ui-btn.primary { border-color: #fff; background: #fff; color: var(--ui-primary); }
+.rm-marks { display: flex; flex-wrap: wrap; gap: 8px; }
+.rm-marks .ui-btn { min-height: 44px; }
+.rm-marks .ui-btn::before { content: ''; width: 11px; height: 11px; border-radius: 3px; background: var(--c); }
+.rm-marks [value="available"] { --c: #1baf7a; } .rm-marks [value="cleaning"] { --c: #eda100; }
+.rm-marks [value="maintenance"] { --c: #b91c1c; } .rm-marks [value="blocked"] { --c: #64748b; }
+.rm-say { margin: 0; color: var(--ui-text); font-size: 14px; }
+.rm-say.is-bad { color: var(--ui-bad); font-weight: 600; }
+.pg-room-map [hidden] { display: none !important; }

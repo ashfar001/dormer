@@ -1,7 +1,10 @@
+import datetime
 import json
+import math
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -10,6 +13,7 @@ from django.views.decorators.http import require_POST
 from accounts.models import StaffProfile
 from accounts.permissions import Role, is_global_admin, role_required, scope_queryset
 from audit.utils import log_action
+from core.dates import parse_day
 from core.pagination import paginate
 from properties.models import Property
 
@@ -20,9 +24,19 @@ from .forms import (
     StaffPayoutForm,
     StaffPropertyAssignmentForm,
 )
-from .geo import haversine_distance_meters
 from .models import AttendanceRecord, LeaveRequest, PushSubscription, StaffPayout, StaffPropertyAssignment
 from .notifications import send_test_push
+from .services import (
+    distance_to,
+    end_at_property,
+    end_away,
+    leave_time_range,
+    open_shift,
+    record_ping,
+    report_leave_time,
+    review_shift,
+    throttled_close_unconfirmed_shifts,
+)
 
 ATTENDANCE_MANAGE_ROLES = (Role.MANAGER,)
 
@@ -112,9 +126,9 @@ def _filtered_records(request):
     day, same as setting both ends to it.
     """
     records_qs = scope_queryset(request, AttendanceRecord.objects.select_related('staff__user', 'property'))
-    single_date = request.GET.get('date') or ''
-    date_from = request.GET.get('date_from') or single_date
-    date_to = request.GET.get('date_to') or single_date
+    single_date = parse_day(request.GET.get('date'))
+    date_from = parse_day(request.GET.get('date_from'), single_date)
+    date_to = parse_day(request.GET.get('date_to'), single_date)
     if date_from:
         records_qs = records_qs.filter(date__gte=date_from)
     if date_to:
@@ -147,6 +161,7 @@ def _records_summary(records_qs):
 
 @role_required(*ATTENDANCE_MANAGE_ROLES)
 def records(request):
+    throttled_close_unconfirmed_shifts()
     records_qs, date_from, date_to = _filtered_records(request)
     records_qs = records_qs.order_by('-date')
     # Only worth aggregating once a range is actually chosen — otherwise
@@ -160,15 +175,36 @@ def records(request):
     })
 
 
+def _is_own_record(request, record):
+    """True when this manager may not confirm the record because it's theirs."""
+    return record.staff.user_id == request.user.pk and not is_global_admin(request.user)
+
+
 @role_required(*ATTENDANCE_MANAGE_ROLES)
 def edit_record(request, pk):
     record = get_object_or_404(scope_queryset(request, AttendanceRecord.objects.select_related('staff__user', 'property')), pk=pk)
+    if record.needs_review and _is_own_record(request, record):
+        messages.error(request, 'Another manager or an admin must confirm your own shift.')
+        return redirect('attendance:records')
+    was_open = record.clock_out_at is None
     form = AttendanceRecordForm(request.POST or None, instance=record)
     if request.method == 'POST':
         if not request.user.check_password(request.POST.get('confirm_password', '')):
             messages.error(request, 'Incorrect password — attendance record was not changed.')
         elif form.is_valid():
-            form.save()
+            record = form.save(commit=False)
+            if record.clock_out_at:
+                if was_open:
+                    record.end_method = AttendanceRecord.EndMethod.MANAGER
+                if was_open or record.needs_review:
+                    record.reviewed_by = request.user
+                    record.reviewed_at = timezone.now()
+            else:
+                # Reopened: count from now, or the sweep would end it again.
+                record.end_method = ''
+                record.last_inside_at = timezone.now()
+            record.needs_review = False
+            record.save()
             log_action(request, 'attendance.record_updated', obj=record, property=record.property)
             messages.success(request, f'Attendance record updated for {record.staff.user.username} on {record.date:%d %b %Y}.')
             return redirect('attendance:records')
@@ -216,6 +252,8 @@ def records_export(request):
             timezone.localtime(record.clock_in_at).strftime('%I:%M %p') if record.clock_in_at else '',
             timezone.localtime(record.clock_out_at).strftime('%I:%M %p') if record.clock_out_at else '',
             round(hours, 2) if hours else '',
+            record.get_end_method_display(),
+            'To confirm' if record.needs_review else '',
         ])
 
     summary = _records_summary(records_qs[:5000])
@@ -227,9 +265,9 @@ def records_export(request):
             {
                 'name': 'Attendance Records',
                 'subtitle': subtitle,
-                'headers': ['Date', 'Staff', 'Property', 'Clock In', 'Clock Out', 'Hours'],
+                'headers': ['Date', 'Staff', 'Property', 'Clock In', 'Clock Out', 'Hours', 'How it ended', 'Status'],
                 'rows': detail_rows,
-                'totals_row': ['', '', '', '', 'Total', round(total_hours, 2)],
+                'totals_row': ['', '', '', '', 'Total', round(total_hours, 2), '', ''],
             },
             {
                 'name': 'Daily Totals',
@@ -247,6 +285,7 @@ def attendance_summary(request, leave_limit=10):
     """Today's clock-in/out status, hours worked, and leave summary for the
     logged-in staff member — shared by `my_attendance` and any other page
     that embeds the same widget (e.g. the staff dashboard)."""
+    throttled_close_unconfirmed_shifts()
     profile = getattr(request.user, 'staff_profile', None)
     today = timezone.localdate()
     week_start = today - timezone.timedelta(days=today.weekday())
@@ -258,6 +297,7 @@ def attendance_summary(request, leave_limit=10):
         week_hours = month_hours = 0
         recent_leaves = LeaveRequest.objects.none()
         leave_taken_this_year = 0
+        unconfirmed = []
     else:
         assignments_qs = StaffPropertyAssignment.objects.select_related('property').filter(staff=profile, is_active=True)
         # A staff member can clock in/out more than once a day, so each
@@ -272,7 +312,7 @@ def attendance_summary(request, leave_limit=10):
         # date) always takes priority as "the current session".
         open_records = {
             r.property_id: r
-            for r in AttendanceRecord.objects.filter(staff=profile, clock_in_at__isnull=False, clock_out_at__isnull=True)
+            for r in AttendanceRecord.objects.open_shifts().filter(staff=profile)
         }
 
         def _total_hours(since):
@@ -289,6 +329,10 @@ def attendance_summary(request, leave_limit=10):
                 staff=profile, status=LeaveRequest.Status.APPROVED, start_date__year=today.year,
             )
         )
+        unconfirmed = [
+            {'record': record, 'range': leave_time_range(record)}
+            for record in AttendanceRecord.objects.filter(staff=profile, needs_review=True).select_related('property')[:10]
+        ]
     rows = []
     for a in assignments_qs:
         sessions = today_sessions.get(a.property_id, [])
@@ -306,11 +350,12 @@ def attendance_summary(request, leave_limit=10):
             # always a forgotten clock-out — flagged so the page can nudge
             # "are you still there?" instead of letting it run forever
             # unnoticed. is_flagged is the stronger FLAG_AFTER_HOURS state.
-            'is_stale': bool(current_record and current_record.is_stale_open()),
-            'is_flagged': bool(current_record and current_record.is_flagged_open()),
+            'is_stale': bool(a.property_id in open_records and current_record.is_stale_open()),
+            'is_flagged': bool(a.property_id in open_records and current_record.is_flagged_open()),
         })
     return {
         'rows': rows,
+        'unconfirmed': unconfirmed,
         'today': today,
         'week_hours': week_hours,
         'month_hours': month_hours,
@@ -529,11 +574,33 @@ def _resolve_assignment(request, property_pk):
     ).first()
 
 
-def _read_coordinates(request):
+def _finite_float(value):
     try:
-        return float(request.POST.get('latitude')), float(request.POST.get('longitude'))
+        number = float(value)
     except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _read_coordinates(request):
+    latitude = _finite_float(request.POST.get('latitude'))
+    longitude = _finite_float(request.POST.get('longitude'))
+    if latitude is None or longitude is None or abs(latitude) > 90 or abs(longitude) > 180:
         return None, None
+    return latitude, longitude
+
+
+def _read_local_datetime(request, name):
+    """Parse a ``datetime-local`` input, which carries local time with no zone."""
+    try:
+        value = datetime.datetime.fromisoformat(request.POST.get(name, ''))
+    except ValueError:
+        return None
+    return timezone.make_aware(value) if timezone.is_naive(value) else value
+
+
+def _local_input(value):
+    return timezone.localtime(value).strftime('%Y-%m-%dT%H:%M')
 
 
 @login_required
@@ -549,20 +616,22 @@ def clock_in(request, property_pk):
     if latitude is None:
         return JsonResponse({'ok': False, 'error': 'Location data missing or invalid.'}, status=400)
 
-    distance = round(haversine_distance_meters(latitude, longitude, property_obj.latitude, property_obj.longitude))
+    distance = distance_to(property_obj, latitude, longitude)
     if distance > property_obj.checkin_radius_meters:
         return JsonResponse(
             {'ok': False, 'error': f'You are {distance}m away — must be within {property_obj.checkin_radius_meters}m to clock in.'},
             status=400,
         )
 
-    # A night shift's clock-out can land the next calendar day, so an
-    # already-open record (from today OR an earlier date) must block a
-    # fresh clock-in here — otherwise it'd not be found and left dangling
-    # forever once the date rolls over (see clock_out below).
-    open_record = AttendanceRecord.objects.filter(
-        staff=assignment.staff, property=property_obj, clock_in_at__isnull=False, clock_out_at__isnull=True,
-    ).order_by('-date').first()
+    # An open shift from any date blocks a fresh clock-in (night shifts cross
+    # midnight). Single daily check-ins are never "open", so they only block
+    # a second one on the same day.
+    if assignment.attendance_mode == StaffPropertyAssignment.AttendanceMode.SINGLE_CHECKIN:
+        if AttendanceRecord.objects.filter(
+            staff=assignment.staff, property=property_obj, date=timezone.localdate(), clock_in_at__isnull=False,
+        ).exists():
+            return JsonResponse({'ok': False, 'error': 'You have already checked in today.'}, status=400)
+    open_record = open_shift(assignment.staff, property_obj)
     if open_record:
         return JsonResponse({
             'ok': False,
@@ -574,9 +643,10 @@ def clock_in(request, property_pk):
     # shift). The open_record check above is what actually prevents a
     # second concurrent clock-in; this always starts a fresh session.
     today = timezone.localdate()
+    now = timezone.now()
     record = AttendanceRecord.objects.create(
         staff=assignment.staff, property=property_obj, date=today,
-        clock_in_at=timezone.now(), clock_in_latitude=latitude,
+        clock_in_at=now, last_inside_at=now, clock_in_latitude=latitude,
         clock_in_longitude=longitude, clock_in_distance_m=distance,
     )
     log_action(
@@ -595,38 +665,99 @@ def clock_out(request, property_pk):
     if assignment.attendance_mode == StaffPropertyAssignment.AttendanceMode.SINGLE_CHECKIN:
         return JsonResponse({'ok': False, 'error': 'This assignment only requires a single daily check-in.'}, status=400)
     property_obj = assignment.property
-    if property_obj.latitude is None or property_obj.longitude is None:
-        return JsonResponse({'ok': False, 'error': 'This property has no location configured yet.'}, status=400)
+    record = open_shift(assignment.staff, property_obj)
+    if record is None:
+        return JsonResponse({'ok': False, 'error': 'Clock in before clocking out.'}, status=400)
+
+    # Ending work always succeeds. Away from the property (or with no usable
+    # location) we ask when they left and a manager confirms it.
+    latitude, longitude = _read_coordinates(request)
+    distance = None
+    if latitude is not None and property_obj.latitude is not None and property_obj.longitude is not None:
+        distance = distance_to(property_obj, latitude, longitude)
+    try:
+        if distance is not None and distance <= property_obj.checkin_radius_meters:
+            record = end_at_property(record, latitude, longitude, distance, request)
+        else:
+            left_at = _read_local_datetime(request, 'left_at')
+            if left_at is None:
+                earliest, latest = leave_time_range(record)
+                return JsonResponse({
+                    'ok': False, 'needs_left_at': True,
+                    'min': _local_input(earliest), 'max': _local_input(latest),
+                    'error': 'You are not at the property. Tell us when you left.',
+                }, status=409)
+            record = end_away(record, left_at, request, distance=distance)
+    except ValidationError as exc:
+        return JsonResponse({'ok': False, 'error': exc.messages[0]}, status=400)
+    return JsonResponse({
+        'ok': True, 'clock_out_at': record.clock_out_at.isoformat(),
+        'distance_m': distance, 'needs_review': record.needs_review,
+    })
+
+
+@login_required
+@require_POST
+def ping(request, property_pk):
+    """Location check sent by core/js/attendance-ping.js while a shift is open."""
+    assignment = _resolve_assignment(request, property_pk)
+    record = open_shift(assignment.staff, assignment.property) if assignment else None
+    if record is None:
+        return JsonResponse({'ok': True, 'state': 'no_shift'})
     latitude, longitude = _read_coordinates(request)
     if latitude is None:
         return JsonResponse({'ok': False, 'error': 'Location data missing or invalid.'}, status=400)
+    accuracy = _finite_float(request.POST.get('accuracy'))
+    if accuracy is not None and accuracy < 0:
+        accuracy = None
+    return JsonResponse({'ok': True, 'state': record_ping(record, latitude, longitude, accuracy, request)})
 
-    distance = round(haversine_distance_meters(latitude, longitude, property_obj.latitude, property_obj.longitude))
-    if distance > property_obj.checkin_radius_meters:
-        return JsonResponse(
-            {'ok': False, 'error': f'You are {distance}m away — must be within {property_obj.checkin_radius_meters}m to clock out.'},
-            status=400,
-        )
 
-    # Close whichever shift is actually open, not "today's" record — a
-    # night shift clocked in before midnight has date = yesterday, and a
-    # lookup pinned to today's date would never find it, silently
-    # abandoning that punch instead of letting it be closed.
-    record = AttendanceRecord.objects.filter(
-        staff=assignment.staff, property=property_obj, clock_in_at__isnull=False, clock_out_at__isnull=True,
-    ).order_by('-date').first()
-    if record is None:
-        return JsonResponse({'ok': False, 'error': 'Clock in before clocking out.'}, status=400)
-    record.clock_out_at = timezone.now()
-    record.clock_out_latitude = latitude
-    record.clock_out_longitude = longitude
-    record.clock_out_distance_m = distance
-    record.save(update_fields=['clock_out_at', 'clock_out_latitude', 'clock_out_longitude', 'clock_out_distance_m'])
-    log_action(
-        request, 'attendance.clocked_out', obj=record, property=property_obj,
-        metadata={'latitude': latitude, 'longitude': longitude, 'distance_m': distance},
-    )
-    return JsonResponse({'ok': True, 'clock_out_at': record.clock_out_at.isoformat(), 'distance_m': distance})
+@login_required
+@require_POST
+def report_left(request, pk):
+    record = get_object_or_404(AttendanceRecord, pk=pk, staff__user=request.user)
+    left_at = _read_local_datetime(request, 'left_at')
+    if left_at is None:
+        messages.error(request, 'Enter the time you left.')
+        return redirect('attendance:my_attendance')
+    try:
+        report_leave_time(record, left_at, request)
+        messages.success(request, 'Thank you. Your manager will confirm the time.')
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+    return redirect('attendance:my_attendance')
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES)
+def review(request):
+    throttled_close_unconfirmed_shifts()
+    pending = scope_queryset(
+        request, AttendanceRecord.objects.filter(needs_review=True).select_related('staff__user', 'property'),
+    ).order_by('clock_in_at')
+    page = paginate(request, pending, per_page=30)
+    for record in page:
+        record.is_own = _is_own_record(request, record)
+    return render(request, 'attendance/review.html', {'records': page})
+
+
+@role_required(*ATTENDANCE_MANAGE_ROLES)
+@require_POST
+def confirm_review(request, pk):
+    record = get_object_or_404(
+        scope_queryset(request, AttendanceRecord.objects.select_related('staff__user', 'property')), pk=pk)
+    clock_out_at = _read_local_datetime(request, 'clock_out_at')
+    if _is_own_record(request, record):
+        messages.error(request, 'Another manager or an admin must confirm your own shift.')
+    elif clock_out_at is None:
+        messages.error(request, 'Enter a valid end time.')
+    else:
+        try:
+            record = review_shift(record, clock_out_at, request.user, request)
+            messages.success(request, f'{record.staff.user.username} — shift confirmed at {record.hours_worked():.1f} hours.')
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+    return redirect('attendance:review')
 
 
 @login_required

@@ -3,13 +3,22 @@ from django.core.exceptions import ValidationError
 from django.contrib.auth.password_validation import validate_password
 from django.db.models.deletion import ProtectedError
 
+from .availability import claimed_beds
+from .map_layout import pair_beds, set_bed_style
 from .models import Bed, Floor, MaintenanceTicket, Property, Room, RoomType
 
 
 class PropertyForm(forms.ModelForm):
     class Meta:
         model = Property
-        fields = ['name', 'address', 'phone', 'latitude', 'longitude', 'checkin_radius_meters']
+        fields = ['name', 'address', 'phone', 'upi_id', 'latitude', 'longitude', 'checkin_radius_meters']
+        labels = {'checkin_radius_meters': 'Attendance radius (metres)'}
+        help_texts = {
+            'upi_id': 'Guests pay to this ID when they scan the QR on a payment screen, for example name@okhdfcbank. '
+                      'Leave empty to hide the QR.',
+            'checkin_radius_meters': 'Staff must be within this distance to clock in. Below 30 m, phones often '
+                                     'misplace people indoors and refuse them; 50 m works for most buildings.',
+        }
 
 
 class StockActionPasswordForm(forms.Form):
@@ -62,6 +71,17 @@ class RoomForm(forms.ModelForm):
         help_text='Beds are created or removed automatically to match this number.',
     )
 
+    new_floor = forms.CharField(
+        max_length=80, required=False, label='Or add a new floor',
+        help_text='For example “Ground floor” or “First floor”. Leave empty to use the floor chosen above.',
+    )
+    bed_style = forms.ChoiceField(
+        choices=[('single', 'Single beds'), ('bunk', 'Double-decker beds')], label='Bed type', required=False,
+        help_text='A double-decker counts as 2 beds: the first is the lower bunk, the next is the upper bunk.',
+    )
+
+    field_order = ['name', 'floor', 'new_floor', 'bed_count', 'bed_style', 'dorm_gender', 'room_type', 'is_active']
+
     class Meta:
         model = Room
         fields = ['name', 'room_type', 'floor', 'dorm_gender', 'is_active']
@@ -76,8 +96,16 @@ class RoomForm(forms.ModelForm):
             self.fields['room_type'].required = False
             if not self.instance.pk:
                 self.instance.property = property
+        self._old_floor_id = self.instance.floor_id
         self.fields['bed_count'].initial = self.instance.beds.count() if self.instance.pk else 1
         self._beds_to_remove = []
+        self.fields['floor'].label_from_instance = lambda floor: floor.name
+        pairs = pair_beds(self.instance.beds.all()) if self.instance.pk else []
+        bunks = sum(upper is not None for _bed, upper in pairs)
+        self.fields['bed_style'].initial = 'bunk' if bunks else 'single'
+        if bunks and len(pairs) - bunks > 1:
+            self.fields['bed_style'].choices += [('mixed', 'Some of each — keep as arranged')]
+            self.fields['bed_style'].initial = 'mixed'
 
     def clean_name(self):
         """Enforce Room's (property, name) unique_together by hand.
@@ -109,23 +137,35 @@ class RoomForm(forms.ModelForm):
             current_beds = list(self.instance.beds.order_by('-pk'))
             delta = len(current_beds) - bed_count
             if delta > 0:
-                removable = [bed for bed in current_beds if bed.status == Bed.Status.AVAILABLE]
+                claimed = claimed_beds(current_beds)
+                removable = [bed for bed in current_beds if bed.status == Bed.Status.AVAILABLE and bed.pk not in claimed]
                 if len(removable) < delta:
                     self.add_error(
                         'bed_count',
                         f'Cannot reduce to {bed_count} bed{"s" if bed_count != 1 else ""} — only '
-                        f'{len(removable)} of the {len(current_beds)} existing beds are available to '
-                        'remove (the rest are occupied, reserved, cleaning, maintenance, or blocked). '
-                        'Free them up first, or remove beds individually from the Bed Map.'
+                        f'{len(removable)} of the {len(current_beds)} existing beds are free to '
+                        'remove (the rest have a guest, booking or lock, or are out of use). '
+                        'Free them up first, or remove beds one by one on the Room Map.'
                     )
                 else:
                     self._beds_to_remove = removable[:delta]
         return cleaned_data
 
     def save(self, commit=True):
+        new_floor = self.cleaned_data.get('new_floor', '').strip()
+        if commit and new_floor:
+            floors = Floor.objects.filter(property=self.property)
+            self.instance.floor = floors.filter(name__iexact=new_floor).first() or Floor.objects.create(
+                property=self.property, name=new_floor)
+        if self.instance.floor_id != self._old_floor_id:
+            # Its old spot may be taken on the new floor; place it afresh.
+            self.instance.map_x = self.instance.map_y = None
         room = super().save(commit=commit)
         if commit:
             self._sync_beds(room)
+            style = self.cleaned_data.get('bed_style')
+            if style in ('single', 'bunk'):  # 'mixed' or not sent: leave the beds as arranged
+                set_bed_style(room, bunks=style == 'bunk')
         return room
 
     def _sync_beds(self, room):
@@ -134,30 +174,7 @@ class RoomForm(forms.ModelForm):
                 bed.delete()
             except ProtectedError:
                 continue
-        target = self.cleaned_data['bed_count']
-        current = room.beds.count()
-        if current < target:
-            existing_labels = set(room.beds.values_list('label', flat=True))
-            to_create = []
-            n = 1
-            while len(to_create) < target - current:
-                label = self._room_bed_label(room.name, n)
-                if label not in existing_labels:
-                    to_create.append(Bed(room=room, label=label))
-                    existing_labels.add(label)
-                n += 1
-            Bed.objects.bulk_create(to_create)
-
-    @staticmethod
-    def _room_bed_label(room_name, n):
-        """Build an auto-generated bed label from the room's own name, e.g.
-        room "D1" -> "D1-1", "D1-2" — so beds stay distinct-looking across
-        rooms instead of every room starting over at "A1", "A2".
-        """
-        max_length = Bed._meta.get_field('label').max_length
-        suffix = f'-{n}'
-        prefix = room_name.strip()[:max_length - len(suffix)]
-        return f'{prefix}{suffix}'
+        room.add_beds(self.cleaned_data['bed_count'] - room.beds.count())
 
 
 class BedForm(forms.ModelForm):

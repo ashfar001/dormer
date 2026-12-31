@@ -19,7 +19,7 @@ self.addEventListener('push', function (event) {
       data = { body: event.data.text() };
     }
   }
-  const title = data.title || 'Are you still there?';
+  const title = data.title || 'Still at work? Tap to confirm';
   const options = {
     body: data.body || "You're still clocked in — clock out if your shift has ended.",
     icon: '/static/favicon/android-chrome-192x192.png',
@@ -36,7 +36,9 @@ self.addEventListener('notificationclick', function (event) {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
       for (const client of clientList) {
-        if (client.url.indexOf(url) !== -1 && 'focus' in client) return client.focus();
+        // Compare paths only: "/attendance/me/?check=1" must reuse an open
+        // "/attendance/me/". Coming back on screen triggers the location check.
+        if (new URL(client.url).pathname === new URL(url, self.location.origin).pathname && 'focus' in client) return client.focus();
       }
       if (self.clients.openWindow) return self.clients.openWindow(url);
     })

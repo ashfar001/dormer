@@ -14,7 +14,10 @@ class PaymentForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if property:
             self.fields['guest'].queryset = Guest.objects.filter(stays__property=property).distinct()
-            self.fields['stay'].queryset = GuestStay.objects.filter(property=property)
+            # A stay that was turned away can't be paid for.
+            self.fields['stay'].queryset = GuestStay.objects.filter(
+                property=property).exclude(status=GuestStay.Status.REJECTED).select_related('guest')
+            self.fields['guest'].help_text = 'Leave the stay empty and it goes to the guest\'s current one.'
             # Payment.clean() checks stay.property_id against self.property_id;
             # the instance needs it set before is_valid() runs full_clean().
             if not self.instance.pk:

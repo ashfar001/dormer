@@ -1,9 +1,11 @@
 import csv
 import json
+import re
 import zipfile
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from io import TextIOWrapper
+from urllib.parse import urlencode
 from xml.etree import ElementTree as ET
 
 from django.contrib import messages
@@ -19,10 +21,12 @@ from django.views.decorators.http import require_POST
 
 from accounts.permissions import Role, role_required, scope_queryset
 from audit.utils import log_action
+from core.navigation import came_from
 from core.pagination import paginate
 from properties.models import Property
 
 from . import services as pos_services
+from .barcodes import code128_svg
 from .forms import ExcelImportForm, InventoryItemForm, InventoryTransactionForm, SupplierForm
 from .models import GuestPurchase, InventoryItem, InventoryTransaction, Supplier
 
@@ -83,7 +87,7 @@ def _product_image_url(product):
     name = product.name.lower()
     filename = 'generic.png'
     for keyword, mapped in PRODUCT_IMAGE_MAP.items():
-        if keyword in name:
+        if re.search(rf'\b{keyword}s?\b', name):  # whole words: a padlock is not a pad
             filename = mapped
             break
     return staticfiles_storage.url(f'resources/products/{filename}')
@@ -92,6 +96,7 @@ def _product_image_url(product):
 def _attach_product_images(products):
     for product in products:
         product.pos_image_url = _product_image_url(product)
+        product.has_own_picture = 'products/generic.' not in product.pos_image_url
     return products
 
 
@@ -134,7 +139,7 @@ def dashboard(request):
         ).distinct()
     if category:
         items = items.filter(category=category)
-    if supplier_filter:
+    if supplier_filter.isdigit():
         items = items.filter(supplier_id=supplier_filter)
     if stock_status == 'healthy':
         items = items.filter(current_stock__gt=F('low_stock_threshold'))
@@ -332,6 +337,7 @@ def add_transaction(request):
     if item_id:
         initial['item'] = item_id
     form = InventoryTransactionForm(request.POST or None, property=property_obj, initial=initial)
+    back = came_from(request, 'inventory:dashboard')
     if request.method == 'POST' and form.is_valid():
         transaction = form.save(commit=False)
         transaction.property = property_obj
@@ -353,8 +359,19 @@ def add_transaction(request):
             metadata={'authorized_via': 'stock_action_password', 'movement_type': transaction.movement_type},
         )
         messages.success(request, 'Stock movement recorded.')
-        return redirect('inventory:dashboard')
-    return render(request, 'inventory/transaction_form.html', {'form': form})
+        return redirect(back)
+    return render(request, 'inventory/transaction_form.html', {'form': form, 'back': back})
+
+
+def _same_barcodes(barcode):
+    """One product, two readings: a 12-digit UPC code is a 13-digit EAN code
+    without its leading 0, and readers send either."""
+    ways = {barcode}
+    if barcode.isdigit() and len(barcode) == 12:
+        ways.add('0' + barcode)
+    elif barcode.isdigit() and len(barcode) == 13 and barcode.startswith('0'):
+        ways.add(barcode[1:])
+    return ways
 
 
 @role_required(*INVENTORY_ROLES)
@@ -362,11 +379,11 @@ def barcode_lookup(request):
     barcode = request.GET.get('barcode', '').strip()
     if not barcode:
         return JsonResponse({'found': False, 'error': 'Barcode is required.'}, status=400)
-    products = scope_queryset(request, InventoryItem.objects.filter(barcode=barcode, is_archived=False))
+    products = scope_queryset(request, InventoryItem.objects.filter(barcode__in=_same_barcodes(barcode), is_archived=False))
     product = products.first()
     if product:
         return JsonResponse({'found': True, 'url': request.build_absolute_uri(product.get_absolute_url())})
-    return JsonResponse({'found': False, 'add_url': request.build_absolute_uri(f'/inventory/items/add/?barcode={barcode}')})
+    return JsonResponse({'found': False, 'add_url': request.build_absolute_uri(f"{reverse('inventory:add_item')}?{urlencode({'barcode': barcode})}")})
 
 
 @role_required(*INVENTORY_ROLES)
@@ -394,17 +411,27 @@ def generate_missing_barcodes(request):
     return redirect('inventory:dashboard')
 
 
+def _label_page(request, products):
+    copies = request.GET.get('copies', '1')
+    copies = min(max(int(copies), 1), 50) if copies.isdigit() and len(copies) < 5 else 1
+    labels = [{'item': item, 'svg': code128_svg(item.barcode)} for item in products if item.barcode]
+    return render(request, 'inventory/barcode_labels.html', {
+        'labels': [label for label in labels for _ in range(copies)],
+        'copies': copies, 'count': len(labels), 'missing': len(products) - len(labels),
+    })
+
+
 @role_required(*INVENTORY_ROLES)
 def barcode_label(request, pk):
     products = scope_queryset(request, InventoryItem.objects.filter(is_archived=False))
-    product = get_object_or_404(products, pk=pk)
-    html = f"""
-    <html><head><title>{product.name} Label</title><style>
-    body{{font-family:Arial,sans-serif;padding:24px}}.label{{width:260px;border:1px solid #111;padding:18px;text-align:center}}
-    .bars{{font-size:42px;letter-spacing:2px;margin:10px 0}}strong{{display:block;font-size:18px}}small{{color:#555}}
-    </style></head><body onload="window.print()"><div class="label"><strong>{product.name}</strong><div class="bars">||||||||||</div><code>{product.barcode or 'NO-BARCODE'}</code><small>₹{product.selling_price}</small></div></body></html>
-    """
-    return HttpResponse(html)
+    return _label_page(request, [get_object_or_404(products, pk=pk)])
+
+
+@role_required(*INVENTORY_ROLES)
+def barcode_labels(request):
+    """Labels for everything on sale, on one sheet."""
+    return _label_page(request, list(scope_queryset(request, _convenience_products(
+        InventoryItem.objects.filter(is_archived=False, is_active=True)))))
 
 
 @role_required(*INVENTORY_ROLES)
@@ -579,14 +606,20 @@ def guest_purchase(request):
     products = scope_queryset(request, _convenience_products(
         InventoryItem.objects.select_related('supplier', 'property')
         .filter(is_archived=False, is_active=True)
+        # What sells most comes first, so the usual things need no searching.
+        .annotate(sold_lately=Sum('sale_items__quantity', default=0, filter=Q(
+            sale_items__added_at__gte=timezone.now() - timedelta(days=30))))
+        .order_by('-sold_lately', 'name')
     ))
     products = _attach_product_images(list(products))
+    products.sort(key=lambda product: product.current_stock <= 0)  # sold out goes last
+    used = {product.category for product in products}
     recent_purchases = scope_queryset(request, (
         GuestPurchase.objects.select_related('guest', 'staff')
         .annotate(item_count=Count('items'))
         .order_by('-updated_at')
     ))[:20]
-    categories = InventoryItem.Category.choices
+    categories = [choice for choice in InventoryItem.Category.choices if choice[0] in used]
     preselect_guest = None
     guest_param = request.GET.get('guest', '')
     if guest_param.isdigit():
@@ -637,7 +670,7 @@ def pos_barcode_add(request):
     if not barcode:
         return JsonResponse({'found': False, 'error': 'Barcode required.'}, status=400)
     products = scope_queryset(request, _convenience_products(
-        InventoryItem.objects.filter(barcode=barcode, is_archived=False, is_active=True)
+        InventoryItem.objects.filter(barcode__in=_same_barcodes(barcode), is_archived=False, is_active=True)
     ))
     product = products.first()
     if not product:
@@ -704,6 +737,8 @@ def _pos_guest_payload(request, guest_id):
 
 @role_required(*POS_ROLES)
 def pos_guest_search(request):
+    from guests.models import GuestStay
+
     query = request.GET.get('q', '').strip()
     guests = _scoped_guests(request)
     if query:
@@ -716,6 +751,9 @@ def pos_guest_search(request):
             | Q(stays__bed__room__name__icontains=query)
             | Q(stays__bed__label__icontains=query)
         ).distinct()
+    else:  # nothing typed yet: the people who can buy on a bill, newest first
+        guests = guests.filter(pk__in=scope_queryset(
+            request, GuestStay.objects.filter(status=GuestStay.Status.APPROVED)).values('guest')).order_by('-pk')
     guests = list(guests[:30])
     active_stays, open_totals = _active_stays_and_open_totals(request, [g.pk for g in guests])
     data = [_guest_payload(g, active_stays, open_totals) for g in guests]
@@ -774,6 +812,14 @@ def _parse_discount(value):
     return discount
 
 
+def _check_total(body, total):
+    """The screen says what was collected. If a price or the bill changed
+    meanwhile, stop: recording another amount than was paid is worse."""
+    expected = body.get('expected_total')
+    if expected is not None and _parse_discount(expected) != total:
+        raise ValidationError(f'The total is now ₹{total}, because a price or the bill changed. Reload the page and check again.')
+
+
 def _pos_guest_for_property(guest_id, property_obj):
     from guests.models import Guest
     guest = Guest.objects.filter(pk=guest_id, stays__property=property_obj).distinct().first()
@@ -820,6 +866,7 @@ def pos_api_sale(request):
                     property_obj, guest, lines, payment_method, discount, notes, request.user,
                     include_open_bill=include_open_bill,
                 )
+                _check_total(body, purchase.total)
     except ValidationError as exc:
         return JsonResponse({'error': exc.messages[0]}, status=400)
     if purchase.is_open:
@@ -855,6 +902,7 @@ def pos_settle_open_bill(request, guest_id):
                 property_obj, guest, body.get('payment_method', 'cash'), discount,
                 body.get('notes', ''), request.user,
             )
+            _check_total(body, bill.total)
     except ValidationError as exc:
         return JsonResponse({'error': exc.messages[0]}, status=400)
     log_action(request, 'inventory.open_bill_settled', obj=bill, property=property_obj,

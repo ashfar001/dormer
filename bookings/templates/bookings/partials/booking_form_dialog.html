@@ -1,0 +1,7 @@
+{% load static %}{# The full booking form as an overlay: see booking-form.js #}
+<dialog class="ui-modal bk-full" id="bookingFormDialog" aria-labelledby="bookingFormTitle" data-page="{% url 'bookings:add_booking' %}">
+  <div class="ui-modal-head"><div><h2 id="bookingFormTitle">New booking</h2><p>Fill in the guest, dates and beds.</p></div><button type="button" class="ui-icon-btn" data-close aria-label="Close"><i data-lucide="x"></i></button></div>
+  <p class="bk-loading">Loading the booking form…</p>
+  <iframe title="Booking form"></iframe>
+</dialog>
+<script src="{% static 'core/js/booking-form.js' %}"></script>

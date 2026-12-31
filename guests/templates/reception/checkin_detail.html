@@ -1,14 +1,14 @@
 {% extends "core/base.html" %}
 {% load static %}
 {% block title %}Verify {{ session.guest.name }} - The Dormer Community{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'core/css/pages/room-map.css' %}">{% endblock %}
 {% block content %}
 <section class="ui-page pg-rd pg-checkin-detail">
 
   <!-- ═══ Header ═══ -->
   <header class="ui-page-head">
     <div class="rd-head-main">
-      <a class="ui-back" href="{% url 'reception:dashboard' %}"><i data-lucide="arrow-left"></i> Reception queue</a>
-      <p class="ui-eyebrow">Guest verification</p>
+      <a class="ui-back" href="{% url 'reception:dashboard' %}"><i data-lucide="arrow-left"></i> Reception</a>
       <div class="rd-title">
         <span class="ui-avatar lg" aria-hidden="true">{{ session.guest.name|first|default:"G" }}</span>
         <div>
@@ -38,7 +38,7 @@
       {% elif session.guest.requires_c_form and stay %}
         <a class="ui-btn" href="{% url 'reception:c_form_pdf' stay.pk %}" target="_blank"><i data-lucide="file-text"></i> View C Form (draft)</a>
       {% endif %}
-      <button class="ui-btn primary" type="button" data-open-modal="assignBedModal"><i data-lucide="bed-double"></i> Approve &amp; assign bed</button>
+      <button class="ui-btn primary" type="button" data-open-modal="assignBedModal"><i data-lucide="bed-double"></i> Choose bed &amp; check in</button>
     </div>
   </header>
 
@@ -50,7 +50,7 @@
       <section class="ui-card">
         <div class="ui-card-head rd-step">
           <span class="rd-step-no">1</span>
-          <div><h2>Guest Information</h2><p>Confirm QR submission details.</p></div>
+          <div><h2>Guest Information</h2><p>Check these with the guest.</p></div>
         </div>
         <dl class="ui-dl">
           <div><dt>Name</dt><dd>{{ session.guest.name }}</dd></div>
@@ -164,7 +164,7 @@
           <video id="camera" autoplay playsinline muted></video>
           <canvas id="snapshot" hidden></canvas>
         </div>
-        <button class="ui-btn primary block" id="capturePhoto" data-url="{% url 'reception:capture_live_photo' session.pk %}" data-csrf="{{ csrf_token }}" type="button"><i data-lucide="camera"></i> Capture live photo</button>
+        <button class="ui-btn primary block" id="capturePhoto" data-url="{% url 'reception:capture_live_photo' session.pk %}" data-csrf="{{ csrf_token }}" type="button"><i data-lucide="camera"></i> Open the camera</button>
         <div id="captureStatus" class="capture-status" role="status"></div>
         <div class="ui-list">
           {% for photo in live_photos %}
@@ -183,9 +183,9 @@
       <section class="ui-card">
         <div class="ui-card-head rd-step">
           <span class="rd-step-no">4</span>
-          <div><h2>Reception Actions</h2><p>Approve and assign a bed, or reject.</p></div>
+          <div><h2>Reception Actions</h2><p>Choose the bed, or refuse the check-in.</p></div>
         </div>
-        <button class="ui-btn primary block" type="button" data-open-modal="assignBedModal"><i data-lucide="check-circle-2"></i> Approve &amp; assign bed</button>
+        <button class="ui-btn primary block" type="button" data-open-modal="assignBedModal"><i data-lucide="check-circle-2"></i> Choose bed &amp; check in</button>
         <hr class="ui-divider">
         <form method="post" action="{% url 'reception:reject' session.pk %}" class="ds-form rejection-form" data-confirm="Reject this check-in? The guest will be notified and any reserved bed will be released.">
           {% csrf_token %}
@@ -197,28 +197,19 @@
   </div>
 
   <!-- ═══ Assign bed + approve ═══ -->
-  <dialog class="ui-modal rd-modal-xl" id="assignBedModal">
+  <dialog class="ui-modal rd-modal-xl" id="assignBedModal"{% if open_bed %} data-open="1"{% endif %}>
     <form method="post" action="{% url 'reception:approve' session.pk %}" class="bed-assign-modal">
       {% csrf_token %}
       <div class="ui-modal-head">
-        <div><h2>Assign Room / Bed</h2><p>Approval locks the bed transactionally</p></div>
+        <div><h2>Bed and price for {{ session.guest.name }}</h2><p>{{ stay.check_in_date|date:"j M" }} to {{ stay.checkout_date|date:"j M" }} · {{ stay.stay_nights }} night{{ stay.stay_nights|pluralize }} · {{ stay.guest_count }} guest{{ stay.guest_count|pluralize }}</p></div>
         <button class="ui-icon-btn" value="cancel" formmethod="dialog" type="submit" aria-label="Close"><i data-lucide="x"></i></button>
       </div>
 
       <div class="ui-modal-body">
-        <div class="bed-assign-summary">
-          <div class="bas-item"><i data-lucide="users" class="bas-icon"></i><div><span class="bas-label">Party size</span><span class="bas-value">{{ stay.guest_count }} Guest{{ stay.guest_count|pluralize }}</span></div></div>
-          <div class="bas-item"><i data-lucide="bed" class="bas-icon"></i><div><span class="bas-label">Assigned beds</span><span class="bas-value" id="bedAssignFraction">0 / {{ stay.guest_count }}</span></div></div>
-          <div class="bas-item"><i data-lucide="handshake" class="bas-icon"></i><div><span class="bas-label">Booking source</span><span class="bas-value">{{ session.booking_source_label }}</span></div></div>
-          <div class="bas-item"><i data-lucide="calendar-days" class="bas-icon"></i><div><span class="bas-label">Stay dates</span><span class="bas-value">{{ stay.check_in_date|date:"d M" }} – {{ stay.checkout_date|date:"d M" }}</span></div></div>
-        </div>
-        <div class="bed-assign-progress">
-          <div class="bap-head">
-            <span>Bed Assignment</span>
-            <span id="bedAssignCount" class="bap-count">0 of {{ stay.guest_count }} guest{{ stay.guest_count|pluralize }} selected</span>
-          </div>
-          <div class="bap-track"><div class="bap-fill" id="bedAssignFill" style="width:0%"></div></div>
-        </div>
+        {% if approval_problem %}<div class="ui-alert bad" role="alert"><i data-lucide="circle-alert"></i><span>{{ approval_problem }}</span></div>{% endif %}
+        {% for flag in active_flags %}<div class="ui-alert bad"><i data-lucide="flag"></i><span><strong>{{ flag.get_flag_type_display }}</strong> {{ flag.notes }}</span></div>{% endfor %}
+        {% if duplicate_guests %}<div class="ui-alert warn"><i data-lucide="users"></i><span>Same number or ID as {% for guest in duplicate_guests|slice:":3" %}{{ guest.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</span></div>{% endif %}
+        {% if not documents %}<div class="ui-alert info checkin-no-id"><i data-lucide="id-card"></i><span>No ID added yet. You can go on without it.</span><button class="ui-btn sm" type="button" data-close-modal="assignBedModal">Add ID first</button></div>{% endif %}
 
         <div class="bed-assign-grid rd-assign-grid">
           <section class="rd-assign-panel bed-assign-left">
@@ -230,7 +221,8 @@
             <div class="price-box">
               <div class="price-box-head"><i data-lucide="indian-rupee"></i> <label for="{{ approval_form.room_price.id_for_label }}">{{ approval_form.room_price.label }}</label></div>
               {{ approval_form.room_price }}
-              {% if suggested_rate %}<small class="ui-help">Suggested rate for today: ₹{{ suggested_rate }}</small>{% endif %}
+              {% if usual_prices %}<div class="stay-nights" data-fill="{{ approval_form.room_price.id_for_label }}" aria-label="Usual prices">{% for price in usual_prices %}<button type="button" value="{{ price }}">₹{{ price }}</button>{% endfor %}</div>{% endif %}
+              <small class="ui-help" data-room-total="{{ stay.stay_nights }}">{% if suggested_rate %}Suggested for today: ₹{{ suggested_rate }}{% endif %}</small>
             </div>
 
             <div class="ui-field"><label for="{{ approval_form.payment_status.id_for_label }}">{{ approval_form.payment_status.label }}</label>{{ approval_form.payment_status }}</div>
@@ -248,19 +240,6 @@
               </div>
             </div>
 
-            <div class="bed-selected-summary">
-              <div class="bed-selected-head">
-                <span>Selected beds</span>
-                <span id="bedSelectedCount" class="bed-picker-count">0 / {{ stay.guest_count }} selected</span>
-              </div>
-              <div class="bed-slot-grid" id="bedSelectedSlots"></div>
-              <p class="bed-assign-warning" id="bedAssignWarning" hidden><i data-lucide="alert-triangle"></i> <span id="bedAssignWarningText"></span></p>
-              <div class="bed-ready-summary" id="bedReadySummary" hidden>
-                <i data-lucide="check-circle-2"></i>
-                <div><strong>Ready to check in</strong><span id="bedReadySummaryText"></span></div>
-              </div>
-            </div>
-
             <div class="ui-field"><label for="{{ approval_form.notes.id_for_label }}">{{ approval_form.notes.label }}</label>{{ approval_form.notes }}</div>
 
             {# Real form controls — driven entirely by the visual picker on the right, kept for Django validation/submission. #}
@@ -268,7 +247,7 @@
               <p><label for="{{ approval_form.bed.id_for_label }}">{{ approval_form.bed.label }}</label>{{ approval_form.bed }}</p>
               <div>
                 <label for="{{ approval_form.extra_beds.id_for_label }}">{{ approval_form.extra_beds.label }}</label>
-                {% for checkbox in approval_form.extra_beds %}{{ checkbox.tag }}{% endfor %}
+                {% for checkbox in approval_form.extra_beds %}{{ checkbox }}{% endfor %}
               </div>
             </div>
             {% if approval_form.bed.errors %}<p class="ui-error ds-field-error">{{ approval_form.bed.errors|join:", " }}</p>{% endif %}
@@ -276,38 +255,15 @@
           </section>
 
           <section class="rd-assign-panel bed-assign-panel">
-            <h3>Room Assignment</h3>
+            <h3>Bed</h3>
 
-            <div class="bed-room-select ui-field">
-              <label for="bedPickerRoom">Select Room</label>
-              <select id="bedPickerRoom"></select>
-            </div>
-            <div class="bed-room-summary" id="bedRoomSummary" hidden>
-              <div class="brs-name"><i data-lucide="door-open"></i><strong id="bedRoomSummaryName"></strong></div>
-              <span id="bedRoomSummaryStats"></span>
-            </div>
-
-            <div class="bed-grid-head">
-              <span>Bed map</span>
-              <button type="button" class="ui-btn sm" id="bedAutoAssign">
-                <i data-lucide="zap"></i> <span id="bedAutoAssignLabel">Auto Assign</span>
-              </button>
-            </div>
-            <div class="bed-visual-grid" id="bedVisualGrid"></div>
-            <div class="bed-legend">
-              <span><i class="bed-legend-dot available"></i>Available</span>
-              <span><i class="bed-legend-dot selected"></i>Selected</span>
-              <span><i class="bed-legend-dot occupied"></i>Occupied</span>
-              <span><i class="bed-legend-dot reserved"></i>Reserved</span>
-              <span><i class="bed-legend-dot unavailable"></i>Unavailable</span>
-            </div>
+            <div id="assignBedMap"></div>
           </section>
         </div>
-        {{ approval_form.non_field_errors }}
       </div>
       <div class="ui-modal-foot">
         <button class="ui-btn subtle" value="cancel" formmethod="dialog" type="submit">Cancel</button>
-        <button class="ui-btn primary" type="submit" id="bedAssignSubmit"><i data-lucide="check-circle-2"></i> Confirm &amp; Approve Check-in</button>
+        <button class="ui-btn primary" type="submit" id="bedAssignSubmit"><i data-lucide="check-circle-2"></i> Check in</button>
       </div>
     </form>
   </dialog>
@@ -336,7 +292,7 @@
     </div>
   </dialog>
 </section>
-{{ bed_picker_rooms|json_script:"bedPickerRoomsData" }}
+{{ preselected_bed_ids|json_script:"assignBedSelected" }}
 <script>
   (function () {
     const source = document.getElementById('id_booking_source');
@@ -351,215 +307,33 @@
     syncOther();
   })();
 </script>
+{% include "properties/partials/room_map_scripts.html" %}
 <script>
   (function () {
-    const dataEl = document.getElementById('bedPickerRoomsData');
-    const gridEl = document.getElementById('bedVisualGrid');
-    if (!dataEl || !gridEl) return;
-
-    const rooms = JSON.parse(dataEl.textContent || '[]');
+    // The map drives the real (visually hidden) form fields; Django validates those.
+    const box = document.getElementById('assignBedMap');
+    if (!box) return;
     const required = parseInt('{{ stay.guest_count|default:1 }}', 10) || 1;
-    const bedById = {};
-    rooms.forEach(function (room) {
-      room.beds.forEach(function (bed) { bedById[bed.id] = Object.assign({}, bed, { roomName: room.name, roomId: room.id }); });
-    });
-
-    const roomSelect = document.getElementById('bedPickerRoom');
-    const roomSummary = document.getElementById('bedRoomSummary');
-    const roomSummaryName = document.getElementById('bedRoomSummaryName');
-    const roomSummaryStats = document.getElementById('bedRoomSummaryStats');
-    const autoAssignBtn = document.getElementById('bedAutoAssign');
-    const autoAssignLabel = document.getElementById('bedAutoAssignLabel');
-    const selectedCountEl = document.getElementById('bedSelectedCount');
-    const slotsEl = document.getElementById('bedSelectedSlots');
-    const warningEl = document.getElementById('bedAssignWarning');
-    const warningTextEl = document.getElementById('bedAssignWarningText');
-    const readyEl = document.getElementById('bedReadySummary');
-    const readyTextEl = document.getElementById('bedReadySummaryText');
-    const progressCountEl = document.getElementById('bedAssignCount');
-    const progressFractionEl = document.getElementById('bedAssignFraction');
-    const progressFillEl = document.getElementById('bedAssignFill');
-    const submitBtn = document.getElementById('bedAssignSubmit');
     const nativeBed = document.getElementById('id_bed');
-    const nativeExtraBeds = document.querySelectorAll('#bedNativeFields input[type="checkbox"]');
-
-    let selected = []; // ordered array of bed ids
-
-    function renderRoomOptions() {
-      roomSelect.innerHTML = '<option value="">— Choose a room —</option>' + rooms.map(function (room) {
-        return '<option value="' + room.id + '">' + room.name + ' — ' + room.total + ' Bed' + (room.total === 1 ? '' : 's') + ' — ' + room.available + ' Available</option>';
-      }).join('');
+    const extraBeds = document.querySelectorAll('#bedNativeFields input[type="checkbox"]');
+    const submit = document.getElementById('bedAssignSubmit');
+    function sync(ids) {
+      nativeBed.value = ids[0] || '';
+      const rest = ids.slice(1).map(String);
+      extraBeds.forEach(function (input) { input.checked = rest.indexOf(input.value) !== -1; });
+      submit.disabled = ids.length !== required;
+      submit.classList.toggle('is-disabled', submit.disabled);
     }
-
-    function statusClass(bedId) {
-      if (selected.indexOf(bedId) !== -1) return 'selected';
-      const bed = bedById[bedId];
-      if (bed.status === 'available') return 'available';
-      if (bed.status === 'occupied') return 'occupied';
-      if (bed.status === 'reserved') return 'reserved';
-      return 'unavailable';
-    }
-
-    function renderGrid(roomId) {
-      const room = rooms.find(function (r) { return String(r.id) === String(roomId); });
-      if (!room) {
-        gridEl.innerHTML = '<p class="empty">Select a room to see its beds.</p>';
-        roomSummary.hidden = true;
-        return;
-      }
-      roomSummary.hidden = false;
-      roomSummaryName.textContent = room.name;
-      roomSummaryStats.textContent = room.total + ' Beds • ' + room.available + ' Available';
-      gridEl.innerHTML = room.beds.map(function (bed) {
-        const cls = statusClass(bed.id);
-        const selectable = bed.status === 'available';
-        const icon = selectable ? 'bed' : cls === 'occupied' ? 'user' : cls === 'reserved' ? 'clock' : 'lock';
-        const badge = cls === 'selected' ? '<span class="bed-card-badge"><i data-lucide="check"></i></span>' : '';
-        return (
-          '<button type="button" class="bed-card ' + cls + '" data-bed-id="' + bed.id + '"' + (selectable ? '' : ' disabled') + '>' +
-            badge +
-            '<i data-lucide="' + icon + '"></i>' +
-            '<strong>' + room.name + '/' + bed.label + '</strong>' +
-            '<span>' + (cls === 'selected' ? 'Selected' : bed.status_display) + '</span>' +
-          '</button>'
-        );
-      }).join('');
-      if (window.lucide) window.lucide.createIcons();
-    }
-
-    function syncNativeFields() {
-      const primary = selected[0] || '';
-      if (nativeBed) nativeBed.value = primary;
-      const rest = selected.slice(1).map(String);
-      nativeExtraBeds.forEach(function (box) {
-        box.checked = rest.indexOf(box.value) !== -1;
-      });
-    }
-
-    function renderSelectedSlots() {
-      slotsEl.innerHTML = '';
-      for (let i = 0; i < required; i += 1) {
-        const bedId = selected[i];
-        if (bedId === undefined) {
-          const empty = document.createElement('div');
-          empty.className = 'bed-slot bed-slot-empty';
-          empty.innerHTML = '<i data-lucide="plus"></i>';
-          slotsEl.appendChild(empty);
-          continue;
-        }
-        const bed = bedById[bedId];
-        const slot = document.createElement('div');
-        slot.className = 'bed-slot bed-slot-filled';
-        slot.innerHTML = '<span>' + bed.roomName + '/' + bed.label + '</span>';
-        const remove = document.createElement('button');
-        remove.type = 'button';
-        remove.setAttribute('aria-label', 'Remove ' + bed.roomName + '/' + bed.label);
-        remove.innerHTML = '<i data-lucide="x"></i>';
-        remove.addEventListener('click', function () { toggleBed(bedId); });
-        slot.appendChild(remove);
-        slotsEl.appendChild(slot);
-      }
-      if (window.lucide) window.lucide.createIcons();
-    }
-
-    function renderProgress() {
-      const count = selected.length;
-      progressCountEl.textContent = count + ' of ' + required + ' guest' + (required === 1 ? '' : 's') + ' selected';
-      progressFractionEl.textContent = count + ' / ' + required;
-      const pct = Math.min(100, Math.round((count / required) * 100));
-      progressFillEl.style.width = pct + '%';
-      progressFillEl.classList.toggle('is-complete', count === required);
-      selectedCountEl.textContent = count + ' / ' + required + ' selected';
-      selectedCountEl.classList.toggle('is-complete', count === required);
-
-      if (count < required) {
-        const remaining = required - count;
-        warningEl.hidden = false;
-        warningTextEl.textContent = remaining + ' more bed' + (remaining === 1 ? '' : 's') + ' need' + (remaining === 1 ? 's' : '') + ' to be selected.';
-      } else if (count > required) {
-        warningEl.hidden = false;
-        warningTextEl.textContent = 'Too many beds selected — remove ' + (count - required) + ' to continue.';
-      } else {
-        warningEl.hidden = true;
-      }
-
-      readyEl.hidden = count !== required;
-      if (count === required) {
-        const roomNames = Array.from(new Set(selected.map(function (id) { return bedById[id].roomName; })));
-        const bedLabels = selected.map(function (id) { const b = bedById[id]; return b.roomName + '/' + b.label; }).join(', ');
-        readyTextEl.textContent = 'Room' + (roomNames.length > 1 ? 's' : '') + ': ' + roomNames.join(', ') + ' • Beds: ' + bedLabels + ' • Guests: ' + required;
-      }
-
-      submitBtn.disabled = count !== required;
-      submitBtn.classList.toggle('is-disabled', count !== required);
-    }
-
-    function renderAutoAssignLabel() {
-      const remaining = Math.max(required - selected.length, 0);
-      autoAssignLabel.textContent = remaining > 0 ? ('Auto Assign ' + remaining + ' Available Bed' + (remaining === 1 ? '' : 's')) : 'Auto Assigned';
-      autoAssignBtn.disabled = remaining === 0;
-    }
-
-    function refresh() {
-      renderGrid(roomSelect.value);
-      syncNativeFields();
-      renderSelectedSlots();
-      renderProgress();
-      renderAutoAssignLabel();
-    }
-
-    function toggleBed(bedId) {
-      const bed = bedById[bedId];
-      if (!bed || bed.status !== 'available') return;
-      const idx = selected.indexOf(bedId);
-      if (idx !== -1) {
-        selected.splice(idx, 1);
-      } else {
-        if (selected.length >= required) return;
-        selected.push(bedId);
-      }
-      refresh();
-    }
-
-    gridEl.addEventListener('click', function (event) {
-      const card = event.target.closest('.bed-card');
-      if (!card || card.disabled) return;
-      toggleBed(parseInt(card.dataset.bedId, 10));
+    sync([]);
+    const modal = document.getElementById('assignBedModal');
+    if (modal.dataset.open) modal.showModal(); // first, so the map knows its size
+    RoomMap.mount(box, {
+      url: '{% url "properties:map_data" %}',
+      params: { session: '{{ session.pk }}', purpose: 'checkin', start: '{{ map_start|date:"Y-m-d" }}', end: '{{ map_end|date:"Y-m-d" }}' },
+      limit: required,
+      selected: JSON.parse(document.getElementById('assignBedSelected').textContent),
+      onChange: sync,
     });
-
-    roomSelect.addEventListener('change', function () { renderGrid(roomSelect.value); });
-
-    autoAssignBtn.addEventListener('click', function () {
-      const remaining = required - selected.length;
-      if (remaining <= 0) return;
-      // Prefer the currently-viewed room, then whichever room has the
-      // most available beds, so a party is kept together where possible.
-      const currentRoomId = roomSelect.value;
-      const orderedRooms = rooms.slice().sort(function (a, b) {
-        if (String(a.id) === currentRoomId) return -1;
-        if (String(b.id) === currentRoomId) return 1;
-        return b.available - a.available;
-      });
-      let need = remaining;
-      orderedRooms.forEach(function (room) {
-        if (need <= 0) return;
-        room.beds.forEach(function (bed) {
-          if (need <= 0) return;
-          if (bed.status !== 'available' || selected.indexOf(bed.id) !== -1) return;
-          selected.push(bed.id);
-          need -= 1;
-        });
-      });
-      if (!roomSelect.value && selected.length) {
-        const firstRoom = bedById[selected[0]].roomId;
-        roomSelect.value = firstRoom;
-      }
-      refresh();
-    });
-
-    renderRoomOptions();
-    if (rooms.length) roomSelect.value = rooms[0].id;
-    refresh();
   })();
 </script>
 <script src="{% static 'core/js/webcam.js' %}"></script>
@@ -660,6 +434,7 @@
   function sync() {
     var value = status.value;
     block.hidden = value !== 'paid' && value !== 'partial';
+    block.querySelector('input[type="number"]').required = value === 'partial';
     if (help) {
       help.textContent = value === 'partial'
         ? 'Enter how much the guest paid now.'
@@ -668,6 +443,17 @@
   }
   status.addEventListener('change', sync);
   sync();
+  // What the stay costs, while the price is typed.
+  var price = document.getElementById('{{ approval_form.room_price.id_for_label }}');
+  var line = document.querySelector('[data-room-total]');
+  var hint = line.textContent;
+  function total() {
+    var nights = Number(line.dataset.roomTotal) || 1;
+    var each = parseFloat(price.value);
+    line.textContent = each > 0 ? nights + (nights === 1 ? ' night' : ' nights') + ': ₹' + (each * nights).toLocaleString('en-IN') + ' in total' : hint;
+  }
+  price.addEventListener('input', total);
+  total();
 })();
 </script>
 {% endblock %}

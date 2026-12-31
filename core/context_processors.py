@@ -1,5 +1,7 @@
 from django.conf import settings
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.functional import SimpleLazyObject
 
 from guests.models import GuestCheckinSession
 
@@ -38,7 +40,6 @@ BOTTOM_NAV_PRIORITY = [
 # for most. Keyed by StaffProfile.role; every target is already permitted for
 # that role, so the tab never lands on a 403.
 STAFF_TAB_PRIMARY = {
-    'receptionist': ('reception:desk_qr', 'scan-line', 'Scan QR'),
     'accountant': ('finance:add_payment', 'wallet-cards', 'Collect'),
     'manager': ('attendance:records', 'users-round', 'Team'),
     'staff': ('core:maintenance', 'wrench', 'Report'),
@@ -50,6 +51,19 @@ def _staff_tabs(user, profile):
     action, Payout, Profile. Rendered only for the roles that get the
     mobile staff shell."""
     primary = STAFF_TAB_PRIMARY.get(profile.role)
+    if profile.role == 'receptionist':
+        # Guests all day long; attendance is the first card on Home, and
+        # payout is in the Profile sheet.
+        return {
+            'primary': {'url_name': 'reception:start_desk_checkin', 'icon': 'user-round-plus', 'label': 'Check in'},
+            'left': [
+                {'url_name': 'core:home', 'icon': 'house', 'label': 'Home', 'match': 'core:home'},
+                {'url_name': 'reception:active_stays', 'icon': 'users-round', 'label': 'Guests', 'match': 'reception:active_stays'},
+            ],
+            'right': [
+                {'url_name': 'inventory:guest_purchase', 'icon': 'shopping-cart', 'label': 'Sell', 'match': 'inventory:guest_purchase'},
+            ],
+        }
     return {
         'primary': (
             {'url_name': primary[0], 'icon': primary[1], 'label': primary[2]}
@@ -66,6 +80,24 @@ def _staff_tabs(user, profile):
     }
 
 
+def _shifts_to_review(user, property_obj):
+    from accounts.permissions import is_global_admin
+    from attendance.models import AttendanceRecord
+
+    records = AttendanceRecord.objects.filter(needs_review=True)
+    if property_obj is not None or not is_global_admin(user):
+        records = records.filter(property=property_obj)
+    return records.count()
+
+
+def _open_shift_ping_urls(user):
+    """Where this person's phone reports its location while a shift is open."""
+    from attendance.models import AttendanceRecord
+
+    property_ids = AttendanceRecord.objects.open_shifts().filter(staff__user=user).values_list('property_id', flat=True)
+    return ' '.join(reverse('attendance:ping', args=[pk]) for pk in sorted(set(property_ids)))
+
+
 def shell_context(request):
     property_obj = None
     pending_reception_count = 0
@@ -74,6 +106,8 @@ def shell_context(request):
     visible_nav = set()
     user_is_admin_role = False
     pos_open_bill_count = 0
+    shifts_to_review_count = 0
+    open_shift_ping_urls = ''
     user = getattr(request, 'user', None)
     if user and user.is_authenticated:
         from accounts.permissions import get_active_property, is_admin_role, is_global_admin, visible_nav_slugs
@@ -88,6 +122,10 @@ def shell_context(request):
             sessions = sessions.filter(property=property_obj)
         pending_reception_count = sessions.count()
         visible_nav = visible_nav_slugs(user)
+        # Lazy: only pages that show the count (attendance tabs) or build a
+        # full page (the ping config) pay for these queries.
+        shifts_to_review_count = SimpleLazyObject(lambda: _shifts_to_review(user, property_obj))
+        open_shift_ping_urls = SimpleLazyObject(lambda: _open_shift_ping_urls(user))
         user_is_admin_role = is_admin_role(user)
         if 'pos' in visible_nav:
             from inventory.models import GuestPurchase
@@ -121,6 +159,8 @@ def shell_context(request):
         'current_date': timezone.localdate(),
         'pending_reception_count': pending_reception_count,
         'pos_open_bill_count': pos_open_bill_count,
+        'shifts_to_review_count': shifts_to_review_count,
+        'open_shift_ping_urls': open_shift_ping_urls,
         'can_switch_property': can_switch_property,
         'switchable_properties': switchable_properties,
         'settings_sections': SETTINGS_SECTIONS,

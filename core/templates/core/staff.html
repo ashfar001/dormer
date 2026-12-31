@@ -38,12 +38,19 @@
               <td>{% if profile.user.is_active %}<span class="ui-tag good">Active</span>{% else %}<span class="ui-tag bad">Deactivated</span>{% endif %}</td>
               <td>
                 <div class="row-actions">
+                  {% if can_edit_super_admins or profile.role != 'super_admin' and not profile.user.is_superuser %}
                   <a class="ui-btn sm" href="{% url 'accounts:edit_staff' profile.pk %}"><i data-lucide="pencil"></i> Edit</a>
-                  {% if profile.user.is_active and profile.user != request.user %}
+                  {% if not profile.user.is_active %}
+                    <form method="post" action="{% url 'accounts:reactivate_staff' profile.pk %}" style="display:contents">
+                      {% csrf_token %}
+                      <button class="ui-btn sm" type="submit">Reactivate</button>
+                    </form>
+                  {% elif profile.user != request.user %}
                     <form method="post" action="{% url 'accounts:deactivate_staff' profile.pk %}" style="display:contents" data-confirm="Deactivate {{ profile.user.username }}? They will no longer be able to log in.">
                       {% csrf_token %}
                       <button class="ui-btn sm danger" type="submit">Deactivate</button>
                     </form>
+                  {% endif %}
                   {% endif %}
                 </div>
               </td>

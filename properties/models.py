@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError
+from django.core.validators import RegexValidator
 from django.db import models
 from django.utils import timezone
 
@@ -12,6 +13,12 @@ class Property(models.Model):
     address = models.TextField(blank=True)
     phone = models.CharField(max_length=20, blank=True)
     email = models.EmailField(blank=True)
+    # Where guests' UPI payments go: the QR code on the payment screens.
+    # db_default: an older version of the site, which doesn't know the column,
+    # can still add rows after a rollback.
+    upi_id = models.CharField('UPI ID', max_length=100, blank=True, default='', db_default='', validators=[
+        RegexValidator(r'^[A-Za-z0-9._-]{2,}@[A-Za-z][A-Za-z0-9]+$', 'Enter a UPI ID like name@bank.'),
+    ])
     latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     checkin_radius_meters = models.PositiveIntegerField(default=settings.ATTENDANCE_DEFAULT_RADIUS_METERS, blank=True)
@@ -77,12 +84,25 @@ class Room(models.Model):
         FEMALE = 'female', 'Female'
         MIXED = 'mixed', 'Mixed'
 
+    class DoorSide(models.TextChoices):
+        TOP = 'top', 'Top'
+        RIGHT = 'right', 'Right'
+        BOTTOM = 'bottom', 'Bottom'
+        LEFT = 'left', 'Left'
+
     property = models.ForeignKey(Property, on_delete=models.CASCADE, related_name='rooms')
     floor = models.ForeignKey(Floor, on_delete=models.SET_NULL, null=True, blank=True, related_name='rooms')
     room_type = models.ForeignKey(RoomType, on_delete=models.SET_NULL, null=True, blank=True, related_name='rooms')
     name = models.CharField(max_length=80)
     dorm_gender = models.CharField(max_length=12, choices=DormGender.choices, default=DormGender.MIXED)
     is_active = models.BooleanField(default=True)
+    # Where the room sits on the floor map, in floor-grid cells. Null means
+    # "not arranged yet" — properties/map_layout.py then places it.
+    map_x = models.PositiveSmallIntegerField(null=True, blank=True)
+    map_y = models.PositiveSmallIntegerField(null=True, blank=True)
+    map_w = models.PositiveSmallIntegerField(null=True, blank=True)
+    map_h = models.PositiveSmallIntegerField(null=True, blank=True)
+    door_side = models.CharField(max_length=8, choices=DoorSide.choices, default=DoorSide.BOTTOM, db_default=DoorSide.BOTTOM)
 
     class Meta:
         ordering = ['name']
@@ -90,6 +110,21 @@ class Room(models.Model):
 
     def __str__(self):
         return f'{self.property} - {self.name}'
+
+    def add_beds(self, count, bunks=False):
+        """Add beds named after the room ("D1" gives "D1-1", "D1-2" …), using
+        the first free numbers. ``bunks`` makes them lower/upper pairs."""
+        limit = Bed._meta.get_field('label').max_length
+        taken = {label.lower() for label in self.beds.values_list('label', flat=True)}
+        beds, number = [], 1
+        while len(beds) < count:
+            suffix = f'-{number}'
+            label = self.name.strip()[:limit - len(suffix)] + suffix
+            if label.lower() not in taken:
+                tier = Bed.Tier.SINGLE if not bunks else Bed.Tier.UPPER if len(beds) % 2 else Bed.Tier.LOWER
+                beds.append(Bed(room=self, label=label, tier=tier))
+            number += 1
+        return Bed.objects.bulk_create(beds)
 
     def allows_guest_gender(self, gender):
         return self.dorm_gender == self.DormGender.MIXED or self.dorm_gender == gender
@@ -104,6 +139,11 @@ class Bed(models.Model):
         RESERVED = 'reserved', 'Reserved'
         BLOCKED = 'blocked', 'Blocked'
 
+    class Tier(models.TextChoices):
+        SINGLE = 'single', 'Single'
+        LOWER = 'lower', 'Lower bunk'
+        UPPER = 'upper', 'Upper bunk'
+
     room = models.ForeignKey(Room, on_delete=models.CASCADE, related_name='beds')
     label = models.CharField(max_length=40)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.AVAILABLE)
@@ -115,6 +155,11 @@ class Bed(models.Model):
         related_name='reserved_beds',
     )
     locked_until = models.DateTimeField(null=True, blank=True)
+    # Position inside the room, in room-grid cells (two per floor-grid cell).
+    map_x = models.PositiveSmallIntegerField(null=True, blank=True)
+    map_y = models.PositiveSmallIntegerField(null=True, blank=True)
+    rotation = models.PositiveSmallIntegerField(choices=[(0, '0°'), (90, '90°')], default=0, db_default=0)
+    tier = models.CharField(max_length=8, choices=Tier.choices, default=Tier.SINGLE, db_default=Tier.SINGLE)
 
     class Meta:
         ordering = ['room__name', 'label']
@@ -130,6 +175,29 @@ class Bed(models.Model):
     def clean(self):
         if self.locked_until and self.locked_until < timezone.now() and self.status == self.Status.RESERVED:
             raise ValidationError('Expired reserved beds should be released before saving.')
+
+
+class BedLock(models.Model):
+    """Beds kept free of guests for some nights (repairs, a group on hold …).
+
+    ``end_date`` is the first free day again, like a checkout date. Unlike
+    ``Bed.status`` a lock has dates, so the bed can be sold around it. Create
+    and move locks only through ``properties.locks``.
+    """
+
+    property = models.ForeignKey(Property, on_delete=models.CASCADE, related_name='bed_locks')
+    beds = models.ManyToManyField(Bed, related_name='locks')
+    start_date = models.DateField()
+    end_date = models.DateField()
+    reason = models.CharField(max_length=120, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='bed_locks')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['start_date', 'pk']
+
+    def __str__(self):
+        return f'{self.reason or "Locked"} ({self.start_date} to {self.end_date})'
 
 
 class MaintenanceTicket(models.Model):
@@ -177,5 +245,7 @@ class MaintenanceTicket(models.Model):
         self.resolved_at = timezone.now()
         self.save(update_fields=['status', 'resolved_by', 'resolved_at'])
         if self.bed.status == Bed.Status.MAINTENANCE:
-            self.bed.status = Bed.Status.AVAILABLE
+            from .availability import beds_with_guests
+
+            self.bed.status = Bed.Status.OCCUPIED if beds_with_guests([self.bed]) else Bed.Status.AVAILABLE
             self.bed.save(update_fields=['status'])

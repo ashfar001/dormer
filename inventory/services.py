@@ -129,6 +129,13 @@ def get_open_bill(property_obj, guest):
     return bill
 
 
+def _refresh_stay_label(stay):
+    """An open bill is part of what a stay owes, so its Paid label follows it."""
+    from guests.services import refresh_payment_status
+
+    refresh_payment_status(stay)
+
+
 def add_to_open_bill(property_obj, guest, lines, staff):
     """Append *lines* to the guest's open bill, opening one if needed."""
     if guest is None:
@@ -152,6 +159,7 @@ def add_to_open_bill(property_obj, guest, lines, staff):
         bill.save(update_fields=['stay', 'updated_at'])
     record_sale_lines(bill, lines, property_obj, guest, None, staff)
     bill.recalculate()
+    _refresh_stay_label(stay)
     return bill
 
 
@@ -175,6 +183,8 @@ def settle_bill(bill, payment_method, discount, notes, staff):
     bill.save(update_fields=[
         'payment', 'payment_method', 'payment_status', 'settled_at', 'settled_by', 'updated_at',
     ])
+    if bill.stay_id:
+        _refresh_stay_label(bill.stay)
     return bill
 
 

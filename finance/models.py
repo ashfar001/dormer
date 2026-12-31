@@ -34,10 +34,12 @@ class Payment(models.Model):
         ordering = ['-paid_at']
 
     def clean(self):
-        if self.amount <= 0:
+        if self.amount is not None and self.amount <= 0:
             raise ValidationError('Amount must be greater than zero.')
         if self.stay and self.stay.property_id != self.property_id:
             raise ValidationError('Payment stay must belong to the same property.')
+        if self.stay and self.guest and self.stay.guest_id != self.guest_id:
+            raise ValidationError('That stay belongs to another guest.')
 
     @property_decorator
     def status_css_class(self):
@@ -73,7 +75,7 @@ class Expense(models.Model):
         ordering = ['-spent_at']
 
     def clean(self):
-        if self.amount <= 0:
+        if self.amount is not None and self.amount <= 0:
             raise ValidationError('Amount must be greater than zero.')
 
     def __str__(self):

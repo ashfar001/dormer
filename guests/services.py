@@ -1,3 +1,4 @@
+import datetime
 import itertools
 import random
 
@@ -9,6 +10,7 @@ from django.utils import timezone
 
 from audit.utils import log_action
 from bookings.models import Booking
+from properties.availability import assert_beds_free, lock_beds
 from properties.models import Bed
 
 from .c_form import validate_c_form_completeness
@@ -81,7 +83,8 @@ def approve_checkin(
         session.expire()
         raise ValidationError('This check-in session has expired.')
 
-    bed = Bed.objects.select_for_update().select_related('room').get(pk=bed_id)
+    lock_beds([bed_id, *(extra_bed_ids or [])])
+    bed = Bed.objects.select_for_update(of=('self',)).select_related('room').get(pk=bed_id)
     if bed.room.property_id != session.property_id:
         raise ValidationError('Selected bed does not belong to this property.')
     if bed.status != Bed.Status.AVAILABLE:
@@ -102,7 +105,7 @@ def approve_checkin(
     extra_bed_ids = list(dict.fromkeys(extra_bed_ids or []))
     if bed_id in extra_bed_ids:
         raise ValidationError('The primary bed cannot also be selected as an additional bed.')
-    extra_beds = list(Bed.objects.select_for_update().select_related('room').filter(pk__in=extra_bed_ids))
+    extra_beds = list(Bed.objects.select_for_update(of=('self',)).select_related('room').filter(pk__in=extra_bed_ids))
     if len(extra_beds) != len(extra_bed_ids):
         raise ValidationError('One of the selected additional beds no longer exists.')
     for extra_bed in extra_beds:
@@ -117,6 +120,11 @@ def approve_checkin(
         raise ValidationError(
             f'This stay is for {stay.guest_count} guest(s) but {total_beds} bed(s) were selected.'
         )
+    start = max(stay.check_in_date, timezone.localdate())
+    assert_beds_free(
+        [bed, *extra_beds], start, max(stay.checkout_date, start + datetime.timedelta(days=1)),
+        exclude_booking=stay.booking, exclude_stay=stay,
+    )
 
     stay.bed = bed
     selected_source = booking_source or session.booking_source
@@ -210,6 +218,25 @@ def _record_checkin_payment(stay, payment_status, amount_paid, payment_method, r
     stay.save(update_fields=['payment_status'])
 
 
+@transaction.atomic
+def take_stay_payment(stay, amount, method, collected_by, reference='', request=None):
+    """Money handed over at the desk while the guest is still staying."""
+    from finance.models import Payment
+
+    stay = GuestStay.objects.select_for_update(of=('self',)).select_related('guest', 'property').get(pk=stay.pk)
+    if stay.status not in GuestStay.COUNTED_STATUSES:
+        raise ValidationError('This stay has not been checked in.')
+    payment = Payment(
+        property=stay.property, guest=stay.guest, stay=stay, amount=amount, method=method,
+        status=Payment.Status.COLLECTED, reference=reference, collected_by=collected_by,
+    )
+    payment.full_clean()
+    payment.save()
+    refresh_payment_status(stay)
+    log_action(request, 'finance.payment_collected', obj=payment, property=stay.property, metadata={'stay_id': stay.pk})
+    return payment
+
+
 REJECTABLE_STATUSES = [
     GuestCheckinSession.Status.STARTED,
     GuestCheckinSession.Status.OTP_VERIFIED,
@@ -263,28 +290,38 @@ def compute_stay_balance(stay, extra_amount_paid=0):
     collected against this stay so far; pass ``extra_amount_paid`` to
     preview the balance after a not-yet-saved payment.
     """
-    from finance.models import Payment
     from inventory.models import GuestPurchase
 
-    room_total = stay.room_charge_total or 0
-    pending_purchase_total = GuestPurchase.objects.filter(
-        guest=stay.guest,
-        payment_status=GuestPurchase.PaymentStatus.PENDING,
-    ).aggregate(total=Sum('total'))['total'] or 0
-    subtotal = room_total + pending_purchase_total
+    from .billing import build_folio
 
-    # Same verified-redemption lookup guests/billing.py::build_folio uses —
-    # without this, a guest who pays exactly the discounted amount shown on
-    # the checkout screen would come out "Partial" here, since this
-    # function (not build_folio) is what checkout_stay() actually uses to
-    # decide payment_status.
-    from loyalty.services import apply_discount_to_subtotal
+    # The same folio the bill on screen is drawn from, so the two can't disagree.
+    # Once the guest has left, bills settled at checkout are part of what the
+    # checkout payment covered, so the whole statement counts.
+    in_house = stay.status != GuestStay.Status.CHECKED_OUT
+    folio = build_folio(stay, purchase_statuses=[GuestPurchase.PaymentStatus.PENDING] if in_house else None)
+    already_paid = folio['amount_paid']
+    return folio['grand_total'], already_paid, folio['grand_total'] - already_paid - extra_amount_paid
 
-    _redemption, _discount_amount, grand_total = apply_discount_to_subtotal(subtotal, stay)
 
-    already_paid = stay.payments.filter(status=Payment.Status.COLLECTED).aggregate(total=Sum('amount'))['total'] or 0
-    balance = grand_total - already_paid - extra_amount_paid
-    return grand_total, already_paid, balance
+def refresh_payment_status(stay):
+    """Make the Paid / Partial / Unpaid label match the money actually taken.
+
+    Call after anything that changes what a stay owes or has paid.
+    """
+    if stay.status not in (GuestStay.Status.APPROVED, GuestStay.Status.CHECKED_OUT):
+        return stay
+    grand_total, paid, balance = compute_stay_balance(stay)
+    if stay.room_price is None:
+        # The price is still to come (OTA), so it can't be fully paid yet.
+        status = GuestStay.PaymentStatus.PARTIAL if paid > 0 else GuestStay.PaymentStatus.UNPAID
+    elif balance <= 0:
+        status = GuestStay.PaymentStatus.PAID
+    else:
+        status = GuestStay.PaymentStatus.PARTIAL if paid > 0 else GuestStay.PaymentStatus.UNPAID
+    if status != stay.payment_status:
+        stay.payment_status = status
+        stay.save(update_fields=['payment_status'])
+    return stay
 
 
 @transaction.atomic
@@ -303,7 +340,7 @@ def checkout_stay(stay, receptionist, cleaned_data, request=None):
         raise ValidationError('Room price is required for checkout.')
 
     now = timezone.now()
-    actual_checkout_date = now.date()
+    actual_checkout_date = timezone.localdate(now)
     # Early checkout or an overstay both mean the planned checkout_date no
     # longer reflects reality — bill for nights actually stayed.
     if actual_checkout_date != stay.checkout_date:
@@ -329,9 +366,8 @@ def checkout_stay(stay, receptionist, cleaned_data, request=None):
         payment.full_clean()
         payment.save()
 
-    grand_total, already_paid_before, _ = compute_stay_balance(stay)
-    total_paid = already_paid_before + amount_paid
-    balance = grand_total - total_paid
+    # The payment saved above is already part of what has been paid.
+    _grand_total, total_paid, balance = compute_stay_balance(stay)
     if balance <= 0:
         stay.payment_status = GuestStay.PaymentStatus.PAID
         # Settle any room-bill purchases now that the guest has paid in full.
@@ -386,6 +422,11 @@ def extend_stay(stay, new_checkout_date, changed_by, request=None):
         raise ValidationError('Only active stays can be extended.')
     if new_checkout_date <= stay.checkout_date:
         raise ValidationError('New checkout date must be after the current checkout date.')
+    beds = lock_beds([bed.pk for bed in stay.all_beds])
+    assert_beds_free(
+        beds, stay.checkout_date, new_checkout_date,
+        exclude_booking=stay.booking, exclude_stay=stay, ignore_status=True,
+    )
 
     previous_date = stay.checkout_date
     stay.checkout_date = new_checkout_date
@@ -394,7 +435,7 @@ def extend_stay(stay, new_checkout_date, changed_by, request=None):
         'from_date': str(previous_date),
         'to_date': str(new_checkout_date),
     })
-    return stay
+    return refresh_payment_status(stay)  # more nights, more to pay
 
 
 @transaction.atomic
@@ -414,8 +455,9 @@ def change_room(stay, to_bed_id, changed_by, reason='', request=None, extra_to_b
     if to_bed_id in extra_to_bed_ids:
         raise ValidationError('The same bed was selected twice.')
 
-    to_bed = Bed.objects.select_for_update().select_related('room').get(pk=to_bed_id)
-    extra_to_beds = list(Bed.objects.select_for_update().select_related('room').filter(pk__in=extra_to_bed_ids))
+    lock_beds([to_bed_id, *extra_to_bed_ids])
+    to_bed = Bed.objects.select_for_update(of=('self',)).select_related('room').get(pk=to_bed_id)
+    extra_to_beds = list(Bed.objects.select_for_update(of=('self',)).select_related('room').filter(pk__in=extra_to_bed_ids))
     if len(extra_to_beds) != len(extra_to_bed_ids):
         raise ValidationError('One of the selected beds no longer exists.')
 
@@ -427,6 +469,11 @@ def change_room(stay, to_bed_id, changed_by, reason='', request=None, extra_to_b
             raise ValidationError(f'Bed {bed.room.name} / {bed.label} is not available.')
         if not bed.room.allows_guest_gender(stay.guest.gender):
             raise ValidationError('Guest gender is not allowed in the target dorm.')
+    start = max(stay.check_in_date, timezone.localdate())
+    assert_beds_free(
+        new_beds, start, max(stay.checkout_date, start + datetime.timedelta(days=1)),
+        exclude_booking=stay.booking, exclude_stay=stay,
+    )
 
     old_extra_beds = list(stay.extra_beds.select_for_update())
     old_primary = None

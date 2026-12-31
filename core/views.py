@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import timedelta
 
 from django.contrib import messages
@@ -13,13 +14,16 @@ from django.views.decorators.http import require_POST
 from audit.models import AuditLog
 from audit.utils import log_action
 from accounts.models import StaffProfile
-from accounts.permissions import Role, role_required, scope_queryset
+from accounts.permissions import Role, is_global_admin, role_required, scope_queryset
 from bookings.models import Booking
 from finance.models import Payment
 from guests.models import GuestCheckinSession, GuestStay, GuestStayNote
+from guests.services import throttled_expire_pending_sessions
 from inventory.models import GuestPurchase, InventoryItem
+from properties.availability import beds_now
 from properties.models import Bed, MaintenanceTicket, Property, Room
 
+from .dates import parse_day
 from .pagination import paginate
 from .staff_dashboard import build_context as build_staff_dashboard
 
@@ -48,16 +52,19 @@ def no_property(request):
 def switch_property(request):
     from django.utils.http import url_has_allowed_host_and_scheme
 
-    from accounts.permissions import ACTIVE_PROPERTY_SESSION_KEY, is_global_admin
+    from accounts.permissions import ACTIVE_PROPERTY_SESSION_KEY
 
     if is_global_admin(request.user):
         property_id = request.POST.get('property_id')
-        if property_id:
+        if property_id and property_id.isdigit():
             request.session[ACTIVE_PROPERTY_SESSION_KEY] = int(property_id)
         else:
             request.session.pop(ACTIVE_PROPERTY_SESSION_KEY, None)
     next_url = request.POST.get('next') or request.META.get('HTTP_REFERER') or ''
-    if not url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+    # Only an address on this site: redirect() would take a bare word for a view name.
+    if not next_url.startswith(('/', 'http')) or not url_has_allowed_host_and_scheme(
+        next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure(),
+    ):
         next_url = 'core:home'
     return redirect(next_url)
 
@@ -85,15 +92,17 @@ def _dashboard_metrics(request):
         field='stay__property',
     )
 
-    bed_counts = {row['status']: row['total'] for row in beds.values('status').annotate(total=Count('id'))}
-    total_beds_count = beds.count()
+    bed_counts = Counter(beds_now(beds).values())
+    total_beds_count = sum(bed_counts.values())
     occupied_beds_count = bed_counts.get(Bed.Status.OCCUPIED, 0)
     occupancy_percent = round((occupied_beds_count / total_beds_count) * 100) if total_beds_count else 0
     pending_reception = sessions.filter(status=GuestCheckinSession.Status.PENDING_RECEPTION)
     today_arrivals = bookings.filter(check_in_date=today).exclude(status__in=[Booking.Status.CANCELLED, Booking.Status.NO_SHOW])[:5]
-    today_checkouts = stays.filter(checkout_date=today).select_related('guest', 'bed', 'bed__room')[:5]
-    pending_payment_count = stays.filter(payment_status__in=[GuestStay.PaymentStatus.UNPAID, GuestStay.PaymentStatus.PARTIAL]).count()
-    overdue_payment_count = stays.filter(checkout_date__lt=today, payment_status__in=[GuestStay.PaymentStatus.UNPAID, GuestStay.PaymentStatus.PARTIAL]).count()
+    in_house = stays.filter(status=GuestStay.Status.APPROVED)
+    really_stayed = stays.filter(status__in=GuestStay.COUNTED_STATUSES)
+    today_checkouts = in_house.filter(checkout_date=today).select_related('guest', 'bed', 'bed__room')[:5]
+    pending_payment_count = in_house.filter(payment_status__in=[GuestStay.PaymentStatus.UNPAID, GuestStay.PaymentStatus.PARTIAL]).count()
+    overdue_payment_count = in_house.filter(checkout_date__lt=today, payment_status__in=[GuestStay.PaymentStatus.UNPAID, GuestStay.PaymentStatus.PARTIAL]).count()
     refunds_total = payments.filter(paid_at__date=today, status=Payment.Status.REFUNDED).aggregate(total=Sum('amount'))['total'] or 0
     today_payments = payments.filter(paid_at__date=today, status=Payment.Status.COLLECTED)
     cash_collected = today_payments.filter(method=Payment.Method.CASH).aggregate(total=Sum('amount'))['total'] or 0
@@ -115,9 +124,9 @@ def _dashboard_metrics(request):
         'reserved_beds_count': bed_counts.get(Bed.Status.RESERVED, 0),
         'cleaning_beds_count': bed_counts.get(Bed.Status.CLEANING, 0),
         'maintenance_beds_count': bed_counts.get(Bed.Status.MAINTENANCE, 0),
-        'active_stays_count': stays.filter(status=GuestStay.Status.APPROVED).count(),
-        'today_checkins_count': stays.filter(check_in_date=today).count(),
-        'today_checkouts_count': stays.filter(checkout_date=today).count(),
+        'active_stays_count': in_house.count(),
+        'today_checkins_count': really_stayed.filter(check_in_date=today).count(),
+        'today_checkouts_count': really_stayed.filter(checkout_date=today).count(),
         'today_revenue': payments.filter(paid_at__date=today, status=Payment.Status.COLLECTED).aggregate(total=Sum('amount'))['total'] or 0,
         'refunds_total': refunds_total,
         'cash_collected': cash_collected,
@@ -147,21 +156,26 @@ def _dashboard_metrics(request):
     }
 
 
+def _with_bed_counts(rooms):
+    rooms = list(rooms.prefetch_related('beds'))
+    now = beds_now([bed for room in rooms for bed in room.beds.all()])
+    for room in rooms:
+        counts = Counter(now[bed.pk] for bed in room.beds.all())
+        for status in ('occupied', 'available', 'reserved', 'cleaning', 'maintenance'):
+            setattr(room, f'{status}_count', counts[status])
+    return rooms
+
+
 def _dashboard_trends(request, today):
     """Extra, more expensive dashboard context (7/30-day trends, room board,
     recent purchases) — split out from `_dashboard_metrics` so the 20s-cached
     polling endpoint doesn't pay for it on every tick."""
     sessions_all = scope_queryset(request, GuestCheckinSession.objects.all())
-    stays = scope_queryset(request, GuestStay.objects.select_related('guest', 'bed', 'bed__room'))
+    stays = scope_queryset(request, GuestStay.objects.filter(status__in=GuestStay.COUNTED_STATUSES))
     payments = scope_queryset(request, Payment.objects.filter(status=Payment.Status.COLLECTED))
     rooms = scope_queryset(
         request,
         Room.objects.filter(is_active=True).annotate(
-            occupied_count=Count('beds', filter=Q(beds__status=Bed.Status.OCCUPIED)),
-            available_count=Count('beds', filter=Q(beds__status=Bed.Status.AVAILABLE)),
-            reserved_count=Count('beds', filter=Q(beds__status=Bed.Status.RESERVED)),
-            cleaning_count=Count('beds', filter=Q(beds__status=Bed.Status.CLEANING)),
-            maintenance_count=Count('beds', filter=Q(beds__status=Bed.Status.MAINTENANCE)),
             capacity=Count('beds'),
         ),
     )
@@ -201,7 +215,7 @@ def _dashboard_trends(request, today):
     revenue_today_total = sum(row['amount'] for row in payments_by_method) or 1
 
     return {
-        'rooms_status': rooms.order_by('name')[:12],
+        'rooms_status': _with_bed_counts(rooms.order_by('name')[:12]),
         'rooms_status_total': rooms.count(),
         'recent_purchases': purchases.filter(created_at__date=today).order_by('-created_at')[:8],
         'today_activity': [
@@ -351,11 +365,12 @@ def _dashboard_analytics(request, today):
 def _room_board(request):
     """Every active room with its beds' states, for the room heat-grid."""
     rooms = scope_queryset(request, Room.objects.filter(is_active=True).prefetch_related('beds')).order_by('name')
+    now = beds_now([bed for room in rooms for bed in room.beds.all()])
     return [
         {
             'name': room.name,
             'gender': room.get_dorm_gender_display(),
-            'beds': [{'label': bed.label, 'status': bed.status} for bed in sorted(room.beds.all(), key=lambda b: b.label)],
+            'beds': [{'label': bed.label, 'status': now[bed.pk]} for bed in sorted(room.beds.all(), key=lambda b: b.label)],
         }
         for room in rooms
     ]
@@ -368,6 +383,7 @@ def home(request):
         return redirect('finance:dashboard')
     if not request.user.is_superuser and profile is not None and profile.role in STAFF_DASHBOARD_ROLES:
         return render(request, 'core/staff_dashboard.html', build_staff_dashboard(request, profile))
+    throttled_expire_pending_sessions()  # so no card leads to a check-in that has run out
     today = timezone.localdate()
     context = _dashboard_metrics(request) | _dashboard_trends(request, today) | {
         'properties_count': Property.objects.count(),
@@ -378,11 +394,15 @@ def home(request):
     context['checkins_delta'] = context['today_checkins_count'] - context['checkins_yesterday']
     context['checkouts_delta'] = context['today_checkouts_count'] - context['checkouts_yesterday']
     context['analytics'] = _dashboard_analytics(request, today)
-    context['room_board'] = _room_board(request)
+    # The 3D building shows one property; "all properties" keeps the plain board.
+    context['show_building'] = bool(request.active_property) and Room.objects.filter(
+        property=request.active_property, is_active=True).exists()
+    context['room_board'] = [] if context['show_building'] else _room_board(request)
     return render(request, 'core/home.html', context)
 
 
 def _dashboard_status_payload(request):
+    throttled_expire_pending_sessions()
     metrics = _dashboard_metrics(request)
     return {
         'pending_count': metrics['pending_count'],
@@ -400,7 +420,7 @@ def _dashboard_status_payload(request):
             {
                 'action': log.action,
                 'label': log.object_label or (log.property.name if log.property else 'System activity'),
-                'time': log.created_at.strftime('%H:%M'),
+                'time': timezone.localtime(log.created_at).strftime('%H:%M'),
             }
             for log in metrics['recent_activity'][:5]
         ],
@@ -426,10 +446,11 @@ def housekeeping_page(request):
         GuestStayNote.objects.select_related('stay', 'stay__guest', 'stay__bed', 'stay__bed__room', 'created_by').filter(note_type=GuestStayNote.NoteType.CLEANING),
         field='stay__property',
     )
+    now = Counter(beds_now(beds).values())
     return render(request, 'core/housekeeping.html', {
-        'ready_count': beds.filter(status=Bed.Status.AVAILABLE).count(),
+        'ready_count': now[Bed.Status.AVAILABLE],
         'cleaning_count': beds.filter(status=Bed.Status.CLEANING).count(),
-        'dirty_count': beds.filter(status=Bed.Status.OCCUPIED).count(),
+        'occupied_count': now[Bed.Status.OCCUPIED],
         'inspection_count': notes.count(),
         'cleaning_beds': beds.filter(status=Bed.Status.CLEANING)[:30],
         'cleaning_notes': notes[:20],
@@ -469,7 +490,10 @@ def maintenance_page(request):
     # directly from Rooms & Beds), so attach the open ticket — priority,
     # description, reporter, a resolve action — only when one actually exists.
     open_tickets = {ticket.bed_id: ticket for ticket in open_tickets_qs}
-    maintenance_beds = list(beds.filter(status=Bed.Status.MAINTENANCE))
+    # A bed can also have a ticket while its guest is still in it.
+    needs_work = beds.filter(
+        Q(status=Bed.Status.MAINTENANCE) | Q(pk__in=tickets.filter(status=MaintenanceTicket.Status.OPEN).values('bed')))
+    maintenance_beds = list(needs_work)
     if priority:
         # Filtering by priority only makes sense for beds that carry a
         # ticket of that priority — a bed blocked with no ticket has no
@@ -488,7 +512,7 @@ def maintenance_page(request):
     )
 
     return render(request, 'core/maintenance.html', {
-        'open_count': beds.filter(status=Bed.Status.MAINTENANCE).count() + notes.count(),
+        'open_count': needs_work.count() + notes.count(),
         'high_priority_count': high_priority_count,
         'resolved_week_count': tickets.filter(status=MaintenanceTicket.Status.RESOLVED, resolved_at__gte=resolved_since).count(),
         'maintenance_beds': maintenance_beds,
@@ -504,6 +528,7 @@ def staff_page(request):
     staff = scope_queryset(request, StaffProfile.objects.select_related('user', 'property'))
     activity = scope_queryset(request, AuditLog.objects.select_related('actor', 'property'))
     return render(request, 'core/staff.html', {
+        'can_edit_super_admins': is_global_admin(request.user),
         'staff_profiles': paginate(request, staff.order_by('user__username'), per_page=40),
         'recent_activity': activity[:30],
     })
@@ -513,8 +538,8 @@ def staff_page(request):
 def audit_logs(request):
     logs = scope_queryset(request, AuditLog.objects.select_related('actor', 'property'))
     query = request.GET.get('q', '')
-    date_from = request.GET.get('date_from', '')
-    date_to = request.GET.get('date_to', '')
+    date_from = parse_day(request.GET.get('date_from'))
+    date_to = parse_day(request.GET.get('date_to'))
     actor = request.GET.get('actor', '')
     property_name = request.GET.get('property', '')
     action = request.GET.get('action', '')

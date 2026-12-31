@@ -1,736 +1,165 @@
 {% extends "core/base.html" %}
 {% load static %}
-{% block title %}Guest Purchase - Dormer PMS{% endblock %}
+{% block title %}Guest POS - Dormer PMS{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'core/css/pages/pos.css' %}">{% endblock %}
 {% block content %}
-<section class="ui-page pg-inv pg-pos">
-  <header class="ui-page-head">
-    <div>
-      <a class="ui-back" href="{% url 'inventory:dashboard' %}"><i data-lucide="arrow-left"></i> Back to Inventory</a>
-      <p class="ui-eyebrow">Convenience Sale</p>
-      <h1>Guest Purchase</h1>
-      <p class="ui-sub">Pick a guest, add products, then charge now or add them to the guest's open bill.</p>
-    </div>
-  </header>
+<section class="ui-page pg-till" id="till" data-csrf="{{ csrf_token }}" data-property="{{ current_property.pk|default:'' }}"
+  data-barcode-url="{% url 'inventory:pos_barcode_add' %}" data-guests-url="{% url 'inventory:pos_guest_search' %}"
+  data-sale-url="{% url 'inventory:pos_api_sale' %}" data-bills-url="{% url 'inventory:pos_open_bills' %}"
+  data-bill-url="{% url 'inventory:pos_open_bill_detail' guest_id=0 %}" data-settle-url="{% url 'inventory:pos_settle_open_bill' guest_id=0 %}"
+  {% if user_is_admin_role %}data-add-url="{% url 'inventory:add_item' %}"{% endif %}>
 
-  <div class="pos-layout">
-    <!-- ════ MAIN AREA ════ -->
-    <div class="pos-main">
-
-      <!-- ─── Open bills: guests with a running tab ─── -->
-      <section class="pos-openbills" aria-labelledby="posOpenBillsTitle">
-        <div class="pos-openbills-head">
-          <h2 id="posOpenBillsTitle"><i data-lucide="receipt-text"></i> Open bills <span class="pos-count-badge" id="posOpenBillsCount">0</span></h2>
-          <span class="pos-openbills-sum">Outstanding <b id="posOpenBillsSum">₹0.00</b></span>
-        </div>
-        <div class="pos-openbills-track" id="posOpenBills">
-          <p class="pos-openbills-empty">No open bills. Use <b>Add to open bill</b> for a checked-in guest to start one.</p>
-        </div>
-      </section>
-
-      <!-- ─── Slim control bar (scan + search + categories) ─── -->
-      <div class="pos-controlbar">
-        <div class="pos-control-inputs">
-          <div class="pos-scan-field">
-            <i data-lucide="scan-barcode"></i>
-            <input type="text" id="posBarcodeInput" class="pos-control-input" placeholder="Scan or type a barcode, press Enter" autocomplete="off">
-          </div>
-          <div class="pos-search-field">
-            <i data-lucide="search"></i>
-            <input type="text" id="posSearchInput" class="pos-control-input" placeholder="Search product name, SKU…" autocomplete="off">
-          </div>
-        </div>
-        <div class="pos-category-pills" id="posCategoryPills">
-          <button class="pos-pill active" data-category="">All</button>
-          {% for value, label in categories %}
-            <button class="pos-pill" data-category="{{ value }}">{{ label }}</button>
-          {% endfor %}
-        </div>
+  <!-- ═══ What is for sale ═══ -->
+  <div class="till-shop">
+    <header class="till-head">
+      <h1>Guest POS</h1>
+      <div class="ui-tabs" role="tablist" aria-label="Guest POS">
+        <button type="button" role="tab" aria-selected="true" data-view="products">Products</button>
+        <button type="button" role="tab" aria-selected="false" data-view="bills">Open bills <b class="till-count" id="tillBillCount" hidden></b></button>
+        <button type="button" role="tab" aria-selected="false" data-view="recent">Recent</button>
       </div>
+    </header>
 
-      <!-- ─── Product catalog ─── -->
-      <section class="pos-products-section">
-        <div class="pos-product-grid" id="posProductGrid">
-          {% for item in products %}
-          <div class="pos-product-card {% if item.stock_status == 'out' %}out-of-stock{% endif %}"
-               data-id="{{ item.pk }}"
-               data-name="{{ item.name }}"
-               data-sku="{{ item.sku }}"
-               data-barcode="{{ item.barcode }}"
-               data-price="{{ item.selling_price }}"
-               data-stock="{{ item.current_stock }}"
-               data-status="{{ item.stock_status }}"
-               data-category="{{ item.category }}"
-               data-image="{{ item.pos_image_url }}">
-            <div class="pos-product-img">
-              <img src="{{ item.pos_image_url }}" alt="{{ item.name }}" loading="lazy" onerror="this.onerror=null;this.src='{% static "resources/products/generic.png" %}';">
-            </div>
-            <p class="pos-product-name" title="{{ item.name }}">{{ item.name }}</p>
-            <p class="pos-product-sku">SKU: {{ item.sku|default:"—" }}</p>
-            <span class="pos-product-stock {{ item.stock_status }}">
-              {% if item.stock_status == 'out' %}Out of Stock
-              {% elif item.stock_status == 'low' %}Low: {{ item.current_stock }} {{ item.unit }}
-              {% else %}In Stock: {{ item.current_stock }} {{ item.unit }}
-              {% endif %}
-            </span>
-            <div class="pos-product-footer">
-              <span class="pos-product-price">₹{{ item.selling_price }}</span>
-              {% if item.stock_status != 'out' %}
-                <button class="pos-add-btn" type="button" data-pos-add>
-                  <i data-lucide="plus"></i> Add
-                </button>
-              {% else %}
-                <span class="pos-unavailable">Unavailable</span>
-              {% endif %}
-            </div>
-          </div>
-          {% empty %}
-            <div class="pos-grid-empty">
-              No products found. <a href="{% url 'inventory:add_item' %}">Add your first product</a>
-            </div>
-          {% endfor %}
-        </div>
-        <div class="pos-pagination" id="posPagination"></div>
-      </section>
-
-      <!-- ─── Recent transactions ─── -->
-      <details class="pos-recent">
-        <summary>
-          <span><i data-lucide="receipt"></i> Recent Transactions</span>
-          <a href="{% url 'inventory:dashboard' %}" onclick="event.stopPropagation()">View all</a>
-        </summary>
-        <div class="pos-txn-table">
-          <div class="pos-txn-header">
-            <span>Bill No.</span>
-            <span>Guest</span>
-            <span>Items</span>
-            <span>Total</span>
-            <span>Status</span>
-            <span>Updated</span>
-            <span>Actions</span>
-          </div>
-          {% for purchase in recent_purchases %}
-          <div class="pos-txn-row">
-            <span><b>{{ purchase.bill_number }}</b></span>
-            <span>{{ purchase.guest.name|default:"Walk-in" }}</span>
-            <span>{{ purchase.item_count }} items</span>
-            <span>₹{{ purchase.total }}</span>
-            <span>
-              {% if purchase.is_open %}<span class="pos-status-pill open">Open bill</span>
-              {% else %}<span class="pos-status-pill paid">Paid · {{ purchase.get_payment_method_display }}</span>{% endif %}
-            </span>
-            <span>{{ purchase.updated_at|date:"d M Y, h:i A" }}</span>
-            <span><a href="{% url 'inventory:purchase_bill' pk=purchase.pk %}" title="View bill"><i data-lucide="eye"></i></a></span>
-          </div>
-          {% empty %}
-          <div class="pos-txn-empty">No transactions yet</div>
-          {% endfor %}
-        </div>
-      </details>
-
-    </div>
-
-    <!-- ════ CART SIDEBAR ════ -->
-    <aside class="pos-cart" id="posCart">
-      <div class="pos-cart-scroll">
-        <!-- 1. Customer -->
-        <div class="pos-guest-section">
-          <label for="posGuestInput">Customer</label>
-          <div id="posGuestSelected" hidden></div>
-          <div class="pos-guest-wrap" id="posGuestWrap">
-            <input type="text" id="posGuestInput" class="pos-guest-input" placeholder="Guest name, ticket, phone or room — blank for walk-in" autocomplete="off">
-            <i data-lucide="user-search"></i>
-            <div class="pos-guest-results" id="posGuestResults" hidden></div>
-          </div>
-        </div>
-
-        <!-- 2. Existing open bill for the selected guest -->
-        <details class="pos-openbill-panel" id="posOpenBill" hidden>
-          <summary>
-            <span><i data-lucide="receipt-text"></i> On open bill <small id="posOpenBillNumber"></small></span>
-            <b id="posOpenBillTotal">₹0.00</b>
-          </summary>
-          <div class="pos-openbill-rounds" id="posOpenBillRounds"></div>
-        </details>
-
-        <!-- 3. New items -->
-        <div class="pos-cart-head">
-          <h3>New items (<span id="posCartCount">0</span>)</h3>
-          <button class="pos-cart-clear" type="button" data-pos-clear>Clear</button>
-        </div>
-        <div class="pos-cart-items" id="posCartItems"></div>
-
-        <!-- 4. How to handle it -->
-        <div class="pos-mode" role="radiogroup" aria-label="How is the guest paying?">
-          <button class="pos-mode-btn" type="button" data-mode="bill" role="radio">
-            <i data-lucide="notebook-pen"></i>
-            <span>Add to open bill<small>Guest pays later</small></span>
-          </button>
-          <button class="pos-mode-btn" type="button" data-mode="charge" role="radio">
-            <i data-lucide="wallet"></i>
-            <span>Charge now<small>Cash, UPI or card</small></span>
-          </button>
-        </div>
-        <p class="pos-mode-hint" id="posModeHint" hidden></p>
-
-        <div class="pos-charge-options" id="posChargeOptions">
-          <div class="pos-method-seg" role="radiogroup" aria-label="Payment method">
-            <button class="pos-method-btn active" type="button" data-method="cash"><i data-lucide="banknote"></i> Cash</button>
-            <button class="pos-method-btn" type="button" data-method="upi"><i data-lucide="smartphone"></i> UPI</button>
-            <button class="pos-method-btn" type="button" data-method="card"><i data-lucide="credit-card"></i> Card</button>
-          </div>
-          <label class="pos-include-bill" id="posIncludeBillWrap" hidden>
-            <input type="checkbox" id="posIncludeBill" checked>
-            <span>Also settle open bill (<b id="posIncludeBillAmt">₹0.00</b>)</span>
-          </label>
-          <div class="pos-billing-row">
-            <span>Discount %</span>
-            <span class="pos-discount-wrap">
-              <input type="number" id="posDiscount" class="pos-discount-input" value="0" min="0" max="100" step="1">
-              <span id="posDiscountAmt">−₹0.00</span>
-            </span>
-          </div>
-        </div>
-
-        <details class="pos-notes">
-          <summary>Add a note</summary>
-          <textarea id="posNotes" placeholder="Optional note for this bill…" rows="2"></textarea>
-        </details>
+    <div data-panel="products">
+      <div class="till-find">
+        <label class="till-search"><i data-lucide="scan-barcode"></i>
+          <input id="tillSearch" type="search" placeholder="Scan or search products" autocomplete="off" enterkeyhint="done" aria-label="Scan a barcode or type a product name"></label>
+        <button type="button" class="ui-btn" id="tillCameraOpen" aria-pressed="false" aria-label="Scan with the camera"><i data-lucide="camera"></i> <span>Camera</span></button>
       </div>
-
-      <!-- 5. Totals + action, pinned to the bottom of the sidebar -->
-      <div class="pos-cart-foot">
-        <div class="pos-billing">
-          <div class="pos-billing-row" id="posRowOpenBill" hidden>
-            <span>Open bill</span><span id="posSumOpenBill">₹0.00</span>
-          </div>
-          <div class="pos-billing-row">
-            <span>New items</span><span id="posSubtotal">₹0.00</span>
-          </div>
-          <div class="pos-billing-row" id="posRowDiscount" hidden>
-            <span>Discount</span><span id="posSumDiscount">−₹0.00</span>
-          </div>
-          <div class="pos-billing-row total">
-            <span id="posTotalLabel">Total due now</span>
-            <span id="posTotal">₹0.00</span>
-          </div>
-        </div>
-        <button class="pos-confirm-btn" id="posConfirmBtn" type="button" disabled>
-          <i data-lucide="check-circle-2"></i> <span id="posConfirmLabel">Add items to start</span>
+      <div class="till-camera" id="tillCamera" hidden>
+        <video muted playsinline></video><span class="till-aim" aria-hidden="true"></span>
+        <p id="tillCameraSay" role="status">Opening the camera…</p>
+        <button type="button" class="ui-btn sm" id="tillCameraClose">Close camera</button>
+      </div>
+      <p class="till-say" id="tillSay" role="alert" hidden></p>
+      {% if categories|length > 1 %}
+      <div class="till-cats" id="tillCats" role="group" aria-label="Category">
+        <button type="button" aria-pressed="true" data-category="">All</button>
+        {% for value, label in categories %}<button type="button" aria-pressed="false" data-category="{{ value }}">{{ label }}</button>{% endfor %}
+      </div>
+      {% endif %}
+      <div class="till-grid" id="tillGrid">
+        {% for item in products %}
+        <button type="button" class="till-item" data-id="{{ item.pk }}" data-name="{{ item.name }}" data-sku="{{ item.sku }}" data-barcode="{{ item.barcode }}" data-price="{{ item.selling_price }}" data-stock="{{ item.current_stock }}" data-low="{{ item.low_stock_threshold }}" data-unit="{{ item.unit }}" data-category="{{ item.category }}">
+          <span class="till-pic" data-kind="{{ item.category }}">{% if item.has_own_picture %}<img src="{{ item.pos_image_url }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}<b aria-hidden="true">{{ item.name|slice:":1"|upper }}</b></span>
+          <span class="till-name">{{ item.name }}</span>
+          <span class="till-price">₹{{ item.selling_price }}</span>
+          <small class="till-stock"></small>
+          <span class="till-qty" hidden></span>
         </button>
+        {% endfor %}
       </div>
-    </aside>
+      <div class="ui-empty" id="tillNone"{% if products %} hidden{% endif %}><i data-lucide="package-search"></i><strong>{% if products %}Nothing matches{% else %}No products yet{% endif %}</strong>{% if products %}<p>Try another word or category.</p>{% elif user_is_admin_role %}<p><a href="{% url 'inventory:add_item' %}">Add your first product</a></p>{% endif %}</div>
+    </div>
+
+    <div data-panel="bills" hidden>
+      <p class="ui-muted">Guests who pay later. Tap one to add more or take the payment.</p>
+      <div class="till-rows" id="tillBills"></div>
+    </div>
+
+    <div data-panel="recent" hidden>
+      <div class="till-rows" id="tillRecent">
+        {% for purchase in recent_purchases %}
+        <a class="till-row" href="{% url 'inventory:purchase_bill' pk=purchase.pk %}">
+          <span><b>{{ purchase.guest.name|default:"Walk-in" }}</b><small>{{ purchase.bill_number }} · {{ purchase.updated_at|date:"d M, h:i A" }}</small></span>
+          <span><b>₹{{ purchase.total }}</b>{% if purchase.is_open %}<small class="is-open">Open bill</small>{% else %}<small>{{ purchase.get_payment_method_display }}</small>{% endif %}</span>
+        </a>
+        {% endfor %}
+      </div>
+      {% if not recent_purchases %}<div class="ui-empty" id="tillNoRecent"><i data-lucide="receipt"></i><strong>No sales yet</strong></div>{% endif %}
+    </div>
   </div>
+
+  <!-- ═══ The sale being made ═══ -->
+  <aside class="till-ticket" id="tillTicket" aria-label="Current sale">
+    <!-- 1. What they buy -->
+    <div class="till-step" data-step="cart">
+      <div class="till-step-head">
+        <h2>Current sale</h2>
+        <button type="button" class="till-link" id="tillClear" hidden>Clear</button>
+        <button type="button" class="ui-icon-btn till-back" data-ticket-close aria-label="Back to products"><i data-lucide="x"></i></button>
+      </div>
+      <div class="till-scroll">
+        <div class="till-guest" id="tillGuest" hidden></div>
+        <div class="till-guest-find" id="tillGuestFind">
+          <label><i data-lucide="user-round-search"></i><input id="tillGuestInput" type="search" placeholder="Walk-in, or choose a guest" autocomplete="off" aria-label="Choose a guest"></label>
+          <div class="till-guest-list" id="tillGuestList" hidden></div>
+        </div>
+        <details class="till-openbill" id="tillOpenBill" hidden>
+          <summary><span>Already on the bill</span><b id="tillOpenTotal"></b></summary>
+          <div id="tillOpenLines"></div>
+        </details>
+        <div class="till-lines" id="tillLines"></div>
+        <details class="till-extra" id="tillExtra">
+          <summary>Discount or note</summary>
+          <label class="ui-field"><span class="ui-label">Discount %</span><input id="tillDiscount" type="number" min="0" max="100" step="any" inputmode="decimal" placeholder="0"></label>
+          <label class="ui-field"><span class="ui-label">Note</span><input id="tillNote" type="text" maxlength="200" placeholder="Optional"></label>
+        </details>
+      </div>
+      <div class="till-foot">
+        <label class="ui-check" id="tillIncludeWrap" hidden><input type="checkbox" id="tillInclude" checked> <span></span></label>
+        <div class="till-sum" id="tillDiscountRow" hidden><span>Discount</span><span id="tillDiscountAmount"></span></div>
+        <div class="till-total"><span>Total</span><strong id="tillTotal">₹0</strong></div>
+        <button type="button" class="till-go" id="tillToBill" hidden></button>
+        <p class="till-or" id="tillOr" hidden>or take the money now</p>
+        <div class="till-pay" id="tillPay">
+          <button type="button" data-pay="cash"><i data-lucide="banknote"></i> Cash</button>
+          <button type="button" data-pay="upi"><i data-lucide="qr-code"></i> UPI</button>
+          <button type="button" data-pay="card"><i data-lucide="credit-card"></i> Card</button>
+        </div>
+        <p class="till-bad" id="tillCartError" role="alert" hidden></p>
+      </div>
+    </div>
+
+    <!-- 2. Taking the money -->
+    <div class="till-step" data-step="pay" hidden>
+      <div class="till-step-head">
+        <button type="button" class="ui-icon-btn" id="tillPayBack" aria-label="Back to the sale"><i data-lucide="arrow-left"></i></button>
+        <h2 id="tillPayTitle"></h2>
+      </div>
+      <div class="till-scroll">
+        <div class="till-due"><span id="tillPayFor"></span><strong id="tillDue"></strong></div>
+        <div id="tillCash">
+          <label class="ui-field"><span class="ui-label">Cash the guest gave (optional)</span><input id="tillGiven" type="number" min="0" step="any" inputmode="decimal" placeholder="Exact amount"></label>
+          <div class="till-notes" id="tillNotes"></div>
+          <div class="till-change" id="tillChange" hidden><span></span><strong></strong></div>
+        </div>
+        <div id="tillUpi">
+          <input type="hidden" id="tillUpiAmount"><input type="hidden" id="tillUpiMethod">
+          {% include "finance/partials/upi_qr.html" with place=current_property amount_id="tillUpiAmount" method_id="tillUpiMethod" note="Shop" no_button=True %}
+          {% if not current_property.upi_id %}<p class="ui-muted">Take the payment in your UPI app, then tap Received.</p>{% endif %}
+        </div>
+        <p class="ui-muted" id="tillCard">Take the payment on the card machine, then tap the button below.</p>
+      </div>
+      <div class="till-foot">
+        <p class="till-bad" id="tillPayError" role="alert" hidden></p>
+        <button type="button" class="till-go" id="tillFinish"></button>
+      </div>
+    </div>
+
+    <!-- 3. Done -->
+    <div class="till-step till-done" data-step="done" hidden>
+      <div class="till-scroll" role="status">
+        <span class="till-tick"><i data-lucide="check"></i></span>
+        <h2 id="tillDoneTitle" tabindex="-1"></h2>
+        <p id="tillDoneText"></p>
+        <div class="till-change" id="tillDoneChange" hidden><span>Give back</span><strong></strong></div>
+      </div>
+      <div class="till-foot">
+        <a class="ui-btn" id="tillReceipt" href="#" target="_blank" rel="noopener"><i data-lucide="printer"></i> Print bill</a>
+        <button type="button" class="till-go" id="tillNew">New sale</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Phones: the sale waits here while products are on screen -->
+  <button type="button" class="till-bar" id="tillBar" hidden><span id="tillBarCount"></span><strong id="tillBarTotal"></strong><span>View sale <i data-lucide="chevron-up"></i></span></button>
 </section>
 
-<div class="pos-toast" id="posToast" role="status" aria-live="polite"></div>
-
-{{ open_bills|json_script:"posInitialOpenBills" }}
-{{ preselect_guest|json_script:"posPreselectGuest" }}
-
-<script>
-(function () {
-  'use strict';
-
-  const CSRF = '{{ csrf_token }}';
-  const API = {
-    barcode: '{% url "inventory:pos_barcode_add" %}',
-    guests: '{% url "inventory:pos_guest_search" %}',
-    sale: '{% url "inventory:pos_api_sale" %}',
-    openBills: '{% url "inventory:pos_open_bills" %}',
-    openBillDetail: function (id) { return '{% url "inventory:pos_open_bill_detail" guest_id=0 %}'.replace('/0/', '/' + id + '/'); },
-    settle: function (id) { return '{% url "inventory:pos_settle_open_bill" guest_id=0 %}'.replace('/0/', '/' + id + '/'); },
-  };
-  const FALLBACK_IMAGE = '{% static "resources/products/generic.png" %}';
-
-  /* ── State ── */
-  const state = {
-    cart: [],            // [{id, name, price, stock, image, qty}]
-    guest: null,         // {id, name, phone, active_stay, room, open_bill_total}
-    openBill: null,      // {bill_number, subtotal, total, rounds: [...]}
-    mode: 'charge',      // 'bill' | 'charge'
-    method: 'cash',
-    includeOpenBill: true,
-    currentCategory: '',
-    searchQuery: '',
-    page: 1,
-    perPage: 10,
-  };
-
-  const $ = function (id) { return document.getElementById(id); };
-  const $grid = $('posProductGrid');
-  const $cartItems = $('posCartItems');
-  const $discount = $('posDiscount');
-  const $confirm = $('posConfirmBtn');
-  const $barcodeInput = $('posBarcodeInput');
-  const $searchInput = $('posSearchInput');
-  const $guestInput = $('posGuestInput');
-  const $guestResults = $('posGuestResults');
-  const $guestWrap = $('posGuestWrap');
-  const $guestSelected = $('posGuestSelected');
-  const $pagination = $('posPagination');
-  const $toast = $('posToast');
-  const allCards = Array.from($grid.querySelectorAll('.pos-product-card'));
-
-  /* ── Helpers ── */
-  function esc(value) {
-    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
-  function money(n) { return '₹' + (Number(n) || 0).toFixed(2); }
-  function icons() { if (window.lucide) window.lucide.createIcons(); }
-  function timeAgo(iso) {
-    const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-    if (mins < 1) return 'just now';
-    if (mins < 60) return mins + 'm ago';
-    const hrs = Math.round(mins / 60);
-    if (hrs < 24) return hrs + 'h ago';
-    return Math.round(hrs / 24) + 'd ago';
-  }
-  function clock(iso) {
-    return new Date(iso).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-  }
-  function initials(name) {
-    return (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(function (p) { return p[0]; }).join('').toUpperCase();
-  }
-  function toast(msg, isError) {
-    $toast.textContent = msg;
-    $toast.classList.toggle('error', !!isError);
-    $toast.classList.add('show');
-    clearTimeout(toast.timer);
-    toast.timer = setTimeout(function () { $toast.classList.remove('show'); }, 2800);
-  }
-  function readJSON(id) {
-    try { return JSON.parse($(id).textContent); } catch (e) { return null; }
-  }
-
-  /* ════ Open bills strip ════ */
-  function renderOpenBills(bills) {
-    const $track = $('posOpenBills');
-    $('posOpenBillsCount').textContent = bills.length;
-    $('posOpenBillsSum').textContent = money(bills.reduce(function (s, b) { return s + Number(b.total); }, 0));
-    if (!bills.length) {
-      $track.innerHTML = '<p class="pos-openbills-empty">No open bills. Use <b>Add to open bill</b> for a checked-in guest to start one.</p>';
-      return;
-    }
-    $track.innerHTML = bills.map(function (b) {
-      const active = state.guest && state.guest.id === b.guest_id ? ' active' : '';
-      return '<button type="button" class="pos-openbill-card' + active + '" data-guest-id="' + b.guest_id + '">' +
-        '<span class="pos-avatar">' + esc(initials(b.guest_name)) + '</span>' +
-        '<span class="pos-openbill-meta"><b>' + esc(b.guest_name) + ' <span class="guest-ticket sm">' + esc(b.ticket) + '</span></b>' +
-        '<small>' + esc(b.active_stay ? (b.room || 'Checked in') : 'Checked out') + ' · ' + b.item_count + ' item' + (b.item_count === 1 ? '' : 's') + '</small></span>' +
-        '<span class="pos-openbill-amt"><b>' + money(b.total) + '</b><small>' + esc(timeAgo(b.updated_at)) + '</small></span>' +
-        '</button>';
-    }).join('');
-  }
-  function refreshOpenBills() {
-    return fetch(API.openBills).then(function (r) { return r.json(); }).then(function (d) {
-      state.openBillList = d.bills;
-      renderOpenBills(d.bills);
-    });
-  }
-  $('posOpenBills').addEventListener('click', function (e) {
-    const card = e.target.closest('[data-guest-id]');
-    if (!card) return;
-    const id = parseInt(card.dataset.guestId, 10);
-    const bill = (state.openBillList || []).find(function (b) { return b.guest_id === id; });
-    if (!bill) return;
-    selectGuest({
-      id: id,
-      name: bill.guest_name,
-      ticket: bill.ticket,
-      room: bill.room,
-      active_stay: bill.active_stay,
-      open_bill_total: bill.total,
-    });
-  });
-
-  /* ════ Guest selection ════ */
-  function selectGuest(g) {
-    state.guest = g;
-    state.openBill = null;
-    state.mode = g.active_stay ? 'bill' : 'charge';
-    state.includeOpenBill = true;
-    $guestResults.hidden = true;
-    $guestWrap.hidden = true;
-    $guestSelected.hidden = false;
-    const tag = g.active_stay
-      ? '<span class="pos-chip room"><i data-lucide="bed-double"></i> ' + esc(g.room || 'Checked in') + '</span>'
-      : '<span class="pos-chip muted">Not checked in · pay now</span>';
-    $guestSelected.innerHTML = '<div class="pos-selected-guest">' +
-      '<span class="pos-avatar">' + esc(initials(g.name)) + '</span>' +
-      '<span class="pos-selected-meta"><b>' + esc(g.name) + ' <span class="guest-ticket sm">' + esc(g.ticket) + '</span></b>' + tag + '</span>' +
-      '<button type="button" data-pos-clear-guest aria-label="Remove guest">×</button></div>';
-    renderOpenBills(state.openBillList || []);
-    render();
-    icons();
-    if (Number(g.open_bill_total) > 0) loadOpenBill(g.id);
-  }
-
-  function clearGuest() {
-    state.guest = null;
-    state.openBill = null;
-    state.mode = 'charge';
-    $guestSelected.hidden = true;
-    $guestSelected.innerHTML = '';
-    $guestWrap.hidden = false;
-    $guestInput.value = '';
-    renderOpenBills(state.openBillList || []);
-    render();
-  }
-
-  function loadOpenBill(guestId) {
-    fetch(API.openBillDetail(guestId)).then(function (r) { return r.json(); }).then(function (d) {
-      if (!state.guest || state.guest.id !== guestId) return;
-      state.openBill = d.bill;
-      render();
-    });
-  }
-
-  function renderOpenBillPanel() {
-    const $panel = $('posOpenBill');
-    const bill = state.openBill;
-    if (!bill) { $panel.hidden = true; return; }
-    $panel.hidden = false;
-    $('posOpenBillNumber').textContent = bill.bill_number;
-    $('posOpenBillTotal').textContent = money(bill.total);
-    $('posOpenBillRounds').innerHTML = bill.rounds.map(function (rnd) {
-      return '<div class="pos-round"><div class="pos-round-head"><span>' + esc(clock(rnd.time)) + '</span><span>' + money(rnd.total) + '</span></div>' +
-        rnd.items.map(function (it) {
-          return '<div class="pos-round-line"><span>' + esc(it.quantity) + ' × ' + esc(it.name) + '</span><span>' + money(it.total) + '</span></div>';
-        }).join('') + '</div>';
-    }).join('');
-  }
-
-  $guestSelected.addEventListener('click', function (e) {
-    if (e.target.closest('[data-pos-clear-guest]')) clearGuest();
-  });
-
-  let guestTimer;
-  $guestInput.addEventListener('input', function () {
-    clearTimeout(guestTimer);
-    const q = this.value.trim();
-    if (q.length < 2) { $guestResults.hidden = true; return; }
-    guestTimer = setTimeout(function () {
-      fetch(API.guests + '?q=' + encodeURIComponent(q))
-        .then(function (r) { return r.json(); })
-        .then(function (data) {
-          state.guestResults = data.guests;
-          if (!data.guests.length) {
-            $guestResults.innerHTML = '<p class="pos-guest-none">No matching guest — sell as walk-in.</p>';
-            $guestResults.hidden = false;
-            return;
-          }
-          $guestResults.innerHTML = data.guests.map(function (g, i) {
-            const open = Number(g.open_bill_total) > 0 ? '<span class="pos-chip warn">Open ' + money(g.open_bill_total) + '</span>' : '';
-            const where = g.active_stay ? esc(g.room || 'Checked in') : 'Not checked in';
-            return '<button class="pos-guest-option' + (g.active_stay ? '' : ' inactive') + '" type="button" data-index="' + i + '">' +
-              '<span><b>' + esc(g.name) + ' <span class="guest-ticket sm">' + esc(g.ticket) + '</span></b><small>' + where + ' · ' + esc(g.phone || 'No phone') + '</small></span>' + open + '</button>';
-          }).join('');
-          $guestResults.hidden = false;
-        });
-    }, 250);
-  });
-  $guestResults.addEventListener('click', function (e) {
-    const opt = e.target.closest('.pos-guest-option');
-    if (!opt) return;
-    selectGuest(state.guestResults[parseInt(opt.dataset.index, 10)]);
-  });
-
-  /* ════ Product grid ════ */
-  function paginate() {
-    const visible = allCards.filter(function (c) { return !c.hidden; });
-    const pages = Math.ceil(visible.length / state.perPage) || 1;
-    if (state.page > pages) state.page = pages;
-    visible.forEach(function (c, i) {
-      c.classList.toggle('is-offpage', !(i >= (state.page - 1) * state.perPage && i < state.page * state.perPage));
-    });
-    let html = '';
-    if (pages > 1) {
-      html += '<button class="pos-page-btn" data-pos-page="' + (state.page - 1) + '"' + (state.page <= 1 ? ' disabled' : '') + '><i data-lucide="chevron-left"></i></button>';
-      for (let i = 1; i <= pages; i++) {
-        html += '<button class="pos-page-btn' + (i === state.page ? ' active' : '') + '" data-pos-page="' + i + '">' + i + '</button>';
-      }
-      html += '<button class="pos-page-btn" data-pos-page="' + (state.page + 1) + '"' + (state.page >= pages ? ' disabled' : '') + '><i data-lucide="chevron-right"></i></button>';
-    }
-    $pagination.innerHTML = html;
-    icons();
-  }
-
-  function filterProducts() {
-    const q = state.searchQuery.toLowerCase();
-    const cat = state.currentCategory;
-    allCards.forEach(function (card) {
-      const hay = [card.dataset.name, card.dataset.sku, card.dataset.barcode].join(' ').toLowerCase();
-      card.hidden = !((!q || hay.includes(q)) && (!cat || card.dataset.category === cat));
-    });
-    state.page = 1;
-    paginate();
-  }
-
-  /* ════ Cart ════ */
-  function addProductToCart(product) {
-    const id = parseInt(product.id, 10);
-    const stock = parseFloat(product.stock);
-    const existing = state.cart.find(function (i) { return i.id === id; });
-    if (existing) {
-      if (existing.qty >= stock) { toast('Only ' + stock + ' in stock', true); return; }
-      existing.qty++;
-    } else {
-      if (stock <= 0) { toast('Out of stock', true); return; }
-      state.cart.push({ id: id, name: product.name, price: parseFloat(product.price), stock: stock, image: product.image, qty: 1 });
-    }
-    render();
-    toast(product.name + ' added');
-  }
-
-  function setQty(idx, qty) {
-    const item = state.cart[idx];
-    if (!item) return;
-    if (!(qty > 0)) { state.cart.splice(idx, 1); }
-    else if (qty > item.stock) { item.qty = item.stock; toast('Only ' + item.stock + ' in stock', true); }
-    else { item.qty = Math.floor(qty); }
-    render();
-  }
-
-  function renderCartItems() {
-    $('posCartCount').textContent = state.cart.reduce(function (s, i) { return s + i.qty; }, 0);
-    if (!state.cart.length) {
-      $cartItems.innerHTML = '<p class="pos-cart-empty">Tap <b>Add</b> on a product or scan a barcode.</p>';
-      return;
-    }
-    $cartItems.innerHTML = state.cart.map(function (item, idx) {
-      return '<div class="pos-cart-item">' +
-        '<div class="pos-cart-item-img"><img src="' + esc(item.image || FALLBACK_IMAGE) + '" alt=""></div>' +
-        '<div class="pos-cart-item-info"><h4>' + esc(item.name) + '</h4><span>' + money(item.price) + ' each</span></div>' +
-        '<div class="pos-cart-item-controls">' +
-          '<button class="pos-qty-btn" type="button" data-pos-qty="' + idx + '" data-delta="-1" aria-label="Decrease">−</button>' +
-          '<input class="pos-cart-qty-input" type="number" min="0" max="' + item.stock + '" value="' + item.qty + '" data-pos-qty-input="' + idx + '" aria-label="Quantity">' +
-          '<button class="pos-qty-btn" type="button" data-pos-qty="' + idx + '" data-delta="1" aria-label="Increase">+</button>' +
-        '</div>' +
-        '<span class="pos-cart-line-total">' + money(item.price * item.qty) + '</span>' +
-        '<button class="pos-cart-remove" type="button" data-pos-remove="' + idx + '" aria-label="Remove"><i data-lucide="x"></i></button>' +
-        '</div>';
-    }).join('');
-  }
-
-  /* ════ Totals, mode and the main action ════ */
-  function totals() {
-    const items = state.cart.reduce(function (s, i) { return s + i.price * i.qty; }, 0);
-    const bill = state.openBill;
-    const billSub = bill ? Number(bill.subtotal) : 0;
-    if (state.mode === 'bill') {
-      return { items: items, openBill: bill ? Number(bill.total) : 0, discount: 0, due: 0, after: (bill ? Number(bill.total) : 0) + items };
-    }
-    const includeBill = bill && state.includeOpenBill;
-    const base = items + (includeBill ? billSub : 0);
-    const pct = Math.min(Math.max(parseFloat($discount.value) || 0, 0), 100);
-    const discount = Math.round(base * pct) / 100;
-    return { items: items, openBill: includeBill ? billSub : 0, discount: discount, due: Math.max(base - discount, 0) };
-  }
-
-  function render() {
-    const g = state.guest;
-    const canTab = !!(g && g.active_stay);
-    if (state.mode === 'bill' && !canTab) state.mode = 'charge';
-
-    renderCartItems();
-    renderOpenBillPanel();
-
-    document.querySelectorAll('.pos-mode-btn').forEach(function (b) {
-      const on = b.dataset.mode === state.mode;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-checked', on);
-      if (b.dataset.mode === 'bill') b.disabled = !canTab;
-    });
-    const $hint = $('posModeHint');
-    $hint.hidden = canTab;
-    $hint.textContent = g ? g.name + ' is not checked in, so they pay now.' : 'Walk-in sale. Select a checked-in guest to use an open bill.';
-
-    const charge = state.mode === 'charge';
-    $('posChargeOptions').hidden = !charge;
-    $('posIncludeBillWrap').hidden = !(charge && state.openBill);
-    if (state.openBill) $('posIncludeBillAmt').textContent = money(state.openBill.subtotal);
-
-    const t = totals();
-    $('posSubtotal').textContent = money(t.items);
-    $('posRowOpenBill').hidden = !t.openBill;
-    $('posSumOpenBill').textContent = money(t.openBill);
-    $('posRowDiscount').hidden = !t.discount;
-    $('posSumDiscount').textContent = '−' + money(t.discount);
-    $('posDiscountAmt').textContent = '−' + money(t.discount);
-    $('posTotalLabel').textContent = charge ? 'Total due now' : 'Open bill after this';
-    $('posTotal').textContent = money(charge ? t.due : t.after);
-
-    // One primary action, labelled for exactly what will happen.
-    let label = 'Add items to start';
-    let enabled = false;
-    const first = g ? g.name.split(' ')[0] : '';
-    if (!charge) {
-      enabled = state.cart.length > 0;
-      if (enabled) label = 'Add ' + money(t.items) + ' to ' + first + "'s bill";
-    } else if (state.cart.length) {
-      enabled = true;
-      label = 'Charge ' + money(t.due) + ' · ' + state.method.toUpperCase();
-    } else if (state.openBill && state.includeOpenBill) {
-      enabled = true;
-      label = 'Settle bill ' + money(t.due) + ' · ' + state.method.toUpperCase();
-    }
-    $('posConfirmLabel').textContent = label;
-    $confirm.disabled = !enabled;
-    $confirm.classList.toggle('is-bill', !charge);
-    icons();
-  }
-
-  /* ════ Events ════ */
-  $grid.addEventListener('click', function (e) {
-    const addBtn = e.target.closest('[data-pos-add]');
-    if (!addBtn) return;
-    addProductToCart(addBtn.closest('.pos-product-card').dataset);
-  });
-
-  $cartItems.addEventListener('click', function (e) {
-    const qtyBtn = e.target.closest('[data-pos-qty]');
-    if (qtyBtn) {
-      const idx = parseInt(qtyBtn.dataset.posQty, 10);
-      setQty(idx, state.cart[idx].qty + parseInt(qtyBtn.dataset.delta, 10));
-      return;
-    }
-    const removeBtn = e.target.closest('[data-pos-remove]');
-    if (removeBtn) setQty(parseInt(removeBtn.dataset.posRemove, 10), 0);
-  });
-  $cartItems.addEventListener('change', function (e) {
-    const input = e.target.closest('[data-pos-qty-input]');
-    if (input) setQty(parseInt(input.dataset.posQtyInput, 10), parseFloat(input.value));
-  });
-  $cartItems.addEventListener('focusin', function (e) {
-    if (e.target.matches('[data-pos-qty-input]')) e.target.select();
-  });
-
-  document.querySelector('[data-pos-clear]').addEventListener('click', function () { state.cart = []; render(); });
-
-  document.querySelectorAll('.pos-mode-btn').forEach(function (btn) {
-    btn.addEventListener('click', function () { state.mode = this.dataset.mode; render(); });
-  });
-  document.querySelectorAll('.pos-method-btn').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      document.querySelectorAll('.pos-method-btn').forEach(function (b) { b.classList.remove('active'); });
-      this.classList.add('active');
-      state.method = this.dataset.method;
-      render();
-    });
-  });
-  $('posIncludeBill').addEventListener('change', function () { state.includeOpenBill = this.checked; render(); });
-  $discount.addEventListener('input', render);
-
-  $pagination.addEventListener('click', function (e) {
-    const pageBtn = e.target.closest('[data-pos-page]');
-    if (!pageBtn || pageBtn.disabled) return;
-    state.page = parseInt(pageBtn.dataset.posPage, 10);
-    paginate();
-  });
-
-  $barcodeInput.addEventListener('keydown', function (e) {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    const val = this.value.trim();
-    if (!val) return;
-    fetch(API.barcode + '?barcode=' + encodeURIComponent(val))
-      .then(function (r) { return r.json(); })
-      .then(function (data) {
-        if (data.found) addProductToCart(data.product);
-        else toast(data.error || 'Product not found', true);
-      })
-      .catch(function () { toast('Scanner error', true); })
-      .finally(function () { $barcodeInput.value = ''; $barcodeInput.focus(); });
-  });
-
-  let searchTimer;
-  $searchInput.addEventListener('input', function () {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(function () { state.searchQuery = $searchInput.value.trim(); filterProducts(); }, 200);
-  });
-
-  $('posCategoryPills').addEventListener('click', function (e) {
-    const pill = e.target.closest('.pos-pill');
-    if (!pill) return;
-    this.querySelectorAll('.pos-pill').forEach(function (p) { p.classList.remove('active'); });
-    pill.classList.add('active');
-    state.currentCategory = pill.dataset.category || '';
-    filterProducts();
-  });
-
-  /* ════ Submit ════ */
-  $confirm.addEventListener('click', function () {
-    const t = totals();
-    const g = state.guest;
-    let message;
-    if (state.mode === 'bill') {
-      message = 'Add ' + money(t.items) + ' to ' + g.name + "'s open bill? Nothing is charged now. The bill will be " + money(t.after) + '.';
-    } else if (!state.cart.length) {
-      message = 'Settle ' + g.name + "'s open bill for " + money(t.due) + ' by ' + state.method.toUpperCase() + '?';
-    } else {
-      message = 'Charge ' + money(t.due) + ' by ' + state.method.toUpperCase() + (t.openBill ? ', including the open bill' : '') + '?';
-    }
-    window.showConfirmDialog(message, submit);
-  });
-
-  function setBusy(busy) {
-    $confirm.disabled = busy;
-    if (busy) { $('posConfirmLabel').textContent = 'Processing…'; } else { render(); }
-  }
-
-  function submit() {
-    const t = totals();
-    const settleOnly = state.mode === 'charge' && !state.cart.length;
-    const url = settleOnly ? API.settle(state.guest.id) : API.sale;
-    const payload = settleOnly
-      ? { payment_method: state.method, discount: t.discount.toFixed(2), notes: $('posNotes').value }
-      : {
-          cart: state.cart.map(function (i) { return { product_id: i.id, quantity: i.qty }; }),
-          guest_id: state.guest ? state.guest.id : null,
-          payment_method: state.mode === 'bill' ? 'room_bill' : state.method,
-          settle_open_bill: state.mode === 'charge' && !!t.openBill,
-          discount: t.discount.toFixed(2),
-          notes: $('posNotes').value,
-        };
-    setBusy(true);
-    fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
-      body: JSON.stringify(payload),
-    })
-      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
-      .then(function (res) {
-        if (!(res.ok && res.data.success)) {
-          toast(res.data.error || 'Sale failed', true);
-          setBusy(false);
-          return;
-        }
-        if (res.data.open) {
-          // Stay on the till: the guest keeps shopping on their open bill.
-          toast('Added to ' + state.guest.name + "'s bill · now " + money(res.data.total));
-          state.cart = [];
-          $('posNotes').value = '';
-          state.guest.open_bill_total = res.data.total;
-          loadOpenBill(state.guest.id);
-          refreshOpenBills();
-          setBusy(false);
-        } else {
-          toast('Paid · ' + res.data.bill_number);
-          setTimeout(function () { window.location.href = res.data.redirect; }, 600);
-        }
-      })
-      .catch(function () { toast('Network error', true); setBusy(false); });
-  }
-
-  /* ── Init ── */
-  state.openBillList = readJSON('posInitialOpenBills') || [];
-  renderOpenBills(state.openBillList);
-  filterProducts();
-  const preselect = readJSON('posPreselectGuest');
-  if (preselect) selectGuest(preselect); else render();
-  setTimeout(function () { $barcodeInput.focus(); }, 300);
-})();
-</script>
+{{ open_bills|json_script:"tillInitialBills" }}
+{{ preselect_guest|json_script:"tillInitialGuest" }}
+{% endblock %}
+{% block extra_scripts %}
+<script src="{% static 'core/js/barcode-camera.js' %}" data-zxing="{% static 'core/js/vendor/zxing.oned.min.js' %}"></script>
+<script src="{% static 'core/js/pos.js' %}"></script>
 {% endblock %}

@@ -141,21 +141,26 @@ class InventoryTransaction(models.Model):
         ordering = ['-created_at']
 
     def clean(self):
-        if self.item and self.property_id and self.item.property_id != self.property_id:
+        # A blank required box is reported by the field itself; these rules only
+        # apply to what was filled in.
+        item = self.item if self.item_id else None
+        if item and self.property_id and item.property_id != self.property_id:
             raise ValidationError('Inventory item must belong to the same property.')
         if self.supplier and self.property_id and self.supplier.property_id != self.property_id:
             raise ValidationError('Supplier must belong to the same property.')
+        if self.quantity is None:
+            return
         if self.quantity <= 0:
             raise ValidationError('Quantity must be greater than zero.')
         if (
-            self.item
+            item
             and self.movement_type in [
                 self.MovementType.STOCK_OUT,
                 self.MovementType.SALE,
                 self.MovementType.DAMAGED,
                 self.MovementType.EXPIRED,
             ]
-            and self.item.current_stock < self.quantity
+            and item.current_stock < self.quantity
         ):
             raise ValidationError('Cannot stock out more than available quantity.')
 

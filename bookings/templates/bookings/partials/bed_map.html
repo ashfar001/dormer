@@ -1,0 +1,31 @@
+{% comment %}
+Room map for a booking form. The checkbox-style "beds" inputs are created by
+the script below from the map's selection; the server re-checks everything.
+Context: selected_bed_ids. The including page calls window.mountBookingMap().
+{% endcomment %}
+{% load static %}
+<div id="bookingMap"></div>
+<div id="bookingMapInputs">{% for id in selected_bed_ids %}<input type="hidden" name="beds" value="{{ id }}">{% endfor %}</div>
+{{ selected_bed_ids|json_script:"bookingMapSelected" }}
+{% include "properties/partials/room_map_scripts.html" %}
+<script>
+window.mountBookingMap = function (params, limit) {
+  'use strict';
+  var inputs = document.getElementById('bookingMapInputs');
+  return RoomMap.mount(document.getElementById('bookingMap'), {
+    url: '{% url "properties:map_data" %}',
+    params: params,
+    limit: limit,
+    selected: JSON.parse(document.getElementById('bookingMapSelected').textContent),
+    onChange: function (ids) {
+      inputs.replaceChildren.apply(inputs, ids.map(function (id) {
+        var input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = 'beds';
+        input.value = id;
+        return input;
+      }));
+    },
+  });
+};
+</script>

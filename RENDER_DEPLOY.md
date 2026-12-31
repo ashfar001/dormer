@@ -39,3 +39,27 @@ RENDER_DISK_PATH=/var/data
 - `build.sh` installs dependencies, runs `collectstatic`, and applies migrations.
 - Media and private guest uploads use `/var/data` when a Render disk is mounted.
 - For a quick test deployment, the generated Render domain is enough. Add your custom domain later by updating `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`.
+
+## Updating the live site, and going back
+
+Versions are Git tags: `v1.0.0` is the site before the Room Map update, `v2.0.0` is that update.
+
+**Before updating**
+
+1. Download a database export from the host's dashboard and keep it somewhere private. **Never add it to this repository: it is public, and the export holds guests' IDs and phone numbers.**
+2. Update at a quiet hour.
+
+**While updating** — `build.sh` and `entrypoint.sh` first run `backup_database --if-pending`: if the update changes tables, every table is copied into a separate schema of the same PostgreSQL database (the newest two copies are kept). If the copy fails, the update stops. These copies protect against a bad update, not against losing the database; that is what the export is for. Photos and ID files are on the disk, are not touched by an update and are not part of the copy.
+
+**Going back to the older version** — redeploy `v1.0.0` (the host's Rollback button, or the tag). Leave the database as it is: the update only added columns and tables, and the older version works with them. Nothing entered in the meantime is lost. While on the older version, a bed or booking that was given bed locks or exact beds in the newer one can't be deleted.
+
+**Only if the data itself was damaged** — with the *newer* version still running, in the host's shell:
+
+```bash
+python manage.py backup_database --list
+python manage.py restore_database backup_YYYYMMDD_HHMMSS --yes
+```
+
+This replaces all data with the copy: everything entered after it is lost. The current data is copied first.
+
+**Rules for new migrations** — only add; give each new required column a `db_default`, so the older version can still add rows.

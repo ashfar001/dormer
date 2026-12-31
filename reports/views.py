@@ -1,3 +1,4 @@
+from collections import Counter
 import csv
 from collections import defaultdict
 from datetime import date as date_cls
@@ -8,10 +9,12 @@ from django.shortcuts import render
 from django.utils import timezone
 
 from accounts.permissions import Role, role_required, scope_queryset
+from core.dates import parse_day
 from finance.models import Expense, Payment
-from guests.models import GuestStay, GuestStayNote
+from guests.models import GuestCheckinSession, GuestStay, GuestStayNote
 from inventory.models import GuestPurchase, GuestPurchaseItem, InventoryItem, InventoryTransaction
 from integrations.models import AIReportInsight
+from properties.availability import beds_now
 from properties.models import Bed
 
 from .inventory_excel import render_inventory_xlsx
@@ -22,8 +25,8 @@ REPORT_ROLES = (Role.ACCOUNTANT,)
 
 def _date_range(request, default_days=30):
     today = timezone.localdate()
-    date_from = request.GET.get('from') or (today - timezone.timedelta(days=default_days)).isoformat()
-    date_to = request.GET.get('to') or today.isoformat()
+    date_from = parse_day(request.GET.get('from'), (today - timezone.timedelta(days=default_days)).isoformat())
+    date_to = parse_day(request.GET.get('to'), today.isoformat())
     return date_from, date_to
 
 
@@ -66,18 +69,25 @@ def dashboard(request):
     items = scope_queryset(request, InventoryItem.objects.select_related('property'))
     insights = scope_queryset(request, AIReportInsight.objects.select_related('property'))
     today = timezone.localdate()
+    bed_counts = Counter(beds_now(beds).values())
     context = {
-        'bed_status': beds.values('status').annotate(total=Count('id')).order_by('status'),
-        'occupancy_total': beds.count(),
-        'active_stays': stays.filter(status=GuestStay.Status.APPROVED).count(),
+        'bed_status': [{'status': status, 'total': total} for status, total in sorted(bed_counts.items())],
+        'occupancy_total': sum(bed_counts.values()),
+        'active_stays': bed_counts[Bed.Status.OCCUPIED],
         'today_revenue': payments.filter(paid_at__date=today, status=Payment.Status.COLLECTED).aggregate(total=Sum('amount'))['total'] or 0,
         'today_expenses': expenses.filter(spent_at__date=today).aggregate(total=Sum('amount'))['total'] or 0,
         'low_stock_count': items.filter(is_active=True, current_stock__lte=F('low_stock_threshold')).count(),
-        'today_checkins': stays.filter(check_in_date=today).count(),
-        'today_checkouts': stays.filter(checkout_date=today).count(),
+        'today_checkins': stays.filter(status__in=GuestStay.COUNTED_STATUSES, check_in_date=today).count(),
+        'today_checkouts': stays.filter(status__in=GuestStay.COUNTED_STATUSES, checkout_date=today).count(),
         'insights': insights[:6],
     }
     return render(request, 'reports/dashboard.html', context)
+
+
+def _labelled(rows, field, choices):
+    """Grouped rows with the wording staff know ("Card") in place of the code ("card")."""
+    labels = dict(choices.choices)
+    return [{**row, field: labels.get(row[field], row[field])} for row in rows]
 
 
 def _revenue_rows(request):
@@ -88,8 +98,8 @@ def _revenue_rows(request):
     expenses = scope_queryset(request, Expense.objects.filter(
         spent_at__date__gte=date_from, spent_at__date__lte=date_to,
     ))
-    by_method = payments.values('method').annotate(total=Sum('amount')).order_by('-total')
-    by_category = expenses.values('category').annotate(total=Sum('amount')).order_by('-total')
+    by_method = _labelled(payments.values('method').annotate(total=Sum('amount')).order_by('-total'), 'method', Payment.Method)
+    by_category = _labelled(expenses.values('category').annotate(total=Sum('amount')).order_by('-total'), 'category', Expense.Category)
     revenue_total = payments.aggregate(total=Sum('amount'))['total'] or 0
     expense_total = expenses.aggregate(total=Sum('amount'))['total'] or 0
     return date_from, date_to, by_method, by_category, revenue_total, expense_total
@@ -157,8 +167,8 @@ def _item_stock_ledger(item, txns_for_item, date_from_d, date_to_d):
     read off the transaction ledger's own recorded `previous_stock`/`new_stock`
     rather than re-deriving them — so ``adjustment`` movements (which set an
     absolute value, not a delta) are handled correctly too."""
-    before = [t for t in txns_for_item if t.movement_date.date() < date_from_d]
-    in_range = [t for t in txns_for_item if date_from_d <= t.movement_date.date() <= date_to_d]
+    before = [t for t in txns_for_item if timezone.localdate(t.movement_date) < date_from_d]
+    in_range = [t for t in txns_for_item if date_from_d <= timezone.localdate(t.movement_date) <= date_to_d]
     up_to_end = before + in_range
 
     opening_qty = in_range[0].previous_stock if in_range else (before[-1].new_stock if before else item.current_stock)
@@ -407,9 +417,12 @@ def inventory_export_excel(request):
 def _guest_rows(request):
     date_from, date_to = _date_range(request)
     stays = scope_queryset(request, GuestStay.objects.select_related('guest', 'property').filter(
-        check_in_date__gte=date_from, check_in_date__lte=date_to,
+        check_in_date__gte=date_from, check_in_date__lte=date_to, status__in=GuestStay.COUNTED_STATUSES,
     ))
-    by_source = stays.values('booking_source').annotate(total=Count('id')).order_by('-total')
+    by_source = _labelled(
+        stays.values('booking_source').annotate(total=Count('id')).order_by('-total'),
+        'booking_source', GuestCheckinSession.BookingSource,
+    )
     by_nationality = stays.exclude(guest__nationality='').values('guest__nationality').annotate(total=Count('id')).order_by('-total')[:15]
     return date_from, date_to, stays, by_source, by_nationality
 
@@ -491,7 +504,7 @@ def operations_export(request):
     writer.writerow(['date', 'type', 'guest', 'note', 'staff'])
     for note in notes:
         writer.writerow([
-            note.created_at.strftime('%Y-%m-%d %H:%M'),
+            timezone.localtime(note.created_at).strftime('%Y-%m-%d %H:%M'),
             note.get_note_type_display(),
             note.stay.guest.name if note.stay and note.stay.guest else '',
             note.body,
@@ -507,7 +520,7 @@ def operations_export_pdf(request):
         created_at__date__gte=date_from, created_at__date__lte=date_to,
     ), field='stay__property')
     rows = [
-        [note.created_at.strftime('%Y-%m-%d %H:%M'), note.get_note_type_display(), note.stay.guest.name if note.stay and note.stay.guest else '']
+        [timezone.localtime(note.created_at).strftime('%Y-%m-%d %H:%M'), note.get_note_type_display(), note.stay.guest.name if note.stay and note.stay.guest else '']
         for note in notes[:200]
     ]
     return render_table_pdf(

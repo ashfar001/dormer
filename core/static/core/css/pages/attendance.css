@@ -109,6 +109,7 @@
   grid-template-columns: minmax(0, 1fr) 380px;
   grid-template-areas: "kpis kpis" "main side";
 }
+.pg-staff-grid.has-desk { grid-template-areas: "main side" "kpis kpis"; }
 .pg-staff-kpis { grid-area: kpis; }
 .pg-staff-main { grid-area: main; display: grid; gap: 16px; min-width: 0; }
 .pg-staff-side { grid-area: side; display: grid; gap: 16px; min-width: 0; }
@@ -195,6 +196,9 @@
   .pg-staff-main, .pg-staff-side { display: contents; }
   .pg-staff-attend { order: 1; }
   .pg-staff-kpis { order: 2; }
+  .has-desk .desk-today { order: 1; }
+  .has-desk .pg-staff-attend.is-out { order: 0; } /* arriving at work comes first */
+  .has-desk .pg-staff-kpis { order: 5; }
   .pg-staff-tasks { order: 3; }
   .pg-staff-alerts { order: 4; }
   .pg-staff-payroll { order: 5; }
@@ -286,3 +290,23 @@
 }
 .staff-shell .account-signout:hover { background: var(--ui-bad-bg); }
 .staff-shell .account-signout .lucide { width: 16px; height: 16px; }
+
+/* ───────────── Shifts to confirm + leaving time ───────────── */
+.pg-att-review-times { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0 0 14px; }
+.pg-att-review-times dt { color: var(--ui-text-2); font-size: 12px; font-weight: 600; }
+.pg-att-review-times dd { margin: 2px 0 0; font-weight: 700; }
+.pg-att-review-form, .pg-att-left-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pg-att-review-form label, .pg-att-left-form label { font-size: 13px; font-weight: 700; }
+.pg-att-review-form input[type="datetime-local"], .pg-att-left-form input[type="datetime-local"], .attendance-left-dialog input {
+  min-height: 44px; padding: 0 12px; border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius-sm); background: var(--ui-surface); font: inherit; font-size: 16px;
+}
+.pg-att-review-form .ui-btn, .pg-att-left-form .ui-btn { height: 44px; }
+.attendance-left-dialog { width: min(420px, calc(100vw - 32px)); }
+.attendance-left-dialog label { display: block; margin: 14px 0 6px; font-weight: 700; }
+.attendance-left-dialog input { width: 100%; box-sizing: border-box; }
+.attendance-ended-note {
+  position: fixed; inset: auto 16px calc(84px + env(safe-area-inset-bottom)) 16px; z-index: 900; max-width: 480px; margin: 0 auto; padding: 14px 16px;
+  display: flex; flex-wrap: wrap; gap: 6px 14px; border-radius: var(--ui-radius); background: var(--ui-text); color: #fff; box-shadow: var(--ui-shadow-pop); font-size: 14px;
+}
+.attendance-ended-note a { color: #fff; font-weight: 700; }
+.pg-att-tab-count { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--ui-warn-bg); color: var(--ui-warn); font-size: 11px; line-height: 18px; text-align: center; }

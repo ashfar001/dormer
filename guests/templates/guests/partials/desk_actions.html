@@ -1,0 +1,7 @@
+{# The four things a receptionist starts all day. #}
+<nav class="desk-actions" aria-label="Start something">
+  <a class="is-main" href="{% url 'reception:start_desk_checkin' %}"><i data-lucide="user-round-plus"></i><span><b>Check in guest</b><small>Walk-in or booked</small></span></a>
+  <a href="{% url 'bookings:add_booking' %}"><i data-lucide="calendar-plus"></i><span><b>New booking</b><small>For a later day</small></span></a>
+  <a href="{% url 'inventory:guest_purchase' %}"><i data-lucide="shopping-cart"></i><span><b>Sell</b><small>Snacks, water, more</small></span></a>
+  <a href="{% url 'reception:active_stays' %}"><i data-lucide="wallet"></i><span><b>Guests in house</b><small>Payment or checkout</small></span></a>
+</nav>

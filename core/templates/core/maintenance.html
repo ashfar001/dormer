@@ -72,7 +72,14 @@
               <button class="sd-attend-cta ghost" type="submit"><i data-lucide="check"></i> Mark Resolved</button>
             </form>
           {% else %}
-            <a class="sd-attend-cta ghost" href="{% url 'properties:rooms_beds' %}"><i data-lucide="bed-double"></i> Open room</a>
+            {% if 'rooms_beds' in visible_nav %}
+            <form method="post" action="{% url 'properties:set_bed_status' bed.pk %}">
+              {% csrf_token %}<input type="hidden" name="status" value="available"><input type="hidden" name="next" value="{{ request.path }}">
+              <button class="sd-attend-cta ghost" type="submit"><i data-lucide="check"></i> Ready</button>
+            </form>
+            {% else %}
+            <p class="sd-attend-place"><em>Blocked by the front desk, which reopens it.</em></p>
+            {% endif %}
           {% endif %}
         </article>
       {% empty %}
@@ -167,21 +174,12 @@
       </div>
       <div class="ui-table-wrap">
         <table class="ui-table rooms-ledger">
-          <thead><tr><th>Room</th><th>Bed</th><th>Property</th><th>Issue</th><th>Reported</th><th>Priority</th><th>Time Open</th><th>Status</th><th class="ca-th-actions">Action</th></tr></thead>
+          <thead><tr><th>Bed</th><th>Issue</th><th>Priority</th><th>Reported</th><th>Status</th><th class="ca-th-actions">Action</th></tr></thead>
           <tbody>
           {% for bed in maintenance_beds %}
             <tr>
-              <td><span class="ui-cell-title">{{ bed.room.name }}</span></td>
-              <td>{{ bed.label }}</td>
-              <td>{{ bed.room.property.name }}</td>
-              <td class="ca-issue">{{ bed.open_ticket.description|default:"—" }}</td>
-              <td>
-                {% if bed.open_ticket %}
-                  {{ bed.open_ticket.created_by.get_username|default:"System" }}
-                {% else %}
-                  <span class="ui-muted">—</span>
-                {% endif %}
-              </td>
+              <td class="ca-nowrap"><span class="ui-cell-title">{{ bed.room.name }} / {{ bed.label }}</span>{% if not request.active_property %}<span class="ui-muted"> {{ bed.room.property.name }}</span>{% endif %}</td>
+              <td class="ca-issue">{{ bed.open_ticket.description|default:"No ticket, blocked by hand" }}</td>
               <td>
                 {% if bed.open_ticket %}
                   <span class="ui-tag {% if bed.open_ticket.priority == 'high' %}bad{% elif bed.open_ticket.priority == 'low' %}good{% else %}warn{% endif %}">{{ bed.open_ticket.get_priority_display }}</span>
@@ -191,7 +189,7 @@
               </td>
               <td class="ca-nowrap">
                 {% if bed.open_ticket %}
-                  {{ bed.open_ticket.created_at|timesince }} ago
+                  {{ bed.open_ticket.created_at|timesince }} ago<br><span class="ui-muted">{{ bed.open_ticket.created_by.get_username|default:"System" }}</span>
                 {% else %}
                   <span class="ui-muted">—</span>
                 {% endif %}
@@ -205,13 +203,16 @@
                     <button class="ui-btn sm" type="submit"><i data-lucide="check"></i> Resolve</button>
                   </form>
                 {% else %}
-                  <a class="ui-btn sm" href="{% url 'properties:rooms_beds' %}"><i data-lucide="bed-double"></i> Open room</a>
+                  <form method="post" action="{% url 'properties:set_bed_status' bed.pk %}" style="display:contents">
+                    {% csrf_token %}<input type="hidden" name="status" value="available"><input type="hidden" name="next" value="{{ request.path }}">
+                    <button class="ui-btn sm" type="submit"><i data-lucide="check"></i> Ready</button>
+                  </form>
                 {% endif %}
                 </div>
               </td>
             </tr>
           {% empty %}
-            <tr><td colspan="9"><div class="ui-empty"><i data-lucide="check-check"></i><strong>{% if priority_filter %}No {{ priority_filter }}-priority tickets open right now.{% else %}No beds are blocked for maintenance.{% endif %}</strong></div></td></tr>
+            <tr><td colspan="6"><div class="ui-empty"><i data-lucide="check-check"></i><strong>{% if priority_filter %}No {{ priority_filter }}-priority tickets open right now.{% else %}No beds are blocked for maintenance.{% endif %}</strong></div></td></tr>
           {% endfor %}
           </tbody>
         </table>

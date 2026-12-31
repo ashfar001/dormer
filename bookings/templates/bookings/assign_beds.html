@@ -1,0 +1,26 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Booking Beds - Dormer PMS{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'core/css/pages/room-map.css' %}">{% endblock %}
+{% block content %}
+<div class="ui-page">
+  <header class="ui-page-head">
+    <div>
+      <a class="ui-back" href="{% url 'bookings:dashboard' %}"><i data-lucide="arrow-left"></i> Back to bookings</a>
+      <h1>Beds for {{ booking.guest.name|default:"guest pending" }}</h1>
+      <p class="ui-sub">{{ booking.check_in_date|date:"d M Y" }} to {{ booking.checkout_date|date:"d M Y" }} · {{ booking.guest_count }} guest{{ booking.guest_count|pluralize }}</p>
+    </div>
+  </header>
+  <form method="post" class="ui-card">
+    {% csrf_token %}
+    {% include "bookings/partials/bed_map.html" %}
+    <div class="ui-form-actions">
+      <a class="ui-btn subtle" href="{% url 'bookings:dashboard' %}">Cancel</a>
+      <button class="ui-btn primary" type="submit"><i data-lucide="save"></i> Save beds</button>
+    </div>
+  </form>
+</div>
+<script>
+mountBookingMap({ booking: '{{ booking.pk }}', start: '{{ booking.check_in_date|date:"Y-m-d" }}', end: '{{ booking.checkout_date|date:"Y-m-d" }}' }, {{ booking.guest_count }});
+</script>
+{% endblock %}

@@ -1,0 +1,162 @@
+/* Guest POS (inventory/guest_purchase.html, core/js/pos.js):
+   products on the left, the sale on the right; on phones the sale slides over. */
+.pg-till { grid-template-columns: minmax(0, 1fr) 360px; align-items: start; gap: 20px; }
+.pg-till [hidden] { display: none !important; }
+.pg-till :is(button, input, summary):focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+.pg-till button { font-family: inherit; }
+.till-shop { display: grid; gap: 14px; min-width: 0; }
+.till-shop > [data-panel] { display: grid; gap: 14px; }
+.till-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.till-head h1 { font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
+.till-count { min-width: 18px; padding: 1px 5px; border-radius: 9px; background: var(--ui-warn); color: #fff; font-size: 11px; text-align: center; }
+
+/* Finding products */
+.till-find { display: flex; gap: 8px; }
+.till-search, .till-guest-find label { position: relative; display: flex; flex: 1; align-items: center; min-width: 0; }
+.till-search .lucide, .till-guest-find label .lucide { position: absolute; left: 14px; width: 20px; height: 20px; color: var(--ui-primary); pointer-events: none; }
+.till-search input, .till-guest-find input { width: 100%; height: 50px; padding: 0 14px 0 44px; border: 1px solid var(--ui-border-strong); border-radius: 12px; background: var(--ui-surface); color: var(--ui-text); font: inherit; font-size: 16px; }
+.till-find .ui-btn { height: 50px; padding: 0 16px; border-radius: 12px; }
+.till-find .ui-btn[aria-pressed="true"] { border-color: var(--ui-primary); background: var(--ui-primary-soft); color: var(--ui-primary); }
+.till-say { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 11px 14px; border-radius: 10px; background: var(--ui-bad-bg); color: var(--ui-bad); font-size: 14px; font-weight: 600; }
+.till-say a, .till-bad a { color: inherit; text-decoration: underline; }
+.till-cats { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.till-cats button { flex: none; height: 38px; padding: 0 14px; border: 1px solid var(--ui-border); border-radius: 19px; background: var(--ui-surface); color: var(--ui-text-2); font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.till-cats button[aria-pressed="true"] { border-color: var(--ui-primary); background: var(--ui-primary); color: #fff; }
+
+.till-camera { position: relative; overflow: hidden; border-radius: 14px; background: #0f172a; }
+.till-camera video { display: block; width: 100%; height: 230px; object-fit: cover; }
+.till-aim { position: absolute; top: 45px; right: 12%; left: 12%; height: 110px; border: 3px solid #fff; border-radius: 14px; box-shadow: 0 0 0 999px rgba(15, 23, 42, .35); pointer-events: none; }
+.till-camera p { position: absolute; right: 120px; bottom: 14px; left: 14px; color: #fff; font-size: 14px; font-weight: 700; }
+.till-camera .ui-btn { position: absolute; right: 10px; bottom: 8px; }
+
+/* Products */
+.till-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 12px; }
+.till-item { position: relative; display: grid; grid-template-rows: auto 1fr auto auto; gap: 4px; min-width: 0; padding: 10px 10px 12px; border: 1px solid var(--ui-border); border-radius: 14px; background: var(--ui-surface); color: var(--ui-text); text-align: left; cursor: pointer; touch-action: manipulation; transition: border-color .12s, transform .08s; }
+.till-item:hover { border-color: var(--ui-border-strong); }
+.till-item:active { transform: scale(.97); }
+.till-item.is-chosen { border-color: var(--ui-primary); box-shadow: inset 0 0 0 1px var(--ui-primary); }
+.till-item.is-out { opacity: .5; cursor: not-allowed; }
+.till-pic { position: relative; isolation: isolate; display: grid; place-items: center; overflow: hidden; height: 84px; margin-bottom: 4px; border-radius: 10px; background: var(--ui-sunken); color: var(--ui-text-2); }
+.till-pic b { font-size: 30px; font-weight: 800; opacity: .75; }
+.till-pic img { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; padding: 6px; background: var(--ui-sunken); object-fit: contain; }
+.till-pic[data-kind="food_snacks"] { background: #fff3e2; color: #a4560a; }
+.till-pic[data-kind="beverages"] { background: #e5f1ff; color: #1c5fb0; }
+.till-pic[data-kind="personal_care"] { background: #e4f6ee; color: #11734c; }
+.till-pic[data-kind="womens_essentials"] { background: #fdeaf1; color: #ab2f62; }
+.till-pic[data-kind="travel_essentials"] { background: #f0ecff; color: #5a3db8; }
+.till-name { display: -webkit-box; overflow: hidden; font-size: 14px; font-weight: 700; line-height: 1.3; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.till-price { font-size: 16px; font-weight: 800; }
+.till-stock { color: var(--ui-text-2); font-size: 12px; }
+.till-stock.is-low, .is-out .till-stock { color: var(--ui-warn); font-weight: 700; }
+.till-qty { position: absolute; top: 6px; right: 6px; min-width: 28px; padding: 4px 8px; border-radius: 14px; background: var(--ui-primary); color: #fff; font-size: 14px; font-weight: 800; text-align: center; }
+
+/* Rows: open bills, recent sales, guests */
+.till-rows { display: grid; gap: 8px; }
+.till-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 56px; padding: 9px 14px; border: 1px solid var(--ui-border); border-radius: 12px; background: var(--ui-surface); color: var(--ui-text); font-size: 14px; text-align: left; text-decoration: none; cursor: pointer; }
+.till-row:hover { border-color: var(--ui-border-strong); }
+.till-row.is-chosen { border-color: var(--ui-primary); background: var(--ui-primary-soft); }
+.till-row span { display: grid; gap: 2px; min-width: 0; }
+.till-row span:last-child { flex: none; justify-items: end; }
+.till-row small { color: var(--ui-text-2); font-size: 12.5px; }
+.till-row small.is-open { color: var(--ui-warn); font-weight: 700; }
+
+/* The sale */
+.till-ticket { position: sticky; top: 84px; height: calc(100dvh - 104px); min-height: 480px; overflow: hidden; border: 1px solid var(--ui-border); border-radius: 16px; background: var(--ui-surface); box-shadow: var(--ui-shadow); }
+.till-step { display: flex; flex-direction: column; height: 100%; }
+.till-step-head { display: flex; flex: none; align-items: center; gap: 10px; min-height: 58px; padding: 8px 16px; border-bottom: 1px solid var(--ui-hairline); }
+.till-step-head h2 { flex: 1; font-size: 17px; font-weight: 800; }
+.till-back { display: none; }
+.till-link { padding: 8px; border: 0; background: none; color: var(--ui-bad); font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.till-scroll { display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0; padding: 14px 16px; overflow-y: auto; }
+.till-scroll > * { flex: none; }
+.till-foot { display: grid; flex: none; gap: 9px; padding: 12px 16px 16px; border-top: 1px solid var(--ui-hairline); background: var(--ui-surface); }
+.till-guest { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 10px; border-radius: 12px; background: var(--ui-primary-soft); }
+.till-guest > span:nth-child(2) { display: grid; flex: 1; min-width: 0; font-size: 14.5px; }
+.till-guest small { color: var(--ui-text-2); font-size: 12.5px; }
+.till-guest .ui-avatar { background: var(--ui-surface); }
+.till-guest-find input { height: 44px; font-size: 15px; }
+.till-guest-list { display: grid; gap: 4px; max-height: 300px; margin-top: 6px; padding: 6px; overflow-y: auto; border: 1px solid var(--ui-border-strong); border-radius: 12px; background: var(--ui-surface); }
+.till-guest-list .till-row { min-height: 50px; padding: 7px 10px; border-color: transparent; }
+.till-guest-list .till-row:hover, .till-guest-list .till-row:focus-visible { background: var(--ui-sunken); }
+.till-guest-list p { padding: 10px; font-size: 13.5px; }
+.till-openbill { border-radius: 12px; background: var(--ui-warn-bg); font-size: 13.5px; }
+.till-openbill summary { display: flex; justify-content: space-between; gap: 10px; padding: 11px 13px; font-weight: 700; cursor: pointer; }
+.till-openbill summary::after { content: '▾'; }
+.till-openbill[open] summary::after { content: '▴'; }
+.till-openbill summary span { flex: 1; }
+.till-openbill > div { display: grid; gap: 4px; padding: 0 13px 11px; }
+.till-openbill p { display: flex; justify-content: space-between; gap: 10px; }
+.till-openbill small { color: var(--ui-text-2); }
+.till-lines { display: grid; }
+.till-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 7px 10px; padding: 11px 0; border-bottom: 1px solid var(--ui-hairline); }
+.till-line:last-child { border-bottom: 0; }
+.till-line-name { display: grid; font-size: 14.5px; overflow-wrap: anywhere; }
+.till-line-name small { color: var(--ui-text-2); font-size: 12.5px; font-weight: 500; }
+.till-line-sum { font-size: 15px; text-align: right; }
+.till-steps { display: inline-flex; width: max-content; border: 1px solid var(--ui-border-strong); border-radius: 10px; overflow: hidden; }
+.till-steps button { width: 42px; height: 38px; border: 0; background: var(--ui-sunken); color: var(--ui-text); font-size: 20px; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+.till-steps input { width: 52px; border: 0; background: var(--ui-surface); color: var(--ui-text); font: inherit; font-size: 15px; font-weight: 800; text-align: center; appearance: textfield; -moz-appearance: textfield; }
+.till-steps input::-webkit-inner-spin-button { display: none; }
+.till-remove { justify-self: end; display: grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: none; color: var(--ui-text-2); cursor: pointer; }
+.till-remove:hover { background: var(--ui-bad-bg); color: var(--ui-bad); }
+.till-remove .lucide { width: 18px; height: 18px; }
+.till-extra { font-size: 14px; }
+.till-extra summary { padding: 6px 0; color: var(--ui-text-2); font-weight: 700; cursor: pointer; }
+.till-extra .ui-field { margin-top: 8px; }
+.till-sum, .till-total { display: flex; align-items: baseline; justify-content: space-between; font-size: 14px; }
+.till-total { font-weight: 700; }
+.till-total strong { font-size: 28px; font-weight: 800; letter-spacing: -.02em; }
+.till-go { min-height: 54px; padding: 8px 14px; border: 0; border-radius: 12px; background: var(--ui-primary); color: #fff; font-size: 16.5px; font-weight: 800; cursor: pointer; touch-action: manipulation; }
+.till-pay { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.till-pay button { display: grid; justify-items: center; gap: 4px; padding: 11px 6px; border: 1px solid var(--ui-primary); border-radius: 12px; background: var(--ui-surface); color: var(--ui-primary); font-size: 15px; font-weight: 800; cursor: pointer; touch-action: manipulation; }
+.till-pay button:not(:disabled):hover { background: var(--ui-primary-soft); }
+.till-go.is-asking { background: #b45309; animation: till-ask .25s ease-out; }
+@keyframes till-ask { from { transform: scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .till-go.is-asking { animation: none; } }
+.till-go:disabled, .till-pay button:disabled { border-color: transparent; background: var(--ui-hairline); color: #7b8496; cursor: not-allowed; }
+.till-or { color: var(--ui-text-2); font-size: 12.5px; text-align: center; }
+.till-bad { padding: 9px 12px; border-radius: 10px; background: var(--ui-bad-bg); color: var(--ui-bad); font-size: 13.5px; font-weight: 600; }
+
+/* Paying and done */
+.till-due { display: grid; justify-items: center; gap: 2px; padding: 10px 0; text-align: center; }
+.till-due span { color: var(--ui-text-2); font-size: 14px; }
+.till-due strong { font-size: 40px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
+#tillCash { display: grid; gap: 10px; }
+#tillGiven { min-height: 50px; font-size: 18px; font-weight: 700; }
+.till-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 8px; }
+.till-notes button { min-height: 46px; border: 1px solid var(--ui-border-strong); border-radius: 10px; background: var(--ui-sunken); color: var(--ui-text); font-size: 15px; font-weight: 700; cursor: pointer; }
+.till-change { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: 12px; background: var(--ui-good-bg); color: var(--ui-good); font-size: 15px; font-weight: 700; }
+.till-change strong { font-size: 26px; font-weight: 800; }
+.till-change.is-short { background: var(--ui-warn-bg); color: var(--ui-warn); }
+.till-done .till-scroll { justify-content: center; text-align: center; }
+.till-done h2 { font-size: 24px; font-weight: 800; outline: none; }
+.till-done p { color: var(--ui-text-2); font-size: 14.5px; }
+.till-tick { display: grid; place-items: center; align-self: center; width: 72px; height: 72px; border-radius: 50%; background: var(--ui-good); color: #fff; }
+.till-tick .lucide { width: 38px; height: 38px; }
+.till-done .ui-btn { justify-content: center; min-height: 46px; }
+.till-bar { display: none; }
+
+@media (max-width: 1180px) { .pg-till { grid-template-columns: minmax(0, 1fr) 310px; gap: 14px; } .till-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; } }
+
+/* Phones and narrow tablets */
+@media (max-width: 860px) {
+  .pg-till { grid-template-columns: minmax(0, 1fr); padding-bottom: 76px; }
+  .till-ticket { position: fixed; z-index: 60; inset: 0; display: none; height: auto; min-height: 0; border: 0; border-radius: 0; }
+  .till-ticket-open .till-ticket { display: block; }
+  .till-ticket-open body { overflow: hidden; }
+  .till-foot { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .till-back { display: grid; }
+  .till-head h1 { font-size: 21px; }
+  .till-head .ui-tabs { width: 100%; }
+  .till-head .ui-tabs button { flex: 1; justify-content: center; height: 38px; padding: 0 8px; }
+  .till-find { position: sticky; z-index: 5; top: 0; }
+  .till-camera video { height: 200px; }
+  .till-aim { height: 95px; top: 35px; }
+  .till-bar { position: fixed; z-index: 30; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); left: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 8px 18px; border: 0; border-radius: 16px; background: var(--ui-primary); color: #fff; font-size: 15px; font-weight: 700; box-shadow: 0 10px 28px rgba(11, 15, 138, .35); cursor: pointer; }
+  .till-bar strong { font-size: 20px; font-weight: 800; }
+  .till-bar span { display: inline-flex; align-items: center; gap: 4px; }
+  .app-shell:has(.pg-till) .fab-action { display: none; }
+  .staff-shell .till-bar { bottom: calc(96px + env(safe-area-inset-bottom)); } /* clear of the round QR button */
+  .staff-shell .pg-till { padding-bottom: 100px; }
+}
+@media (max-width: 480px) { .till-find .ui-btn span { display: none; } .till-find .ui-btn { width: 54px; padding: 0; justify-content: center; } }

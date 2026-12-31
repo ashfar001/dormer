@@ -10,6 +10,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.cache import cache
 from django.db.models import Count, Sum
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from finance.models import Payment
@@ -46,19 +47,33 @@ def guest_stats(guest):
     """
     stay_count = GuestStay.objects.filter(guest=guest, status=GuestStay.Status.CHECKED_OUT).count()
 
+    return stay_count, spend_by_guest([guest.pk]).get(guest.pk, Decimal('0'))
+
+
+def spend_by_guest(guest_ids=None):
+    """{guest_id: money actually collected from them}, for some or all guests.
+
+    A payment usually names both the guest and their stay, and a shop sale has
+    its own payment, so each payment counts once and a sale is only added when
+    no payment stands behind it.
+    """
     from inventory.models import GuestPurchase
 
-    direct_payments = Payment.objects.filter(
-        guest=guest, status=Payment.Status.COLLECTED,
-    ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
-    stay_payments = Payment.objects.filter(
-        stay__guest=guest, status=Payment.Status.COLLECTED,
-    ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
-    purchase_total = GuestPurchase.objects.filter(
-        guest=guest, payment_status=GuestPurchase.PaymentStatus.COLLECTED,
-    ).aggregate(total=Sum('total'))['total'] or Decimal('0')
-
-    return stay_count, direct_payments + stay_payments + purchase_total
+    payments = Payment.objects.filter(status=Payment.Status.COLLECTED).annotate(
+        payer=Coalesce('stay__guest_id', 'guest_id'),
+    ).filter(payer__isnull=False)
+    purchases = GuestPurchase.objects.filter(
+        payment_status=GuestPurchase.PaymentStatus.COLLECTED, payment__isnull=True, guest__isnull=False,
+    )
+    if guest_ids is not None:
+        payments = payments.filter(payer__in=guest_ids)
+        purchases = purchases.filter(guest_id__in=guest_ids)
+    spend = {}
+    for row in payments.order_by().values('payer').annotate(total=Sum('amount')):
+        spend[row['payer']] = row['total'] or Decimal('0')
+    for row in purchases.order_by().values('guest_id').annotate(total=Sum('total')):
+        spend[row['guest_id']] = spend.get(row['guest_id'], Decimal('0')) + (row['total'] or Decimal('0'))
+    return spend
 
 
 def best_tier_for_stats(stay_count, total_spend, tiers=None):
@@ -199,22 +214,11 @@ def eligible_guest_count():
     based on their history alone (no property/booking-source filter — this
     is a portfolio-wide "how many loyal guests do we have" figure for the
     Super Admin dashboard, not a per-redemption eligibility check)."""
-    from inventory.models import GuestPurchase
-
     stay_counts = dict(
         GuestStay.objects.filter(status=GuestStay.Status.CHECKED_OUT)
         .values('guest_id').annotate(total=Count('id')).values_list('guest_id', 'total')
     )
-    spend = {}
-    for row in Payment.objects.filter(status=Payment.Status.COLLECTED).values('guest_id').annotate(total=Sum('amount')):
-        if row['guest_id'] is not None:
-            spend[row['guest_id']] = spend.get(row['guest_id'], Decimal('0')) + (row['total'] or Decimal('0'))
-    for row in Payment.objects.filter(stay__isnull=False, status=Payment.Status.COLLECTED).values('stay__guest_id').annotate(total=Sum('amount')):
-        gid = row['stay__guest_id']
-        spend[gid] = spend.get(gid, Decimal('0')) + (row['total'] or Decimal('0'))
-    for row in GuestPurchase.objects.filter(payment_status=GuestPurchase.PaymentStatus.COLLECTED).values('guest_id').annotate(total=Sum('total')):
-        gid = row['guest_id']
-        spend[gid] = spend.get(gid, Decimal('0')) + (row['total'] or Decimal('0'))
+    spend = spend_by_guest()
 
     tiers = list(LoyaltyDiscountTier.objects.filter(active=True).order_by('-discount_percent'))
     if not tiers:

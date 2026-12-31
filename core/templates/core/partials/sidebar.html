@@ -65,7 +65,8 @@
     {% if 'rooms_beds' in visible_nav or 'housekeeping' in visible_nav or 'maintenance' in visible_nav or 'inventory' in visible_nav %}
     <p class="sn-heading">Property</p>
     {% if 'rooms_beds' in visible_nav %}
-      <a class="sn-link{% if ns == 'properties' %} active" aria-current="page{% endif %}" href="{% url 'properties:stay_calendar' %}" title="Stay Calendar"><i data-lucide="calendar-range"></i><span>Stay Calendar</span></a>
+      <a class="sn-link{% if ns == 'properties' and name != 'stay_calendar' %} active" aria-current="page{% endif %}" href="{% url 'properties:room_map' %}" title="Room Map"><i data-lucide="map"></i><span>Room Map</span></a>
+      <a class="sn-link{% if ns == 'properties' and name == 'stay_calendar' %} active" aria-current="page{% endif %}" href="{% url 'properties:stay_calendar' %}" title="Stay Calendar"><i data-lucide="calendar-range"></i><span>Stay Calendar</span></a>
     {% endif %}
     {% if 'housekeeping' in visible_nav %}
       <a class="sn-link{% if ns == 'core' and name == 'housekeeping' %} active" aria-current="page{% endif %}" href="{% url 'core:housekeeping' %}" title="Housekeeping"><i data-lucide="sparkles"></i><span>Housekeeping</span></a>

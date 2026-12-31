@@ -254,3 +254,9 @@
   .pg-rx-dash .rx-bed-map { grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); }
 }
 .pg-rx-travel .ui-tag[hidden] { display: none; }
+
+.pg-rx-stays a.ui-cell-title { color: inherit; text-decoration: none; }
+.pg-rx-stays a.ui-cell-title:hover { color: var(--ui-primary); text-decoration: underline; }
+.pg-rx-stays .rx-dates { max-width: 150px; gap: 4px 8px; }
+
+.rx-late { display: block; margin-top: 3px; color: var(--ui-text-2); font-size: 12px; }

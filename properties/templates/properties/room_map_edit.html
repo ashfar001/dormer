@@ -1,0 +1,94 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Edit rooms &amp; beds - Dormer PMS{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'core/css/pages/room-map.css' %}"><link rel="stylesheet" href="{% static 'core/css/pages/room-map-edit.css' %}">{% endblock %}
+{% block content %}
+<div class="ui-page pg-map-edit" id="mapEditor" data-csrf="{{ csrf_token }}" data-save="{% url 'properties:save_map' %}" data-layout="{% url 'properties:layout_data' %}" data-floor-add="{% url 'properties:add_floor' %}" data-floor="{% url 'properties:change_floor' 0 %}" data-room-add="{% url 'properties:add_room' %}" data-room="{% url 'properties:edit_room' 0 %}" data-room-delete="{% url 'properties:delete_room' 0 %}" data-beds-add="{% url 'properties:add_beds' 0 %}" data-bed="{% url 'properties:edit_bed' 0 %}" data-bed-status="{% url 'properties:set_bed_status' 0 %}" data-bed-delete="{% url 'properties:delete_bed' 0 %}">
+  <header class="ui-page-head">
+    <div>
+      <p class="ui-eyebrow">Rooms &amp; Beds</p>
+      <h1>Room Map</h1>
+      <p class="ui-sub">Drag rooms to match your building. Touch a room to change it and its beds.</p>
+    </div>
+    <div class="ui-actions">{% include "properties/partials/map_tabs.html" with tab='edit' %}</div>
+  </header>
+
+  <section class="ui-card">
+    <div class="me-top">
+      <div class="me-tabs" id="meTabs" role="group" aria-label="Floors"></div>
+      <button class="ui-btn primary" type="button" id="meAddRoom"><i data-lucide="plus"></i> Add room</button>
+    </div>
+    <div class="me-controls me-floor-tools">
+      <button class="ui-btn sm" type="button" id="meFloorRename">Rename floor</button>
+      <button class="ui-btn sm" type="button" id="meFloorDelete">Delete floor</button>
+      <label id="meBringBox"><span class="visually-hidden">Move a room to this floor</span><select id="meBring"></select></label>
+      <form method="post" action="{% url 'properties:reset_map' %}" data-confirm="Let the app place everything again? Your room and bed positions will be cleared. Floors and double-deckers stay.">{% csrf_token %}<button class="ui-btn sm" type="submit">Place automatically</button></form>
+      <p class="me-status" id="meStatus" role="status"></p>
+    </div>
+    <div class="me-scroll"><div class="me-grid me-plan" id="mePlan"></div></div>
+    <p class="me-empty" id="meEmpty" hidden>No rooms on this floor yet. Press <strong>Add room</strong>.</p>
+  </section>
+
+  <section class="ui-card" id="meRoom" hidden>
+    <div class="me-top"><h2 id="meRoomName"></h2><button class="ui-btn sm danger" type="button" id="meRoomDelete"><i data-lucide="trash-2"></i> Delete room</button></div>
+    <div class="me-controls">
+      <label>Room name<input id="meName" maxlength="80"></label>
+      <label>Who can stay<select id="meGender">{% for value, label in genders %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+      {% if room_types %}<label>Room type<select id="meType"><option value="">No type</option>{% for type in room_types %}<option value="{{ type.pk }}">{{ type.name }}</option>{% endfor %}</select></label>{% endif %}
+      <label>Floor<select id="meFloor"></select></label>
+      <label>Width<input id="meWidth" type="number" min="2" max="24"></label>
+      <label>Depth<input id="meHeight" type="number" min="2" max="60"></label>
+      <label>Door<select id="meDoor"><option value="top">Top</option><option value="right">Right</option><option value="bottom">Bottom</option><option value="left">Left</option></select></label>
+    </div>
+    <div class="me-room-views">
+      <div>
+        <div class="me-controls">
+          <button class="ui-btn primary" type="button" data-add-beds="single"><i data-lucide="plus"></i> Add bed</button>
+          <button class="ui-btn primary" type="button" data-add-beds="bunk"><i data-lucide="plus"></i> Add double-decker</button>
+          <button class="ui-btn" type="button" id="meBunkAll">Make all double-deckers</button>
+          <button class="ui-btn" type="button" id="meUnbunkAll">Make all single</button>
+        </div>
+        <div class="me-scroll"><div class="me-grid me-beds" id="meBeds"></div></div>
+      </div>
+      <div>
+        <div class="me-bed-panel" id="meBed" hidden>
+          <div class="me-parts" id="meParts" role="group" aria-label="Which bunk"></div>
+          <div class="me-controls">
+            <label>Bed name<input id="meBedName" maxlength="40"></label>
+            <label>Status<select id="meBedStatus">{% for value, label in statuses %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+            <label id="meStackBox">Bed above<select id="meStack"></select></label>
+            <button class="ui-btn" type="button" id="meRotate"><i data-lucide="rotate-cw"></i> Turn</button>
+            <button class="ui-btn danger" type="button" id="meBedDelete"><i data-lucide="trash-2"></i> Delete bed</button>
+          </div>
+        </div>
+        <p class="me-tip" id="meTip">Touch a bed to rename, turn or delete it. Drag beds to move them.</p>
+        <div class="rm-stage" id="mePreview" hidden></div>
+      </div>
+    </div>
+  </section>
+
+  {% if hidden_rooms %}
+  <section class="ui-card"><h2>Rooms not in use</h2><div class="me-controls">{% for room in hidden_rooms %}<a class="ui-btn" href="{% url 'properties:edit_room' room.pk %}">{{ room.name }}</a>{% endfor %}</div></section>
+  {% endif %}
+
+  <dialog class="ui-modal" id="meAsk" aria-labelledby="meAskTitle">
+    <form id="meAskForm">
+      <div class="ui-modal-head"><div><h2 id="meAskTitle"></h2></div><button type="button" class="ui-icon-btn" data-close aria-label="Close"><i data-lucide="x"></i></button></div>
+      <div class="ui-modal-body">
+        <p class="rm-say is-bad" id="meAskError" role="alert" hidden></p>
+        <label class="ui-field">Name<input name="name" maxlength="80" required></label>
+        <div class="me-room-fields" id="meRoomFields">
+          <label class="ui-field">Beds<input name="bed_count" type="number" min="1" max="60" value="4"></label>
+          <label class="ui-field">Bed type<select name="bed_style"><option value="single">Single beds</option><option value="bunk">Double-deckers</option></select></label>
+          <label class="ui-field">Who can stay<select name="dorm_gender">{% for value, label in genders %}<option value="{{ value }}"{% if value == 'mixed' %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+        </div>
+      </div>
+      <div class="ui-modal-foot"><button type="button" class="ui-btn" data-close>Cancel</button><button class="ui-btn primary" id="meAskGo">Save</button></div>
+    </form>
+  </dialog>
+</div>
+{{ rooms|json_script:"meRooms" }}
+{{ floors|json_script:"meFloors" }}
+{% endblock %}
+{% block extra_scripts %}<script src="{% static 'core/js/room-scene.js' %}"></script>
+<script src="{% static 'core/js/room-map-edit.js' %}" data-three="{% static 'core/js/vendor/three.room.min.js' %}"></script>{% endblock %}

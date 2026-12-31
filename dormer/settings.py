@@ -315,6 +315,8 @@ LOYALTY_OTP_RESEND_COOLDOWN_SECONDS = 60   # minimum gap between sends for the s
 
 # Attendance / Geofencing
 ATTENDANCE_DEFAULT_RADIUS_METERS = 50
+# A shift with no location check inside the property for this long is ended.
+ATTENDANCE_AUTO_CLOSE_HOURS = 10
 
 # AI-assisted passport scan (optional convenience step in the international
 # guest check-in wizard — see guests/passport_scan.py). Purely an entry-speed

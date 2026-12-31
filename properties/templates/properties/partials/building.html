@@ -1,0 +1,21 @@
+{# The live 3D building: see building.js. Needs room-map.css, building.css and the booking overlay. #}
+{% load static %}
+<section class="bl" id="building" data-name="{{ current_property.name }}" aria-labelledby="blTitle" data-url="{% url 'properties:building_data' %}" data-book="{% url 'bookings:add_booking' %}" data-status="{% url 'properties:bulk_set_bed_status' %}" data-csrf="{{ csrf_token }}">
+  <div class="bl-main">
+    <header class="bl-head">
+      <div><h2 id="blTitle">Your building now</h2><p id="blCount">Loading…</p></div>
+      <strong id="blPercent"></strong>
+    </header>
+    <div class="bl-stage" id="blStage"></div>
+    <div class="bl-nights" id="blNights" role="group" aria-label="Choose a night"></div>
+  </div>
+  <div class="bl-side">
+    <div class="bl-jobs" id="blJobs" role="group" aria-label="What to do"></div>
+    <p class="bl-say" id="blSay" role="status"></p>
+    <div class="bl-list" id="blList"></div>
+    <a class="ui-btn bl-more" href="{% url 'properties:stay_calendar' %}"><i data-lucide="calendar-range"></i> Stay Calendar</a>
+  </div>
+</section>
+<script src="{% static 'core/js/room-scene.js' %}" defer></script>
+<script src="{% static 'core/js/building-shell.js' %}" defer></script>
+<script src="{% static 'core/js/building.js' %}" data-three="{% static 'core/js/vendor/three.room.min.js' %}" defer></script>

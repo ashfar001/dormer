@@ -38,14 +38,15 @@
   {% block extra_head %}{% endblock %}
 </head>
 <body>
-  {% include "core/partials/loading.html" %}
+  {% if not panel %}{% include "core/partials/loading.html" %}{% endif %}
   {% if request.user.is_authenticated %}
-    <div class="app-shell{% if staff_shell %} staff-shell{% endif %}{% block shell_class %}{% endblock %}" id="appShell">
-      {% include "core/partials/sidebar.html" %}
-      <div class="sidebar-backdrop" data-sidebar-backdrop></div>
+    <div class="app-shell{% if staff_shell %} staff-shell{% endif %}{% if panel %} is-panel{% endif %}{% block shell_class %}{% endblock %}" id="appShell">
+      {% if not panel %}{% include "core/partials/sidebar.html" %}
+      <div class="sidebar-backdrop" data-sidebar-backdrop></div>{% endif %}
       <div class="workspace">
-        {% if staff_shell %}{% include "core/partials/staff_appbar.html" %}{% endif %}
-        {% include "core/partials/topbar.html" %}
+        {# panel: the page is shown inside an overlay of another page #}
+        {% if staff_shell and not panel %}{% include "core/partials/staff_appbar.html" %}{% endif %}
+        {% if not panel %}{% include "core/partials/topbar.html" %}{% endif %}
         {% if messages %}
           <div class="ds-toast-stack" aria-live="polite" data-toast-stack>
             {% for message in messages %}
@@ -64,7 +65,8 @@
         </main>
   {% if request.user.is_authenticated %}
       </div>
-      {% if staff_shell %}
+      {% if panel %}
+      {% elif staff_shell %}
         {% include "core/partials/staff_tabbar.html" %}
         {% include "core/partials/account_sheet.html" %}
       {% else %}
@@ -82,6 +84,10 @@
   <script src="{% static 'core/js/vendor/chart.umd.min.js' %}"></script>
   <script src="{% static 'core/js/app.js' %}"></script>
   {% if staff_shell %}<script src="{% static 'core/js/staff-mobile.js' %}"></script>{% endif %}
+  {% if open_shift_ping_urls and not panel %}
+    <span hidden data-attendance-ping data-urls="{{ open_shift_ping_urls }}" data-csrf="{{ csrf_token }}" data-attendance-url="{% url 'attendance:my_attendance' %}"></span>
+    <script src="{% static 'core/js/attendance-ping.js' %}"></script>
+  {% endif %}
   {% block extra_scripts %}{% endblock %}
 </body>
 </html>

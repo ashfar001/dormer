@@ -1,7 +1,9 @@
 import datetime
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -36,7 +38,7 @@ class RoomBedCrudTests(TestCase):
         response = self.client.post(reverse('properties:add_room'), {
             'name': 'M2', 'dorm_gender': Room.DormGender.FEMALE, 'is_active': 'on', 'bed_count': 4,
         })
-        self.assertRedirects(response, reverse('properties:stay_calendar') + '#bed-management')
+        self.assertRedirects(response, reverse('properties:room_map'))
         room = Room.objects.get(property=self.property, name='M2')
         self.assertEqual(room.beds.count(), 4)
         self.assertEqual(set(room.beds.values_list('label', flat=True)), {'M2-1', 'M2-2', 'M2-3', 'M2-4'})
@@ -46,7 +48,7 @@ class RoomBedCrudTests(TestCase):
         response = self.client.post(reverse('properties:add_bed', args=[self.room.pk]), {
             'label': 'B', 'status': Bed.Status.AVAILABLE,
         })
-        self.assertRedirects(response, reverse('properties:stay_calendar') + '#bed-management')
+        self.assertRedirects(response, reverse('properties:room_map'))
         self.assertTrue(Bed.objects.filter(room=self.room, label='B').exists())
 
     def test_duplicate_bed_label_is_a_form_error_not_a_500(self):
@@ -75,7 +77,7 @@ class RoomBedCrudTests(TestCase):
         response = self.client.post(reverse('properties:add_bed', args=[other_room.pk]), {
             'label': self.bed.label, 'status': Bed.Status.AVAILABLE,
         })
-        self.assertRedirects(response, reverse('properties:stay_calendar') + '#bed-management')
+        self.assertRedirects(response, reverse('properties:room_map'))
         self.assertTrue(Bed.objects.filter(room=other_room, label=self.bed.label).exists())
 
     def test_duplicate_room_name_is_a_form_error_not_a_500(self):
@@ -92,7 +94,7 @@ class RoomBedCrudTests(TestCase):
         response = self.client.post(reverse('properties:edit_room', args=[self.room.pk]), {
             'name': self.room.name, 'dorm_gender': Room.DormGender.MALE, 'is_active': 'on', 'bed_count': self.room.beds.count(),
         })
-        self.assertRedirects(response, reverse('properties:stay_calendar') + '#bed-management')
+        self.assertRedirects(response, reverse('properties:room_map'))
         self.room.refresh_from_db()
         self.assertEqual(self.room.dorm_gender, Room.DormGender.MALE)
 
@@ -101,7 +103,7 @@ class RoomBedCrudTests(TestCase):
         response = self.client.post(reverse('properties:edit_room', args=[self.room.pk]), {
             'name': self.room.name, 'dorm_gender': self.room.dorm_gender, 'is_active': 'on', 'bed_count': 3,
         })
-        self.assertRedirects(response, reverse('properties:stay_calendar') + '#bed-management')
+        self.assertRedirects(response, reverse('properties:room_map'))
         self.assertEqual(self.room.beds.count(), 3)
 
     def test_auto_generated_bed_labels_are_prefixed_per_room(self):
@@ -126,7 +128,7 @@ class RoomBedCrudTests(TestCase):
         response = self.client.post(reverse('properties:edit_room', args=[self.room.pk]), {
             'name': self.room.name, 'dorm_gender': self.room.dorm_gender, 'is_active': 'on', 'bed_count': 1,
         })
-        self.assertRedirects(response, reverse('properties:stay_calendar') + '#bed-management')
+        self.assertRedirects(response, reverse('properties:room_map'))
         self.assertEqual(self.room.beds.count(), 1)
 
     def test_editing_a_room_cannot_shrink_below_occupied_beds(self):
@@ -148,14 +150,11 @@ class RoomBedCrudTests(TestCase):
         response = self.client.post(reverse('properties:set_bed_status', args=[self.bed.pk]), {
             'status': Bed.Status.MAINTENANCE,
         })
-        self.assertRedirects(response, reverse('properties:stay_calendar') + '#bed-management')
+        self.assertRedirects(response, reverse('properties:room_map'))
         self.bed.refresh_from_db()
         self.assertEqual(self.bed.status, Bed.Status.MAINTENANCE)
 
-    def test_change_bed_status_via_fetch_returns_fragment_not_redirect(self):
-        # The Bed Map's status dropdown submits via fetch() with
-        # X-Requested-With so the page never reloads/re-scrolls — that path
-        # must answer with the re-rendered fragment (200), not a redirect.
+    def test_change_bed_status_via_fetch_returns_json_not_redirect(self):
         self.client.login(username='recep3', password='pass12345')
         response = self.client.post(
             reverse('properties:set_bed_status', args=[self.bed.pk]),
@@ -167,7 +166,7 @@ class RoomBedCrudTests(TestCase):
         self.bed.refresh_from_db()
         self.assertEqual(self.bed.status, Bed.Status.MAINTENANCE)
 
-    def test_bulk_status_via_fetch_returns_fragment_not_redirect(self):
+    def test_bulk_status_via_fetch_returns_json_not_redirect(self):
         second_bed = Bed.objects.create(room=self.room, label='B2')
         self.client.login(username='recep3', password='pass12345')
         response = self.client.post(
@@ -187,7 +186,7 @@ class RoomBedCrudTests(TestCase):
         response = self.client.post(reverse('properties:edit_bed', args=[self.bed.pk]), {
             'label': 'A-renamed', 'status': Bed.Status.AVAILABLE,
         })
-        self.assertRedirects(response, reverse('properties:stay_calendar') + '#bed-management')
+        self.assertRedirects(response, reverse('properties:room_map'))
         self.bed.refresh_from_db()
         self.assertEqual(self.bed.label, 'A-renamed')
 
@@ -202,7 +201,7 @@ class RoomBedCrudTests(TestCase):
     def test_property_admin_can_delete_available_bed(self):
         self.client.login(username='propadmin3', password='pass12345')
         response = self.client.post(reverse('properties:delete_bed', args=[self.bed.pk]))
-        self.assertRedirects(response, reverse('properties:stay_calendar') + '#bed-management')
+        self.assertRedirects(response, reverse('properties:room_map'))
         self.assertFalse(Bed.objects.filter(pk=self.bed.pk).exists())
 
     def test_cannot_delete_room_with_occupied_bed(self):
@@ -216,7 +215,7 @@ class RoomBedCrudTests(TestCase):
     def test_property_admin_can_delete_empty_room(self):
         self.client.login(username='propadmin3', password='pass12345')
         response = self.client.post(reverse('properties:delete_room', args=[self.room.pk]))
-        self.assertRedirects(response, reverse('properties:stay_calendar') + '#bed-management')
+        self.assertRedirects(response, reverse('properties:room_map'))
         self.assertFalse(Room.objects.filter(pk=self.room.pk).exists())
         self.assertFalse(Bed.objects.filter(room_id=self.room.pk).exists())
 
@@ -227,7 +226,7 @@ class RoomBedCrudTests(TestCase):
             'bed_ids': [self.bed.pk, second_bed.pk],
             'status': Bed.Status.CLEANING,
         })
-        self.assertRedirects(response, reverse('properties:stay_calendar') + '#bed-management')
+        self.assertRedirects(response, reverse('properties:room_map'))
         self.bed.refresh_from_db()
         second_bed.refresh_from_db()
         self.assertEqual(self.bed.status, Bed.Status.CLEANING)
@@ -270,18 +269,15 @@ class RoomBedCrudTests(TestCase):
         self.bed.refresh_from_db()
         self.assertEqual(self.bed.status, Bed.Status.OCCUPIED)
 
-    def test_rooms_beds_route_redirects_to_stay_calendar_bed_section(self):
-        # /rooms-beds/ is a forwarding route now — the Bed Map/Rooms table
-        # moved into a collapsible section at the bottom of Stay Calendar.
+    def test_rooms_beds_route_redirects_to_room_map(self):
         self.client.login(username='recep3', password='pass12345')
         response = self.client.get(reverse('properties:rooms_beds'))
-        self.assertRedirects(response, reverse('properties:stay_calendar') + '#bed-management')
+        self.assertRedirects(response, reverse('properties:room_map'))
 
     def test_rooms_beds_page_renders(self):
         self.client.login(username='recep3', password='pass12345')
         response = self.client.get(reverse('properties:rooms_beds'), follow=True)
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'M1')
+        self.assertContains(response, 'id="roomMap"')
 
     def test_property_admin_can_edit_property(self):
         self.client.login(username='propadmin3', password='pass12345')
@@ -376,7 +372,7 @@ class MaintenanceTicketTests(TestCase):
         self.client.login(username='recep-maint', password='pass12345')
         response = self.client.get(reverse('core:maintenance'))
         self.assertContains(response, self.room.name)
-        self.assertContains(response, 'Open room')
+        self.assertContains(response, reverse('properties:set_bed_status', args=[self.bed.pk]))
 
     def test_maintenance_ticket_is_scoped_to_its_property(self):
         other_property = Property.objects.create(name='Other Hostel', code='other-hostel-maint')
@@ -662,36 +658,17 @@ class RoomBedCountBadgeTests(TestCase):
         self.admin.staff_profile.save()
         self.room = Room.objects.create(property=self.property, name='B1', dorm_gender=Room.DormGender.MIXED)
 
-    def test_bed_count_badge_reflects_actual_beds_created(self):
+    def _total(self):
+        data = self.client.get(reverse('properties:map_data')).json()
+        return data['floors'][0]['rooms'][0]['total']
+
+    def test_bed_count_follows_the_beds(self):
         self.client.login(username='badgeadmin', password='pass12345')
         for label in ('A1', 'A2', 'A3'):
             Bed.objects.create(room=self.room, label=label)
-        response = self.client.get(reverse('properties:rooms_beds'), follow=True)
-        self.assertContains(response, '3 beds')
-
-    def test_bed_count_badge_updates_after_adding_another_bed(self):
-        self.client.login(username='badgeadmin', password='pass12345')
-        Bed.objects.create(room=self.room, label='A1')
-        response = self.client.get(reverse('properties:rooms_beds'), follow=True)
-        self.assertContains(response, '1 bed')
-        self.client.post(reverse('properties:add_bed', args=[self.room.pk]), {
-            'label': 'A2', 'status': Bed.Status.AVAILABLE,
-        })
-        response = self.client.get(reverse('properties:rooms_beds'), follow=True)
-        self.assertContains(response, '2 beds')
-
-    def test_bed_management_section_renders_inside_stay_calendar_page(self):
-        # The Bed Map/Rooms table moved into a collapsible section at the
-        # bottom of the Stay Calendar page rather than its own route.
-        self.client.login(username='badgeadmin', password='pass12345')
-        Bed.objects.create(room=self.room, label='A1')
-        response = self.client.get(reverse('properties:stay_calendar'))
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'id="bed-management"')
-        self.assertContains(response, 'Bed Management')
-        self.assertContains(response, 'Bed Map')
-        self.assertContains(response, self.room.name)
-        self.assertContains(response, '1 bed')
+        self.assertEqual(self._total(), 3)
+        self.client.post(reverse('properties:add_bed', args=[self.room.pk]), {'label': 'A4', 'status': Bed.Status.AVAILABLE})
+        self.assertEqual(self._total(), 4)
 
 
 class StayCalendarTests(TestCase):
@@ -768,17 +745,93 @@ class StayCalendarTests(TestCase):
         response = self.client.get(reverse('properties:stay_calendar'), {'room_type': self.room_type_a.pk})
         room_names = [
             row['room'].name
-            for group in response.context['room_type_groups']
+            for group in response.context['floors']
             for row in group['rooms']
         ]
         self.assertIn(self.room.name, room_names)
         self.assertNotIn(self.other_room.name, room_names)
 
     def _find_capsule(self, response, bed_pk):
-        for group in response.context['room_type_groups']:
+        for group in response.context['floors']:
             for row in group['rooms']:
                 for bed_row in row['bed_rows']:
                     if bed_row['bed'].pk == bed_pk:
                         self.assertEqual(len(bed_row['capsules']), 1)
                         return bed_row['capsules'][0]
         self.fail(f'No capsule found for bed {bed_pk}')
+
+    def _row(self, bed, **params):
+        response = self.client.get(reverse('properties:stay_calendar'), params)
+        return next(row for group in response.context['floors'] for room in group['rooms']
+                    for row in room['bed_rows'] if row['bed'].pk == bed.pk)
+
+    def test_overdue_guest_stays_visible_and_holds_the_bed_tonight(self):
+        self._make_stay(self.bed1, self.today - datetime.timedelta(days=40), self.today - datetime.timedelta(days=30))
+        row = self._row(self.bed1)
+        self.assertEqual([bar['item']['kind'] for bar in row['capsules']], ['overdue'])
+        self.assertEqual([cell['bookable'] for cell in row['cells'][:2]], [False, True])
+
+    def test_guest_leaving_today_shows_while_tonight_can_be_booked(self):
+        self._make_stay(self.bed1, self.today - datetime.timedelta(days=2), self.today)
+        row = self._row(self.bed1)
+        self.assertEqual(row['capsules'][0]['item']['kind'], 'staying')
+        self.assertTrue(row['cells'][0]['bookable'])
+
+    def test_early_checkout_frees_the_rest_of_the_nights(self):
+        stay = self._make_stay(self.bed1, self.today - datetime.timedelta(days=2), self.today + datetime.timedelta(days=5))
+        stay.status = self.GuestStay.Status.CHECKED_OUT
+        stay.checked_out_at = timezone.now()
+        stay.save()
+        row = self._row(self.bed1)
+        self.assertEqual(row['capsules'][0]['span'], 0)
+        self.assertTrue(all(cell['bookable'] for cell in row['cells']))
+
+    def test_back_to_back_guests_do_not_clash_but_a_double_booking_does(self):
+        day = datetime.timedelta(days=1)
+        self._make_stay(self.bed1, self.today + day, self.today + 3 * day)
+        self._make_stay(self.bed1, self.today + 3 * day, self.today + 5 * day)
+        self.assertFalse(any(bar['overlap'] for bar in self._row(self.bed1)['capsules']))
+        self._make_stay(self.bed1, self.today + 4 * day, self.today + 6 * day)
+        self.assertEqual([(bar['overlap'], bar['lane']) for bar in self._row(self.bed1)['capsules']],
+                         [(False, 0), (True, 0), (True, 1)])
+
+    def test_every_free_night_shown_is_one_the_booking_check_accepts(self):
+        from properties.availability import states_for_beds
+
+        day = datetime.timedelta(days=1)
+        self._make_stay(self.bed1, self.today - 9 * day, self.today - 4 * day)
+        self._make_stay(self.bed2, self.today + 2 * day, self.today + 4 * day)
+        Bed.objects.filter(label='B1').update(status=Bed.Status.MAINTENANCE)
+        for bed in Bed.objects.all():
+            for cell in self._row(bed)['cells']:
+                single = states_for_beds([bed], cell['date'], cell['date'] + day)[bed.pk]
+                self.assertEqual(cell['state'], single, (bed.label, cell['date']))
+
+    def test_past_nights_cannot_be_booked(self):
+        row = self._row(self.bed1, start_date=(self.today - datetime.timedelta(days=3)).isoformat())
+        self.assertEqual([cell['bookable'] for cell in row['cells'][:4]], [False, False, False, True])
+
+    def test_strange_addresses_still_open_the_page(self):
+        for params in ({'start_date': '9999-12-31'}, {'start_date': '0001-01-01'}, {'room_type': 'x'}, {'days': '900'}):
+            self.assertEqual(self.client.get(reverse('properties:stay_calendar'), params).status_code, 200, params)
+
+    def test_booking_without_a_bed_is_listed(self):
+        from bookings.models import Booking
+
+        booking = Booking.objects.create(property=self.property, guest=self.guest, check_in_date=self.today,
+                                         checkout_date=self.today + datetime.timedelta(days=2))
+        response = self.client.get(reverse('properties:stay_calendar'))
+        self.assertContains(response, 'Bookings with no bed yet')
+        self.assertContains(response, reverse('bookings:assign_beds', args=[booking.pk]))
+
+    def test_queries_do_not_grow_with_guests(self):
+        url = reverse('properties:stay_calendar')
+        self._make_stay(self.bed1, self.today, self.today + datetime.timedelta(days=1))
+        self.client.get(url)  # the first visit also stamps the session
+        with CaptureQueriesContext(connection) as few:
+            self.client.get(url)
+        for i in range(2, 8):
+            self._make_stay(self.bed1, self.today + datetime.timedelta(days=i), self.today + datetime.timedelta(days=i + 1))
+        with CaptureQueriesContext(connection) as many:
+            self.client.get(url)
+        self.assertEqual(len(few), len(many))

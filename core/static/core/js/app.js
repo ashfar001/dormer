@@ -5,17 +5,12 @@
     }
   }
 
-  window.addEventListener('load', function () {
-    const loader = document.getElementById('loadingScreen');
-    if (loader) {
-      setTimeout(function () {
-        loader.classList.add('is-hidden');
-      }, 220);
-    }
-    hydrateIcons();
-  });
+  window.addEventListener('load', hydrateIcons);
 
   document.addEventListener('DOMContentLoaded', function () {
+    // The page is readable now: don't wait for its pictures.
+    const loader = document.getElementById('loadingScreen');
+    if (loader) loader.classList.add('is-hidden');
     hydrateIcons();
     const shell = document.getElementById('appShell');
     const toggle = document.querySelector('[data-toggle-sidebar]');
@@ -94,6 +89,22 @@
       });
     });
 
+    // Name each cell after its column, for the phone layout in theme.css.
+    document.querySelectorAll('.ui-table').forEach(function (table) {
+      const heads = Array.from(table.querySelectorAll('thead tr:last-child th'), function (th) {
+        return th.querySelector('.visually-hidden, .rx-sr') ? '' : th.textContent.trim();
+      });
+      if (heads.length < 4 || heads.length > 11) return;
+      table.classList.add('is-stack');
+      table.querySelectorAll('tbody tr').forEach(function (row) {
+        Array.from(row.cells).forEach(function (cell, index) {
+          const label = heads[index] || '';
+          cell.dataset.label = label;
+          if (index === 0 || !label || cell.colSpan > 1 || cell.querySelector('.row-actions')) cell.classList.add('is-wide');
+        });
+      });
+    });
+
     document.querySelectorAll('[data-close-modal]').forEach(function (button) {
       button.addEventListener('click', function () {
         const modal = document.getElementById(button.dataset.closeModal);
@@ -169,11 +180,18 @@
     // ── Confirmation dialog for destructive actions ──
     // Usage: add data-confirm="Are you sure?" to a <form> or a submit
     // <button>/<a>. The action only proceeds after the user confirms.
+    // On a form only its submit button asks, not a tap on one of its fields.
+    const isAsking = function (trigger, event) {
+      if (trigger.tagName !== 'FORM') return true;
+      const button = event.target.closest('button, input');
+      return Boolean(button) && (button.type === 'submit' || button.type === 'image');
+    };
     document.addEventListener('click', function (event) {
       const trigger = event.target.closest('[data-confirm]');
-      if (!trigger) return;
+      if (!trigger || !isAsking(trigger, event)) return;
       const form = trigger.tagName === 'FORM' ? trigger : trigger.closest('form');
       if (trigger.dataset.confirmed === 'true') return; // already approved, let it through
+      if (form && !form.noValidate && !form.checkValidity()) return; // the browser points at what is missing
       event.preventDefault();
       showConfirmDialog(trigger.dataset.confirm || 'Are you sure?', function () {
         trigger.dataset.confirmed = 'true';
@@ -229,7 +247,7 @@
     // attendance punch, where a plain yes/no isn't enough accountability.
     document.addEventListener('click', function (event) {
       const trigger = event.target.closest('[data-confirm-password]');
-      if (!trigger) return;
+      if (!trigger || !isAsking(trigger, event)) return;
       const form = trigger.tagName === 'FORM' ? trigger : trigger.closest('form');
       if (trigger.dataset.confirmed === 'true') return;
       event.preventDefault();
@@ -380,6 +398,51 @@
       sync();
     });
 
+    // ── UPI QR: shown while "UPI" is the chosen method, always for the amount typed ──
+    document.querySelectorAll('[data-upi-qr]').forEach(function (box) {
+      const amount = document.getElementById(box.dataset.amount);
+      const method = document.getElementById(box.dataset.method);
+      if (!amount || !method) return;
+      const code = box.querySelector('[data-upi-code]');
+      const image = code.querySelector('img');
+      const say = box.querySelector('[data-upi-say]');
+      const button = box.querySelector('[data-upi-show]');
+      const save = method.form && method.form.querySelector('[data-upi-received]');
+      const saveText = save && save.textContent;
+      let shown = '';
+      let timer = 0;
+      const tell = function (text) { say.textContent = text; say.hidden = !text; };
+      const sync = function () {
+        const upi = method.value === 'upi';
+        const value = Number(amount.value) > 0 ? Number(amount.value).toFixed(2) : '';
+        if (button) button.hidden = upi;
+        if (save) save.textContent = upi ? 'Received' : saveText;
+        tell(upi && !value ? 'Enter the amount to show the QR.' : '');
+        const wanted = upi ? value : '';
+        if (wanted === shown) return;
+        // Never leave the code of another amount on screen.
+        shown = wanted;
+        code.hidden = true;
+        window.clearTimeout(timer);
+        if (!wanted) return;
+        timer = window.setTimeout(function () {
+          image.src = box.dataset.upiQr + '?' + new URLSearchParams({ amount: wanted, note: box.dataset.note });
+          code.querySelector('[data-upi-amount]').textContent = '₹' + Number(wanted).toLocaleString('en-IN', { minimumFractionDigits: 2 });
+        }, 250);
+      };
+      image.addEventListener('load', function () { if (image.src.indexOf('amount=' + shown + '&') !== -1) code.hidden = false; });
+      image.addEventListener('error', function () { if (shown) { shown = ''; tell('The QR could not be shown. Check your connection and choose UPI again.'); } });
+      [amount, method].forEach(function (field) {
+        field.addEventListener('input', sync);
+        field.addEventListener('change', sync);
+      });
+      if (button) button.addEventListener('click', function () {
+        method.value = 'upi';
+        method.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      sync();
+    });
+
     const countdown = document.querySelector('[data-countdown]');
     if (countdown) {
       let remaining = Number(countdown.dataset.countdown || 30);
@@ -392,3 +455,66 @@
     }
   });
 }());
+
+// ── Nights and price shortcuts ──
+// <div data-stay-nights="id_of_check_in id_of_checkout"></div> becomes buttons
+// for the usual lengths of stay; changing the arrival keeps the nights.
+// <div data-fill="id_of_field"><button type="button" value="500"> puts 500 in it.
+document.addEventListener('DOMContentLoaded', function () {
+  'use strict';
+  const DAY = 86400000;
+  const tell = function (field) {
+    ['input', 'change'].forEach(function (type) { field.dispatchEvent(new Event(type, { bubbles: true })); });
+  };
+  const read = function (field) { const time = Date.parse(field.value + 'T00:00:00Z'); return isNaN(time) ? null : time; };
+
+  document.querySelectorAll('[data-stay-nights]').forEach(function (box) {
+    const ids = box.dataset.stayNights.split(' ');
+    const from = document.getElementById(ids[0]);
+    const to = document.getElementById(ids[1]);
+    if (!from || !to) return;
+    let nights = 1;
+    const count = function () { return read(from) !== null && read(to) !== null ? Math.round((read(to) - read(from)) / DAY) : 0; };
+    const buttons = [1, 2, 3, 5, 7, 14, 30].map(function (number) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = number;
+      button.setAttribute('aria-label', number + (number === 1 ? ' night' : ' nights'));
+      button.addEventListener('click', function () { set(number); });
+      box.appendChild(button);
+      return [number, button];
+    });
+    const label = document.createElement('span');
+    box.appendChild(label);
+    function draw() {
+      const now = count();
+      if (now > 0) nights = now;
+      buttons.forEach(function (pair) { pair[1].setAttribute('aria-pressed', String(pair[0] === now)); });
+      label.textContent = now > 0 ? (now === 1 ? 'night' : 'nights') : 'Choose the nights';
+    }
+    function set(number) {
+      if (read(from) === null) return;
+      to.value = new Date(read(from) + number * DAY).toISOString().slice(0, 10);
+      tell(to);
+    }
+    from.addEventListener('change', function () { if (count() < 1 || nights !== count()) set(nights); });
+    to.addEventListener('change', draw);
+    draw();
+  });
+
+  document.querySelectorAll('[data-fill]').forEach(function (box) {
+    const field = document.getElementById(box.dataset.fill);
+    if (!field) return;
+    const draw = function () {
+      box.querySelectorAll('button').forEach(function (button) {
+        button.setAttribute('aria-pressed', String(field.value !== '' && Number(field.value) === Number(button.value)));
+      });
+    };
+    box.addEventListener('click', function (event) {
+      const button = event.target.closest('button');
+      if (button) { field.value = button.value; tell(field); }
+    });
+    field.addEventListener('input', draw);
+    draw();
+  });
+});

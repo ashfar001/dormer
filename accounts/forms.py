@@ -10,6 +10,13 @@ from .models import StaffPreset, StaffProfile
 User = get_user_model()
 
 
+def _limit_roles(form, allow_super_admin):
+    """Only someone who already runs every property may hand that out."""
+    if not allow_super_admin:
+        form.fields['role'].choices = [
+            choice for choice in form.fields['role'].choices if choice[0] != StaffProfile.Role.SUPER_ADMIN]
+
+
 class StaffCreateForm(forms.Form):
     username = forms.CharField(max_length=150)
     password = forms.CharField(widget=forms.PasswordInput)
@@ -21,8 +28,9 @@ class StaffCreateForm(forms.Form):
         help_text="Turn off for staff who aren't on-site every shift (e.g. a remote or part-time accountant) — they won't be nagged to clock in.",
     )
 
-    def __init__(self, *args, property_queryset=None, **kwargs):
+    def __init__(self, *args, property_queryset=None, allow_super_admin=False, **kwargs):
         super().__init__(*args, **kwargs)
+        _limit_roles(self, allow_super_admin)
         if property_queryset is not None:
             self.fields['property'].queryset = property_queryset
 
@@ -57,8 +65,9 @@ class StaffUpdateForm(forms.Form):
         help_text="Turn off for staff who aren't on-site every shift (e.g. a remote or part-time accountant) — they won't be nagged to clock in.",
     )
 
-    def __init__(self, *args, property_queryset=None, **kwargs):
+    def __init__(self, *args, property_queryset=None, allow_super_admin=False, **kwargs):
         super().__init__(*args, **kwargs)
+        _limit_roles(self, allow_super_admin)
         if property_queryset is not None:
             self.fields['property'].queryset = property_queryset
 
@@ -81,8 +90,9 @@ class StaffPresetForm(forms.ModelForm):
         model = StaffPreset
         fields = ['name', 'role', 'property', 'description']
 
-    def __init__(self, *args, property_queryset=None, **kwargs):
+    def __init__(self, *args, property_queryset=None, allow_super_admin=False, **kwargs):
         super().__init__(*args, **kwargs)
+        _limit_roles(self, allow_super_admin)
         self.fields['property'].required = False
         if property_queryset is not None:
             self.fields['property'].queryset = property_queryset

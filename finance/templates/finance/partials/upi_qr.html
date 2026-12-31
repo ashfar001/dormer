@@ -1,0 +1,15 @@
+{% comment %}A QR code the guest scans to pay the amount in the form.
+Needs: place (Property), amount_id and method_id (ids of the form's fields).
+Optional: note, no_button (the page has its own UPI button). app.js does the rest.{% endcomment %}
+{% if place.upi_id %}
+<div class="upi-qr full" data-upi-qr="{% url 'finance:upi_qr' place.pk %}" data-amount="{{ amount_id }}" data-method="{{ method_id }}" data-note="{{ note }}">
+  {% if not no_button %}<button type="button" class="ui-btn" data-upi-show><i data-lucide="qr-code"></i> Show UPI QR</button>{% endif %}
+  <p class="ui-help" data-upi-say role="status" hidden></p>
+  <figure data-upi-code hidden>
+    <img alt="UPI QR code for the guest to scan" width="220" height="220">
+    <figcaption><strong data-upi-amount></strong><span>{{ place.name }}</span><span>{{ place.upi_id }}</span><small>Check that the money has arrived before you save.</small></figcaption>
+  </figure>
+</div>
+{% elif place and user_is_admin_role %}
+<p class="ui-help full"><a href="{% url 'properties:edit_property' place.pk %}">Add your UPI ID</a> to show guests a payment QR here.</p>
+{% endif %}

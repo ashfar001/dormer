@@ -31,7 +31,7 @@ class ReportsTabsTests(TestCase):
         GuestStay.objects.create(
             guest=self.guest, property=self.property,
             check_in_date=timezone.localdate(), checkout_date=timezone.localdate() + timedelta(days=1),
-            guest_count=1, purpose_of_visit='Tourism',
+            guest_count=1, purpose_of_visit='Tourism', status=GuestStay.Status.APPROVED,
         )
         self.client.login(username='analyst', password='pass12345')
 

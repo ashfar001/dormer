@@ -19,7 +19,9 @@
     </div>
   </header>
 
-  <div class="pg-staff-grid">
+  {% if desk %}{% include "guests/partials/desk_actions.html" %}{% endif %}
+
+  <div class="pg-staff-grid{% if desk %} has-desk{% endif %}">
 
     {# ---- Today at a glance (KPI strip) -------------------------------- #}
     <section class="ui-kpis pg-staff-kpis" aria-label="Today at a glance">
@@ -28,11 +30,11 @@
         <span class="ui-kpi-value"><strong{% if hero.clock_in_epoch %} data-live-duration="{{ hero.clock_in_epoch }}"{% endif %}>{{ worked_display }}</strong><small>of {{ expected_hours }}h</small></span>
         <span class="pg-staff-meter" role="img" aria-label="{{ worked_percent }}% of expected hours"><i style="width:{{ worked_percent }}%"></i></span>
       </div>
-      <a class="ui-kpi" href="#tasks">
+      {% if not desk %}<a class="ui-kpi" href="#tasks">
         <span class="ui-kpi-label"><i data-lucide="clipboard-check"></i> Tasks</span>
         <span class="ui-kpi-value"><strong>{{ task_count }}</strong></span>
         <span class="ui-kpi-sub">{% if task_count %}pending{% else %}<span class="ui-tag good">all clear</span>{% endif %}</span>
-      </a>
+      </a>{% endif %}
       {% if earnings %}
         <div class="ui-kpi">
           <span class="ui-kpi-label"><i data-lucide="wallet"></i> You collected</span>
@@ -54,10 +56,12 @@
 
     {# ---- Main column: tasks + alerts --------------------------------- #}
     <div class="pg-staff-main">
+      {% if desk %}{% include "guests/partials/desk_today.html" %}{% endif %}
+      {% if tasks or not desk %}
       <section class="ui-card flush pg-staff-tasks" id="tasks">
         <div class="ui-card-head">
           <div>
-            <h2>Today's Tasks</h2>
+            <h2>{% if desk %}Rooms and beds{% else %}Today's Tasks{% endif %}</h2>
             <p>Highest priority first</p>
           </div>
           {% if tasks %}<span class="ui-count">{{ tasks|length }}</span>{% endif %}
@@ -88,6 +92,7 @@
           </div>
         {% endif %}
       </section>
+      {% endif %}
 
       {% if alerts %}
         <section class="ui-card pg-staff-alerts">
@@ -125,11 +130,11 @@
             <div>
               <p class="ui-eyebrow">Attendance</p>
               <h2>
-                {% if hero.state == 'in' %}Checked In
-                {% elif hero.state == 'done' %}Checked Out
+                {% if hero.state == 'in' %}At work
+                {% elif hero.state == 'done' %}Work ended
                 {% elif hero.state == 'unassigned' %}Not assigned
                 {% elif hero.state == 'disabled' %}Not required
-                {% else %}Not checked in{% endif %}
+                {% else %}Work not started{% endif %}
               </h2>
             </div>
           </div>
@@ -150,7 +155,7 @@
         {% elif hero.state == 'disabled' %}
           <p class="ui-sub">Attendance tracking isn't required for your role.</p>
         {% else %}
-          <p class="ui-sub">Clock in to start your day.</p>
+          <p class="ui-sub">Press the button when you arrive.</p>
         {% endif %}
 
         {% if hero.property %}
@@ -177,15 +182,15 @@
             <button class="ui-btn primary lg block attendance-btn" type="button" data-action="clock-in"
                     data-url="{% url 'attendance:clock_in' hero.assignment.property_id %}"
                     data-csrf="{{ csrf_token }}" data-status-target="status-{{ hero.assignment.property_id }}"
-                    data-confirm="Check in at {{ hero.property.name }}?">
-              <i data-lucide="log-in"></i> Check In
+                    data-confirm="Start work at {{ hero.property.name }}?">
+              <i data-lucide="log-in"></i> Start work
             </button>
           {% else %}
             <button class="ui-btn lg block attendance-btn" type="button" data-action="clock-out"
                     data-url="{% url 'attendance:clock_out' hero.assignment.property_id %}"
                     data-csrf="{{ csrf_token }}" data-status-target="status-{{ hero.assignment.property_id }}"
-                    data-confirm="Check out of {{ hero.property.name }}?">
-              <i data-lucide="log-out"></i> Check Out
+                    data-confirm="End work at {{ hero.property.name }}?">
+              <i data-lucide="log-out"></i> End work
             </button>
           {% endif %}
         {% endif %}
@@ -235,7 +240,7 @@
       </section>
 
       <section class="ui-card pg-staff-actions">
-        <div class="ui-card-head"><h2>Quick Actions</h2></div>
+        <div class="ui-card-head"><h2>{% if desk %}More{% else %}Quick Actions{% endif %}</h2></div>
         <div class="pg-staff-action-grid">
           {% for action in quick_actions %}
             <a class="pg-staff-action" href="{% url action.url %}">
@@ -254,4 +259,5 @@
 {% block extra_scripts %}
 <script src="{% static 'core/js/attendance.js' %}"></script>
 <script src="{% static 'core/js/push-notifications.js' %}"></script>
+{% if desk %}<script src="{% static 'core/js/desk-today.js' %}"></script>{% endif %}
 {% endblock %}

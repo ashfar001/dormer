@@ -1,4 +1,5 @@
 {% extends "core/base.html" %}
+{% load static %}
 {% block title %}Convenience Inventory - Dormer PMS{% endblock %}
 {% block content %}
 <section class="ui-page pg-inv pg-inv-dash">
@@ -58,6 +59,7 @@
             {% csrf_token %}
             <button type="submit"><i data-lucide="barcode"></i> Generate Barcodes</button>
           </form>
+          <a href="{% url 'inventory:barcode_labels' %}" target="_blank"><i data-lucide="printer"></i> Print Barcode Labels</a>
         </div>
       </details>
     </div>
@@ -234,7 +236,7 @@
       <div class="ui-modal-body">
         <div class="pg-inv-camera">
           <video data-barcode-video muted playsinline></video>
-          <div><i data-lucide="scan-line"></i><span>Camera scanner ready on supported browsers</span></div>
+          <div><i data-lucide="scan-line"></i><span>Camera</span></div>
         </div>
         <div class="ui-field">
           <label for="barcodeManualInput">Manual barcode entry</label>
@@ -249,6 +251,7 @@
     </form>
   </dialog>
 </section>
+<script src="{% static 'core/js/barcode-camera.js' %}" data-zxing="{% static 'core/js/vendor/zxing.oned.min.js' %}"></script>
 <script>
 (() => {
   const dialog = document.querySelector('[data-barcode-dialog]');
@@ -257,9 +260,7 @@
   const submit = document.querySelector('[data-barcode-submit]');
   const status = document.querySelector('[data-barcode-status]');
   const video = document.querySelector('[data-barcode-video]');
-  let stream;
-  let detector;
-  let scanning = false;
+  let stopCamera = null;
   async function lookupBarcode(barcode) {
     if (!barcode) {
       status.textContent = 'Enter or scan a barcode first.';
@@ -269,40 +270,15 @@
     const data = await response.json();
     window.location.href = data.found ? data.url : data.add_url;
   }
-  async function detectLoop() {
-    if (!scanning || !detector || !video || video.readyState < 2) {
-      if (scanning) requestAnimationFrame(detectLoop);
-      return;
-    }
-    try {
-      const codes = await detector.detect(video);
-      if (codes.length) {
-        scanning = false;
-        input.value = codes[0].rawValue;
-        await lookupBarcode(codes[0].rawValue);
-        return;
-      }
-    } catch (error) {
-      status.textContent = 'Camera scanner paused. Use manual barcode entry.';
-    }
-    if (scanning) requestAnimationFrame(detectLoop);
-  }
   async function startCamera() {
-    if (!navigator.mediaDevices || !video) return;
+    status.textContent = 'Opening the camera…';
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      video.srcObject = stream;
-      await video.play();
-      if ('BarcodeDetector' in window) {
-        detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e'] });
-        scanning = true;
-        status.textContent = 'Point camera at a barcode or type it manually.';
-        detectLoop();
-      } else {
-        status.textContent = 'Camera opened. Barcode auto-detect is not supported here; use manual entry.';
-      }
+      const stop = await window.BarcodeCamera.start(video, code => { input.value = code; lookupBarcode(code); });
+      if (!dialog.open) { stop(); return; } // closed while it was opening
+      stopCamera = stop;
+      status.textContent = 'Hold a barcode in front of the camera, or type it below.';
     } catch (error) {
-      status.textContent = 'Camera unavailable. Use manual barcode entry.';
+      status.textContent = `${error.message} You can type the barcode below.`;
     }
   }
   open?.addEventListener('click', () => {
@@ -311,8 +287,14 @@
     input.focus();
   });
   dialog?.addEventListener('close', () => {
-    scanning = false;
-    stream?.getTracks().forEach(track => track.stop());
+    stopCamera?.();
+    stopCamera = null;
+  });
+  // A USB scanner types the code and presses Enter; that must not close the box.
+  input?.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    lookupBarcode(input.value.trim());
   });
   submit?.addEventListener('click', async () => {
     await lookupBarcode(input.value.trim());

@@ -7,7 +7,7 @@
     <div>
       <p class="ui-eyebrow">My Work</p>
       <h1>Attendance</h1>
-      <p class="ui-sub">Clock in and out at your assigned properties. Your device location must be within range.</p>
+      <p class="ui-sub">Clock in at the property. If you forget to clock out, you can end your shift from anywhere.</p>
     </div>
     <div class="ui-actions">
       {% if staff_shell and 'team_attendance' in visible_nav %}
@@ -26,6 +26,25 @@
   {% if not staff_shell %}
     {% include "attendance/_tabs.html" with active_tab="my_attendance" %}
   {% endif %}
+
+  {% for item in unconfirmed %}
+    {% if item.record.awaiting_leave_time %}
+      <section class="ui-card">
+        <div class="ui-card-head"><div>
+          <h2>When did you leave?</h2>
+          <p>Your shift at {{ item.record.property.name }} on {{ item.record.date|date:"d M" }} ended by itself. We last saw you there at {{ item.record.last_confirmed_at|date:"h:i A, d M" }}.</p>
+        </div></div>
+        <form method="post" action="{% url 'attendance:report_left' item.record.pk %}" class="pg-att-left-form">
+          {% csrf_token %}
+          <label for="left-{{ item.record.pk }}">Time I left</label>
+          <input id="left-{{ item.record.pk }}" type="datetime-local" name="left_at" required min="{{ item.range.0|date:'Y-m-d\TH:i' }}" max="{{ item.range.1|date:'Y-m-d\TH:i' }}" value="{{ item.range.0|date:'Y-m-d\TH:i' }}">
+          <button class="ui-btn primary" type="submit">Send to manager</button>
+        </form>
+      </section>
+    {% else %}
+      <p class="ui-alert info"><i data-lucide="clock"></i> <span>Your shift on {{ item.record.date|date:"d M" }} ({{ item.record.clock_in_at|time:"h:i A" }} – {{ item.record.clock_out_at|time:"h:i A" }}) is waiting for your manager to confirm.</span></p>
+    {% endif %}
+  {% endfor %}
 
   <section class="ui-kpis" aria-label="This period">
     <div class="ui-kpi">
@@ -53,6 +72,7 @@
           <p>Your shifts at each assigned property</p>
         </div>
       </div>
+      <p class="ui-help" id="attendance-check" role="status">{% if open_shift_ping_urls %}While your shift is open, the app checks your location when it is on screen. Only the latest check is kept.{% endif %}</p>
       <div class="pg-att-shifts">
         {% include "attendance/partials/status_rows.html" %}
       </div>

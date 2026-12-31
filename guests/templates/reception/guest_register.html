@@ -142,8 +142,9 @@
                       <a href="{% url 'reception:guest_profile' guest.pk %}"><i data-lucide="pencil"></i> Edit Guest</a>
                       <a href="{% url 'inventory:guest_purchase' %}?guest={{ guest.pk }}"><i data-lucide="shopping-bag"></i> Add Purchase</a>
                       {% if active %}
-                        <a href="{% url 'reception:stay_detail' active.pk %}"><i data-lucide="repeat-2"></i> Change Room</a>
-                        <a href="{% url 'reception:stay_detail' active.pk %}"><i data-lucide="log-out"></i> Checkout</a>
+                        <a href="{% url 'reception:stay_detail' active.pk %}?open_room=1"><i data-lucide="repeat-2"></i> Change Room</a>
+                        <a href="{% url 'reception:stay_detail' active.pk %}?open_payment=1"><i data-lucide="wallet"></i> Take payment</a>
+                        <a href="{% url 'reception:stay_detail' active.pk %}?open_checkout=1"><i data-lucide="log-out"></i> Checkout</a>
                       {% else %}
                         <a href="{% url 'reception:desk_checkin_details' %}?guest_id={{ guest.pk }}"><i data-lucide="user-round-plus"></i> Check in Guest</a>
                       {% endif %}
