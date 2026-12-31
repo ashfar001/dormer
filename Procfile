@@ -1,1 +1,1 @@
-web: gunicorn dormer.wsgi:application
+web: bash entrypoint.sh
